@@ -1,8 +1,10 @@
-/* Document model: one master CV with derived CVs. Pure data layer (no DOM). Classic script; needs core.js and model.js.
+/* Document model: one master CV with derived CVs. Pure data layer (no DOM). Classic script; needs core.js, model.js and names.js.
  *
  * A *doc* is a JSON Resume (the master) whose meta.polyglotcv holds the master's settings plus:
  *   cvs[]   derived CVs: { id, title, applyingTo, createdFrom, settings, primaryName, nameSplit, include, show, order,
- *           overrides, application, reviewed } (see createCV)
+ *           overrides, application, reviewed } (see createCV); primaryName 'name' | 'altName', nameSplit { name?, altName? }
+ *           with a split of that name (js/names.js), 'none' or 'custom'
+ *   nameSplit  the master's own choice of split per name (same shape), used by the master view and by CVs without one
  *   i18n    master text in other languages: { lang: { path: { text, from } } }; lang = a language + script key ("ja-jpan",
  *           see langOf), path as below, from = the master text the translation was made from (a plain string `text` is
  *           also accepted; it has no `from` and never goes stale). The master's own text is in its primary language (the
@@ -45,7 +47,7 @@
     documentDate: '', calendar: 'gregorian', jpOrder: 'chronological', blind: false, signature: true, signaturePlace: '' });
   const SETTING_KEYS = Object.keys(SETTING_DEFAULTS());
   /** meta.polyglotcv keys of a doc that are not settings. */
-  const DOC_KEYS = ['cvs', 'i18n', 'backup', 'backupSchemeAdded'];
+  const DOC_KEYS = ['cvs', 'i18n', 'nameSplit', 'backup', 'backupSchemeAdded'];
 
   /* TEMPORARY until Task 6 (PCV.fields.usedBy): ◇ fields and the layouts that print them, copied from USED_BY and the
    * `layouts:` options in js/editor.js. Left out on purpose because the design does not mark them ◇ (they are ordinary
@@ -505,6 +507,24 @@
     SENSITIVE.forEach((k) => { if (cv.include[k] !== true) delete app[k]; });
     if (Object.keys(app).length) m.basics.application = app; else delete m.basics.application;
   }
+  /** basics.name, givenName and familyName from the chosen name and its split (step 5 of materialize). The chosen name
+   * is the CV's primaryName ('altName': the name in another script, printed as the name, the name becoming the
+   * other-script name; its reading is left out, it reads the other name), the master's own name otherwise. Its split
+   * is the CV's choice for that name, else the master's (meta.polyglotcv.nameSplit); with none, or 'custom', or a split
+   * made for an earlier spelling, no split is applied: the name keeps its stored parts as they are, the name in another
+   * script has none (the stored parts are the other name's). Nothing is ever derived from the name itself. */
+  function nameParts(m, doc, cv) {
+    const b = m.basics;
+    const which = cv && cv.primaryName === 'altName' && typeof b.altName === 'string' && b.altName.trim() ? 'altName' : 'name';
+    if (which === 'altName') {
+      [b.name, b.altName] = [b.altName, b.name];
+      ['nameReading', 'givenName', 'familyName'].forEach((k) => delete b[k]);
+    }
+    const own = cv && U.isObj(cv.nameSplit) ? cv.nameSplit[which] : undefined;
+    const ms = doc.meta && U.isObj(doc.meta.polyglotcv) && U.isObj(doc.meta.polyglotcv.nameSplit) ? doc.meta.polyglotcv.nameSplit : {};
+    const parts = PCV.names.apply(b.name, own != null ? own : ms[which]);
+    if (parts) Object.assign(b, parts);
+  }
   /** Settings into meta.polyglotcv; labels are stored with the headings, as the layouts read them. */
   function settingsOf(cv) {
     const s = Object.assign(SETTING_DEFAULTS(), U.deepCopy(cv.settings));
@@ -548,10 +568,13 @@
       applyOverrides(m, rec); // 2. overrides
       select(m, rec); // 3. show / order (new entries not yet decided are shown: no show key)
       application(m, rec); // 4. application fields
-      // 5. primaryName / nameSplit — Task 5
+      nameParts(m, doc, rec); // 5. primary name and its split
       m.meta.polyglotcv = settingsOf(rec); // 6. settings
       stripUnused(m, m.meta.polyglotcv);
-    } else DOC_KEYS.forEach((k) => delete ms[k]);
+    } else {
+      nameParts(m, doc, null); // the master's split of its name
+      DOC_KEYS.forEach((k) => delete ms[k]);
+    }
     stripIds(m);
     return m;
   }

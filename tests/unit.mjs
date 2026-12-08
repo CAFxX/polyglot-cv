@@ -678,6 +678,142 @@ test('translations are keyed by language and script', () => {
   eq(C.materialize(d3, bad).basics.summary, '要約', 'ja_JP read as ja');
 });
 
+/* ---------- Task 5: name splits and primary name (js/names.js) ---------- */
+test('name splits: grapheme boundaries when the name has no spaces', () => {
+  const N = PCV.names;
+  const seg = (s) => { const at = new Set([0]); let n = 0; for (const g of new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(s)) at.add(n += g.segment.length); return at; };
+  const s = N.splits('佐藤花子', 'ja');
+  assert(s.some((o) => o.family === '佐藤' && o.given === '花子' && o.side === 'start' && o.at === 2), 'Family: 佐藤 · Given: 花子');
+  assert(s.some((o) => o.family === '花子' && o.given === '佐藤' && o.side === 'end'), 'family at the end offered too');
+  eq(s.length, 6, 'two options per boundary, three boundaries');
+  // a Han character with an ideographic variation selector is one grapheme: never split inside it
+  const ivs = '葛\u{E0100}城花子';
+  const v = N.splits(ivs, 'ja');
+  eq(v.length, 6, 'four graphemes, three boundaries');
+  const b = seg(ivs);
+  v.forEach((o) => {
+    assert(b.has(o.at), 'boundary on a grapheme boundary: ' + o.at);
+    assert(!/^[\u{E0100}-\u{E01EF}\uDC00-\uDFFF]/u.test(o.family) && !/^[\u{E0100}-\u{E01EF}\uDC00-\uDFFF]/u.test(o.given), 'no part starts inside a grapheme');
+    eq(o.side === 'start' ? o.family + o.given : o.given + o.family, ivs, 'parts are the name, in order');
+  });
+  // no option with an empty part: a one-grapheme name, an empty name
+  eq(N.splits('花', 'ja'), []);
+  eq(N.splits('', 'en'), []);
+  eq(N.splits('   ', 'en'), []);
+  assert(N.splits('Madonna', 'en').every((o) => o.family && o.given), 'mononym: options, none empty');
+});
+
+test('name splits: spaces and name separators', () => {
+  const N = PCV.names;
+  const n = N.splits('Ngũgĩ wa Thiong’o', 'en');
+  assert(n.some((o) => o.family === 'wa Thiong’o' && o.given === 'Ngũgĩ' && o.side === 'end'), 'family wa Thiong’o');
+  assert(n.some((o) => o.family === 'Thiong’o' && o.given === 'Ngũgĩ wa' && o.side === 'end'), 'family Thiong’o');
+  eq(n.length, 4, 'only the space boundaries');
+  eq(N.splits('マリー・キュリー', 'ja').map(({ family, given, side }) => ({ family, given, side })),
+    [{ family: 'マリー', given: 'キュリー', side: 'start' }, { family: 'キュリー', given: 'マリー', side: 'end' }], 'only the ・ boundary');
+  eq(N.splits('佐藤 花子', 'ja').map((o) => o.family), ['佐藤', '花子'], 'a space: only that boundary');
+  eq(N.splits('  Ana   Silva ', 'pt').map((o) => [o.family, o.given]), [['Ana', 'Silva'], ['Silva', 'Ana']], 'outer and repeated spaces');
+  eq(N.splits('Li·Wei', 'en').length, 2);
+  eq(N.splits('Li‧Wei', 'en').length, 2);
+});
+
+test('name splits keep combining marks with their letters (Review Focus 4)', () => {
+  const N = PCV.names;
+  const mark = /^\p{M}/u;
+  const a = N.splits('مُحَمَّد بن سلمان', 'ar');
+  eq(a.length, 4);
+  assert(a.some((o) => o.family === 'بن سلمان' && o.given === 'مُحَمَّد'), 'family بن سلمان');
+  a.forEach((o) => assert(!mark.test(o.family) && !mark.test(o.given), 'no part starts with a mark: ' + JSON.stringify(o)));
+  // no spaces: grapheme boundaries, marks stay on their letters
+  const m = N.splits('مُحَمَّد', 'ar');
+  eq(m.length, 6, 'four letters with their marks: three boundaries');
+  m.forEach((o) => assert(!mark.test(o.family) && !mark.test(o.given), 'no part starts with a mark: ' + JSON.stringify(o)));
+  // decomposed Latin and Devanagari too
+  N.splits('Ngũgĩ', 'en').concat(N.splits('अनिता', 'hi')).forEach((o) => assert(!mark.test(o.family) && !mark.test(o.given), 'no mark first: ' + JSON.stringify(o)));
+});
+
+test('name apply and match', () => {
+  const N = PCV.names;
+  const name = '佐藤花子';
+  const opt = N.splits(name, 'ja').find((o) => o.family === '佐藤' && o.side === 'start');
+  eq(N.apply(name, opt), { givenName: '花子', familyName: '佐藤' });
+  eq(N.apply(name, 'none'), { givenName: '佐藤花子', familyName: '' }, 'no family name: the whole name is the given name');
+  eq(N.apply(' Madonna ', 'none'), { givenName: 'Madonna', familyName: '' });
+  eq(N.apply('鈴木花子', opt), null, 'a split of another name is not applied');
+  eq(N.apply('佐藤 花子', opt), { givenName: '花子', familyName: '佐藤' }, 'still the same parts after adding a space');
+  eq(N.apply(name, 'custom'), null);
+  eq(N.apply(name, undefined), null);
+  eq(N.match(name, '花子', '佐藤'), opt);
+  eq(N.match(name, '佐藤', '花子').side, 'end');
+  eq(N.match(name, '佐藤花子', ''), 'none');
+  eq(N.match(name, '', ''), null, 'no parts stored');
+  eq(N.match(name, undefined, undefined), null);
+  eq(N.match(name, '藤', '佐花'), 'custom', 'not one run at the start or end');
+  eq(N.match('Ngũgĩ wa Thiong’o', 'wa', 'Ngũgĩ Thiong’o'), 'custom', 'family not a run');
+  eq(N.match('Ngũgĩ wa Thiong’o', 'Ngũgĩ', 'wa Thiong’o').family, 'wa Thiong’o');
+  eq(N.match('Hanako Sato', 'Hanako', 'Satō'), 'custom', 'parts that are not in the name');
+  for (const nm of ['佐藤花子', 'Ngũgĩ wa Thiong’o', 'マリー・キュリー', 'مُحَمَّد بن سلمان']) {
+    for (const o of N.splits(nm)) { const p = N.apply(nm, o); eq(N.apply(nm, N.match(nm, p.givenName, p.familyName)), p, 'match inverts apply: ' + nm); }
+  }
+});
+
+test('materialize: primary name and name split per CV', () => {
+  const C = PCV.cvs, N = PCV.names;
+  const doc = C.migrate(PCV.model.sample('ja')); // name 佐藤 花子, altName Hanako Sato, givenName 花子, familyName 佐藤
+  const before = JSON.stringify(doc);
+  const id = C.createCV(doc, { layout: 'jp-rirekisho', locale: 'en' });
+  const cv = doc.meta.polyglotcv.cvs.find((c) => c.id === id);
+  eq([cv.primaryName, cv.nameSplit], ['name', {}], 'defaults');
+  const parts = (b) => [b.name, b.givenName, b.familyName, b.altName];
+  // no split chosen: the stored parts as they are
+  eq(parts(C.materialize(doc, id).basics), ['佐藤 花子', '花子', '佐藤', 'Hanako Sato']);
+  // the name in the other script, with its split
+  cv.primaryName = 'altName';
+  cv.nameSplit.altName = N.splits('Hanako Sato', 'en').find((o) => o.family === 'Sato');
+  let b = C.materialize(doc, id).basics;
+  eq(parts(b), ['Hanako Sato', 'Hanako', 'Sato', '佐藤 花子'], 'altName printed as the name; the name becomes the other-script name');
+  assert(!('nameReading' in b), 'the reading of the other name is not printed as the reading of this one');
+  // no split for it: no parts (the stored ones belong to the other name)
+  delete cv.nameSplit.altName;
+  b = C.materialize(doc, id).basics;
+  eq([b.name, 'givenName' in b, 'familyName' in b], ['Hanako Sato', false, false], 'parts never guessed');
+  cv.nameSplit.altName = 'none';
+  eq(parts(C.materialize(doc, id).basics), ['Hanako Sato', 'Hanako Sato', '', '佐藤 花子'], 'no family name');
+  // a split of the name
+  cv.primaryName = 'name';
+  cv.nameSplit.name = N.splits('佐藤 花子', 'ja').find((o) => o.side === 'end');
+  eq(parts(C.materialize(doc, id).basics), ['佐藤 花子', '佐藤', '花子', 'Hanako Sato'], 'family at the end, as chosen');
+  eq(C.materialize(doc, id).basics.nameReading, doc.basics.nameReading, 'reading kept with its own name');
+  cv.nameSplit.name = 'custom';
+  eq(parts(C.materialize(doc, id).basics), ['佐藤 花子', '花子', '佐藤', 'Hanako Sato'], 'custom: stored parts');
+  // a split made for an earlier spelling of the name is not applied
+  cv.nameSplit.name = N.splits('佐藤 花子', 'ja').find((o) => o.side === 'end');
+  const d2 = PCV.util.deepCopy(doc);
+  d2.basics.name = '鈴木 花子';
+  eq(parts(C.materialize(d2, id).basics), ['鈴木 花子', '花子', '佐藤', 'Hanako Sato'], 'stale split: stored parts kept');
+  // no altName: the name is printed
+  delete d2.basics.altName;
+  d2.meta.polyglotcv.cvs.find((c) => c.id === id).primaryName = 'altName';
+  eq(C.materialize(d2, id).basics.name, '鈴木 花子');
+  // the master view: its own nameSplit; a CV without its own split uses it
+  delete cv.nameSplit.name;
+  doc.meta.polyglotcv.nameSplit = { name: 'none' };
+  const mb = C.materialize(doc, null);
+  eq(parts(mb.basics), ['佐藤 花子', '佐藤 花子', '', 'Hanako Sato'], 'master split applied');
+  assert(!('nameSplit' in mb.meta.polyglotcv), 'nameSplit is not exported');
+  eq(parts(C.materialize(doc, id).basics), ['佐藤 花子', '佐藤 花子', '', 'Hanako Sato'], 'CV without its own split: the master choice');
+  assert(!JSON.stringify(C.materialize(doc, id)).includes('nameSplit'), 'nor in a CV export');
+  delete doc.meta.polyglotcv.nameSplit;
+  eq(parts(C.materialize(doc, null).basics), ['佐藤 花子', '花子', '佐藤', 'Hanako Sato'], 'master without a split: stored parts');
+  // materialize never changes the doc
+  cv.primaryName = 'altName';
+  C.materialize(doc, id);
+  const now = PCV.util.deepCopy(doc);
+  now.meta.polyglotcv.cvs = now.meta.polyglotcv.cvs.filter((c) => c.id !== id);
+  eq(JSON.stringify(now), before);
+  eq(C.migrate(JSON.parse(C.backup(doc))), doc, 'backup keeps primaryName and nameSplit');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {
