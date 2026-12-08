@@ -859,6 +859,22 @@ test('registry: ◇ rule (forGroup)', () => {
   assert(ks('you', { layout: 'default' }).includes('basics.altName'), 'name in another script always shown');
   eq(F.forGroup('you', {}).length, F.list.filter((f) => f.group === 'you').length, 'no layout: nothing hidden');
 });
+test('registry: placement and layout-only settings', () => {
+  const F = PCV.fields, ks = (g, o) => F.forGroup(g, o).map((f) => f.key);
+  const you = ks('you', {}), i = (k) => you.indexOf(k);
+  assert(i('basics.label') >= 0 && i('basics.application.position') === i('basics.label') + 1, 'position right after headline');
+  assert(i('settings.showPhoto') === i('basics.image') + 1, 'photo toggle right after photo');
+  eq(F.get('settings.showPhoto').scope, 'cv');
+  const sum = ks('summary', {});
+  eq(sum[0], 'basics.summary'); assert(sum.includes('basics.application.motivation') && sum.includes('basics.application.expertise'), 'prose application fields');
+  assert(!F.list.some((f) => f.group === 'thiscv' && f.scope === 'application'), 'no application text in This CV');
+  eq(F.get('settings.addressDetail').options.map((o) => o[0]), ['full', 'cityCountry']);
+  const doc = PCV.cvs.migrate(PCV.model.sample('en'));
+  const s = Object.assign({ calendar: 'gregorian', jpOrder: 'chronological', blind: false, signature: true }, { 'include.veteranNumber': false });
+  const out = ks('thiscv', { layout: 'default', values: { settings: s, include: { veteranNumber: false }, calendar: 'gregorian', jpOrder: 'chronological', blind: false, signature: true } });
+  ['settings.calendar', 'settings.jpOrder', 'settings.blind', 'settings.signature', 'include.veteranNumber'].forEach((k) => assert(!out.includes(k), k + ' hidden on default'));
+  assert(ks('thiscv', { layout: 'jp-rirekisho' }).includes('settings.calendar'), 'shown for its layout');
+});
 test('registry: usedBy, translatable, sensitive', () => {
   const F = PCV.fields;
   eq(F.usedBy('basics.image'), ['default', 'de-lebenslauf', 'jp-rirekisho']);

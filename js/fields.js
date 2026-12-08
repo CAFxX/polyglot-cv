@@ -37,7 +37,13 @@
   you('altName', 'Name in another script / transliteration', 'text', { wide: true, hint: 'Printed as 성명(영문) on the Korean form; usable as the primary name of a CV.' });
   you('pronouns', 'Pronouns — optional');
   you('label', 'Headline / professional title', 'text', { wide: true, translatable: true });
+  /* Application text: written for one application, so it lives in the derived CV (scope 'application'); badged "This CV only". */
+  const app = (g, k, l, t, e) => add(g, 'application', 'basics.application.' + k, l, t, e);
+  app('you', 'position', 'Position applied for', 'text', { layouts: [JPS, KR, USF], hint: 'Printed by the Korean (지원분야) and US federal layouts, and the 職務経歴書.' });
+  app('you', 'announcementNumber', 'Job announcement / reference number', 'text', { layouts: [USF] });
+  app('you', 'applicantType', 'Korean form: 구분 (new / experienced)', 'select', { layouts: [KR], options: [['', '—'], ['new', '신입 (new graduate / no experience)'], ['experienced', '경력 (experienced)']] });
   you('image', 'Photo — optional', 'photo', { wide: true, layouts: ['default', DE, JPR], hint: 'Not expected — or discouraged — in many countries. Leave empty if unsure.' });
+  add('you', 'cv', 'settings.showPhoto', 'Show photo (if one is set)', 'check', { layouts: ['default', DE, JPR] });
   /* 2. Contact */
   const contact = (k, l, t, e) => add('contact', 'master', 'basics.' + k, l, t, e);
   contact('email', 'Email', 'email');
@@ -73,6 +79,13 @@
   sens('lowIncome', 'Korean form: 저소득층 여부 — optional', 'select', { layouts: [KR], options: [['', '—'], ['basicLivelihood', '｢국민기초생활보장법｣ 상 수급자'], ['singleParent', '｢한부모가족지원법｣ 상 보호대상자']] });
   /* 6. Summary */
   add('summary', 'master', 'basics.summary', 'Profile / summary', 'textarea', { wide: true, translatable: true, hint: 'Blank line = new paragraph. Lines starting with “- ” become a list.' });
+  app('summary', 'motivation', '志望の動機、特技、アピールポイントなど (motivation)', 'textarea', { wide: true, layouts: [JPR, KR], hint: 'Written for this application. Not copied from your summary.' });
+  app('summary', 'selfPR', '自己PR (self-promotion)', 'textarea', { wide: true, layouts: [JPR, JPS] });
+  app('summary', 'requests', '本人希望記入欄 (requests: salary, job type, hours, place…)', 'textarea', { wide: true, rows: 2, layouts: [JPR], hint: 'Leave empty if you have none; nothing is filled in for you.' });
+  app('summary', 'expertise', '자기소개서 2: 직무 관련 전문지식/경험과 적합 사유', 'textarea', { wide: true, layouts: [KR] });
+  app('summary', 'resourcefulness', '자기소개서 3: 제한된 자원으로 효율적으로 수행한 경험', 'textarea', { wide: true, layouts: [KR] });
+  app('summary', 'challenge', '자기소개서 4: 도전적인 목표를 세우고 성취한 경험', 'textarea', { wide: true, layouts: [KR] });
+  app('summary', 'collaboration', '자기소개서 5: 조직에서 성공적으로 협업한 사례', 'textarea', { wide: true, layouts: [KR] });
 
   /* 7. Sections */
   const sec = (s, k, l, t, e) => add('section:' + s, 'master', s + '.' + k, l, t, e);
@@ -145,19 +158,6 @@
   sec('interests', 'name', 'Interest'); sec('interests', 'keywords', 'Keywords', 'tags');
   sec('references', 'name', 'Name'); sec('references', 'reference', 'Reference text', 'textarea', { wide: true });
 
-  /* Application text: written for one application, so it lives in the derived CV (scope 'application'). Shown in "This CV". */
-  const app = (k, l, t, e) => add('thiscv', 'application', 'basics.application.' + k, l, t, e);
-  app('position', 'Position applied for', 'text', { layouts: [JPS, KR, USF], hint: 'Printed by the Korean (지원분야) and US federal layouts, and the 職務経歴書.' });
-  app('announcementNumber', 'Job announcement / reference number', 'text', { layouts: [USF] });
-  app('applicantType', 'Korean form: 구분 (new / experienced)', 'select', { layouts: [KR], options: [['', '—'], ['new', '신입 (new graduate / no experience)'], ['experienced', '경력 (experienced)']] });
-  app('motivation', '志望の動機、特技、アピールポイントなど (motivation)', 'textarea', { wide: true, layouts: [JPR, KR], hint: 'Written for this application. Not copied from your summary.' });
-  app('selfPR', '自己PR (self-promotion)', 'textarea', { wide: true, layouts: [JPR, JPS] });
-  app('requests', '本人希望記入欄 (requests: salary, job type, hours, place…)', 'textarea', { wide: true, rows: 2, layouts: [JPR], hint: 'Leave empty if you have none; nothing is filled in for you.' });
-  app('expertise', '자기소개서 2: 직무 관련 전문지식/경험과 적합 사유', 'textarea', { wide: true, layouts: [KR] });
-  app('resourcefulness', '자기소개서 3: 제한된 자원으로 효율적으로 수행한 경험', 'textarea', { wide: true, layouts: [KR] });
-  app('challenge', '자기소개서 4: 도전적인 목표를 세우고 성취한 경험', 'textarea', { wide: true, layouts: [KR] });
-  app('collaboration', '자기소개서 5: 조직에서 성공적으로 협업한 사례', 'textarea', { wide: true, layouts: [KR] });
-
   /* This CV's own settings (derived CVs only) and its include switches for sensitive data. */
   const cv = (k, l, t, e) => add('thiscv', 'cv', 'settings.' + k, l, t, e);
   cv('layout', 'Layout', 'select'); cv('locale', 'Language', 'text');
@@ -170,14 +170,13 @@
   cv('paper', 'Paper', 'select', { layouts: ['default'], options: [['A4', 'A4 (210 × 297 mm)'], ['Letter', 'US Letter (8.5 × 11 in)']] });
   cv('accent', 'Accent colour', 'color');
   cv('primaryName', 'Primary name', 'select', { options: [['name', 'Name'], ['altName', 'Name in another script']] });
-  cv('addressDetail', 'Address detail', 'select', { options: [['full', 'Full address'], ['city', 'City and country']] });
+  cv('addressDetail', 'Address detail', 'select', { options: [['full', 'Full address'], ['cityCountry', 'City and country']] });
   ['veteransPreference', 'veteranNumber', 'disability', 'lowIncome'].forEach((k) => {
     const src = list.find((f) => f.key === 'basics.application.' + k);
     add('thiscv', 'cv', 'include.' + k, 'Include: ' + src.label, 'check', { layouts: src.layouts, sensitive: true });
   });
   cv('direction', 'Text direction', 'select', { advanced: true, options: [['auto', 'Automatic'], ['ltr', 'Left to right'], ['rtl', 'Right to left']] });
   cv('headings', 'Labels', 'labels', { advanced: true });
-  cv('showPhoto', 'Show photo (if one is set)', 'check', { layouts: ['default', DE, JPR] });
 
   /* ---------- queries ---------- */
   const ORDER = new Map(GROUPS.map((g, i) => [g, i]));
@@ -228,7 +227,7 @@
    * `layout`: a layout id, or an array of ids (the master view: every layout of every CV). No `layout` = nothing is hidden. */
   function forGroup(group, opts) {
     const o = opts || {}, lay = o.layout == null ? null : [].concat(o.layout);
-    return list.filter((f) => f.group === group && (!f.layouts || !lay || f.layouts.some((l) => lay.includes(l)) || filled(f, o.values)));
+    return list.filter((f) => f.group === group && (!f.layouts || !lay || f.layouts.some((l) => lay.includes(l)) || (f.scope !== 'cv' && filled(f, o.values))));
   }
 
   PCV.fields = { list, groups: GROUPS.slice(), sectionOrder: SECTION_ORDER.slice(), get: field, usedBy, translatable, translatableOf, forGroup };
