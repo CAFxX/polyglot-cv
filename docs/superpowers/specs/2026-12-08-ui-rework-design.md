@@ -1,137 +1,168 @@
 # Polyglot CV — UI rework: master CV and derived CVs
 
-Status: draft for review (2026-12-08). Decided with the owner in a design workshop; items marked *[proposal]* were
-proposed by Claude and accepted with "sgtm for now"; *[open]* items still need the owner.
+Status: design for approval (2026-12-08). Decided with the owner in a design workshop, reviewed by an independent UX
+reviewer and a builder check. Items marked *[call]* were settled by Claude and accepted by the owner ("sgtm").
 
 ## Intent
 
 Today the app holds one resume whose settings (layout, language) and per-application data live in the same record.
-That makes the UI feel organised around internals: a settings tab, layout-specific field groups, an export menu
-that asks for a layout already chosen, a name widget that is clunky and breaks on unspaced scripts, and a mobile
-header with two rows of buttons.
+The UI is organised around internals: a settings tab, layout-specific field groups, an export menu that asks for a
+layout already chosen, a name widget that is clunky and breaks on unspaced scripts (佐藤花子 split per character), a
+mobile header with two rows of buttons, and a PDF preview that needs a button on phones.
 
 The owner's model: **one master CV from which any other CV can be derived.** A CV is derived for one or both of:
 1. a **layout** that needs more or different data (履歴書, 職務経歴書, Korean standard form, US federal, Lebenslauf…);
-2. **tailoring** to a specific role — both choosing what to show and rewriting text.
+2. **tailoring** to a role — choosing what to show (entries and individual bullets) and rewriting text.
 
 Success: a person keeps one record of their working life, creates a CV per application in a few taps, finds every
 field where they would look for it, and the app behaves the same on a phone as on a desktop.
 
 ## Goals
-- Master CV = facts about the person. Derived CVs = master + layout/language + selection + overrides + application data.
-- Layout is the first thing chosen when creating a derived CV; fields appear where they belong, only when the
-  current CV's layout uses them.
-- One header row on every screen size; export exports the CV being viewed.
-- Name entry: one field, plus an optional, explicit family-name marker that works for every script.
-- PDF preview inline on every device.
-- Dark mode for the app chrome (low priority).
+- Master CV = facts about the person, possibly in several languages. Derived CV = master + layout/language +
+  selection + overrides + application text.
+- Layout is chosen first when creating a CV; fields appear where they print, only when relevant.
+- One header row; export exports the CV being viewed; exports contain only what that CV prints.
+- Name entry: one field plus an explicit, accessible family-name choice that works for every script.
+- PDF preview inline on every device, and it previews the real layout (national layouts included).
+- Dark mode following the system.
 
 ## Non-goals
-- Accounts, sync, sharing between devices (still no backend).
-- Multiple people per browser (one master per browser profile).
+- Accounts, sync or sharing between devices (still no backend). Multiple people per browser.
 - Changing the export formats or the PDF layouts themselves.
+- Machine translation.
 
 ## Anti-goals (failure even if it "works")
-- Guessing anything about a person (splitting names, inferring gender, readings, family name position).
-- A derived CV silently going stale or silently diverging from the master.
-- Hidden data loss: hiding a field must never delete its data; switching layout must never drop data.
-- Desktop-only features or phone-only features.
+- Guessing anything about a person (splitting names, gender, readings, family-name position, language codes).
+- A derived CV silently going stale, or silently diverging from the master.
+- Hidden data loss: hiding a field, switching layout or importing must never delete data without an explicit choice.
+- Leaking data: an exported CV must never carry other applications, hidden entries or unprinted personal data.
+- Desktop-only or phone-only features.
 
 ## Constraints
-- Static, backend-less, classic scripts (no bundler), must work from `file://` and as an installed PWA.
-- JSON Resume 1.0.0 stays the canonical, lossless file; it forbids new root keys (extensions live inside basics,
-  items, or `meta.polyglotcv`).
-- Every export validates and the PDF stays PDF/A-3u; all existing tests keep passing (update expectations, not
-  guarantees).
-- Same-origin-only fonts on the deployed site; anything new (PDF.js) follows the same rule.
+- Static, backend-less, classic scripts (no bundler), works from `file://` and as an installed PWA.
+- JSON Resume 1.0.0 stays the canonical file format; no new root keys (extensions inside basics, items or
+  `meta.polyglotcv`).
+- Every export validates; PDFs stay PDF/A-3u; existing tests keep their guarantees (expectations may change).
+- Same-origin-only assets on the deployed site (PDF.js included); CDN fallback only for `file://`/dev.
 
-## Approaches (data model for derived CVs) *[open: to be picked]*
+## Approaches (data model) — owner picked A
+- **A. Derived CVs inside the master file (picked).** `meta.polyglotcv.cvs[]`; one file holds everything; overrides
+  remember the master value they were made against, which detects "master changed since".
+- B. Each derived CV a full copy with a three-way merge on master changes — rejected: merges and conflicts reach the
+  user.
+- C. Derived CVs as separate browser documents — rejected: backup and import split into many files.
+UI technique *[call]*: vanilla classic scripts with a spec-driven form renderer (each field described once: key,
+label, scope, which layouts print it, print position, translatable or not).
 
-**A. Derived CVs inside the master file (recommended).** `meta.polyglotcv.cvs = [{ id, title, settings{layout,
-locale, direction, paper, accent, showPhoto, order, hidden, headings, labels, layout options}, application{…},
-show{entryId: bool}, order{section: [entryIds]}, overrides{entryId|"basics": {path: value, masterAtOverride: value}}
-}]`. Every array entry gets a stable `id` (extension key inside the item). The active CV is materialised (master +
-CV) into a plain JSON Resume before rendering/exporting, so formats, layouts and validators are unchanged.
-One file holds everything; import/export of the master round-trips all derived CVs. Override records keep the
-master value they were made against, which is how "the master moved on" is detected.
+## Data model
+- **Master** = JSON Resume (+ existing extensions). Every array entry and every list item that can be tailored
+  (highlights, keywords, courses…) gets a stable id (extension key `id` on objects; lists of strings become
+  `{id, text}` internally and are written back as plain strings in exported JSON Resume).
+- **Translations (owner picked "master holds text in several languages")**: translatable text fields may carry
+  versions per language, e.g. `summary` plus `meta.polyglotcv.i18n[lang][path] = text` *[call: storage shape left to
+  the builder, must stay lossless and JSON-Resume-valid]*. The master has a primary language; a CV in another language
+  uses that language's text where present and marks fields still untranslated. Names, dates, codes, URLs are not
+  translatable.
+- **Derived CV** (`meta.polyglotcv.cvs[]`): `{ id, title, applyingTo, createdFrom, settings{layout, locale,
+  direction, paper, accent, showPhoto, addressDetail: full|cityCountry, order, hidden, headings, labels, layout
+  options}, primaryName: name|altName, nameSplit{…per name}, include{sensitive fields: bool}, show{entryId|itemId:
+  bool}, order{section: [ids]}, overrides{id/path: {value, masterAt}}, application{position, motivation, selfPR,
+  requests, 자기소개서 answers, applicantType, announcementNumber…} }`.
+- **Materialisation**: before rendering or exporting, the active CV is turned into a plain JSON Resume: master text in
+  the CV's language → overrides → selection/order → application text → layout data; everything the CV does not print
+  (hidden entries, sensitive fields not included, other CVs, unused ◇ data) is stripped. Formats, layouts and
+  validators keep working on a plain JSON Resume.
+- **Migration** *[call]*: an existing saved resume becomes the master; if its layout/settings differ from the default,
+  they also become one derived CV.
 
-**B. Each derived CV is a full copy** with `basedOn` and a three-way merge when the master changes. Each file stands
-alone, but merges are complex and conflicts reach the user.
+## Editing model — owner picked "typing goes to the master by default"
+- A persistent bar shows what is being edited: "Editing: Master CV" or "Editing: Acme · 履歴書 (ja)".
+- In a derived CV, typing edits the master (fixes reach every CV). Each field has **Tailor for this CV**, which creates
+  an override marked by text (not colour only) with **Use master version**.
+- When the master changes under an override: the field shows master-then / master-now / yours with **Keep mine** /
+  **Take master**; the CV switcher shows a count ("2 to review").
+- New master entries (and new bullets) appear in existing CVs as **"New — show here?"** until decided.
+- Per-entry and per-bullet show/hide toggles appear in the form while a derived CV is active; section show/hide and
+  rename sit on the section headers.
+- Application text (position applied for, 志望動機, 自己PR, 本人希望, 자기소개서 answers) is edited inline where it prints,
+  badged **"This CV only"**.
+- CV management: New (asks layout → language → "Applying to" → title), Duplicate, Rename, Delete.
 
-**C. Derived CVs as separate documents** in browser storage, referencing the master by id. Simpler records, but the
-master file no longer carries the CVs, so export/import and backup split into several files.
+## Header and navigation *[call, accepted]*
+- One row: `¶  [CV switcher ▾ (menu button, short titles, review counts)]   [⋯]   [Export]`; on wide screens the edit
+  and preview panes sit side by side; on narrow screens a sticky bottom bar switches **Edit | Preview**.
+- ⋯: Import, Back up everything, Samples, Edit source (JSON), About & agents.
+- Export (the CV being viewed): PDF · Everything (.zip) · Data only ▸ the five formats. No layout question.
+- Import *[call]*: a full backup asks "Replace everything?"; a single CV file asks "Use as master (keep my CVs) /
+  Add as a new CV / Replace everything". Samples load only into an empty app or after "Replace everything".
+- First-visit welcome stays (samples offered there).
 
-UI technique: keep vanilla classic scripts with a spec-driven form renderer (every field described once: key,
-label, scope master/application, layouts that use it, position in the print order). *[proposal]*
+## Preview *[call, accepted]*
+- Preview shows the actual PDF of the active CV: the browser's own viewer where it can show PDFs inline (desktop),
+  otherwise pages drawn with PDF.js (lazy-loaded; same-origin on the deployed site; fake worker under `file://`),
+  with scroll and pinch-zoom. National layouts therefore preview correctly everywhere.
+- Formats tab keeps each format with its validation; the HTML page becomes "Web page (hResume)" there. Print is
+  dropped (the PDF covers it). The warnings strip stays above the preview.
 
-## The design
+## Name entry *[decided, refined by review]*
+- One field: "Name, as you write it" (any script, any order, mononyms). Optional "Name in another script".
+- Family-name choice: a radio list of every allowed split of the chosen name, each shown as
+  "Family: 佐藤 · Given: 花子", plus **No family name**. Splits come from grapheme clusters (`Intl.Segmenter`); when
+  the name contains spaces or name separators (・ · ‧), only those boundaries are offered. The family name is one run
+  at the start or the end. Labels say "family name / surname as on your ID". Hint: keep titles in the headline.
+  Bidi-safe rendering (`dir=auto`, `<bdi>`).
+- Each derived CV chooses its **primary name** (name or name in another script), with a split per name — e.g. a
+  Europass file for a Japanese applicant can say Sato / Hanako.
+- Removed: free given/family text boxes. Existing data that does not match an allowed split is kept and shown as a
+  "custom split" the user can replace *[call]*.
 
-### Header (all screen sizes) *[proposal, accepted]*
-`¶  [CV switcher ▾]   [Edit | Preview]   [⋯]   [Export]`
-- CV switcher: Master CV, the derived CVs (title · layout (language)), "+ New CV for an application…".
-- Edit | Preview: segmented switch on narrow screens; on wide screens both panes show and the switch hides.
-- ⋯: Import, Samples, Appearance (light / dark / system), About & agents.
-- Export: PDF · Everything (.zip) · Data only ▸ (JSON Resume, Europass, HR Open, schema.org, hResume). It exports
-  the CV being viewed; no layout question.
-- The first-visit welcome stays; samples move there and into ⋯.
+## Field placement *[accepted; refined by review]*
+Rule: the form reads in the order of the printed CV; each field sits next to what it describes. ◇ fields (used by
+specific layouts) are hidden only while empty and unused by the active CV; the master shows every field any CV uses,
+tagged "used by 履歴書 · Acme".
 
-### Creating a derived CV
-"New CV for an application…" asks, in order: layout (with one-line description), language (defaults from layout),
-title (defaults to "<position> · <layout>"). It opens the CV's "This CV" panel.
+1. **You**: Name (+ family-name choice), ◇ reading (履歴書), name in another script (◇ visible on Korean form as
+   성명(영문)), pronouns, headline, photo slot with its show/hide toggle (and a note when the layout never prints a photo).
+2. **Contact**: email; phone — *the country's prefix is pre-filled in an empty field when the country is known, and a
+   number typed in national form is rewritten in international form on leaving the field (owner request)*; website;
+   online profiles list.
+3. **Where you live**: country first; free-form address, postal code, city, region; a **"Printed as:"** line catches
+   duplicates; ◇ address reading; ◇ another contact address (履歴書 連絡先). Each derived CV chooses full address or
+   city + country.
+4. **Personal details** (collapsed; expanded automatically when the active layout prints them): birth date,
+   nationalities, ◇ gender (履歴書), ◇ US citizenship statement / federal status.
+5. **Sensitive disclosures** (collapsed, master; each derived CV has an include switch, default off): ◇ US veterans'
+   preference, ◇ Korean veteran / disability / low-income.
+6. **Summary**.
+7. **Sections, in the active CV's order**: Experience (title, organisation, ◇ department; dates with ◇ 入社/退社 row
+   texts; location, website, what the organisation does — printed by Default and 職務経歴書; what you did, highlights;
+   ◇ employment type, hours/week, pay grade/salary, supervisor; advanced: ◇ kind of work, occupation code) ·
+   Education (institution, ◇ level, degree, field; dates with status by the end date; location, ◇ credits, grade,
+   courses, notes, website) · Skills (name, level, keywords) · Languages (language picked from suggestions → name as
+   written + code; native; fluency + CEFR grid when not native) · Certificates (name, issuer, ◇ licence number, date,
+   link) · Projects · Awards · Publications · Volunteering · Interests · References.
+8. **This CV** panel (derived CVs only): layout, language, layout options (document date, era years, 職務経歴書
+   format, blind hiring, signature line/place), paper (Default layout only), accent, primary name, address detail,
+   include switches for sensitive data; advanced: text direction, labels.
 
-### Preview *[proposal, accepted]*
-Page and PDF tabs behave the same everywhere. Where the browser cannot show a PDF inline, pages are drawn with
-PDF.js (lazy-loaded, same-origin on the deployed site, CDN fallback only where the font rule allows), with pinch-zoom
-and scroll. Desktop keeps the native viewer (search, print).
+## Exports and privacy *[call, accepted]*
+A CV's exports (PDF and every embedded or downloaded format) contain only its materialised content. "Back up
+everything" (⋯) exports the master file with all CVs and translations; Import reads it back.
 
-### Dark mode *[proposal, accepted]*
-App chrome only; the page preview stays a white sheet. Setting: light / dark / follow system (default).
+## Dark mode *[call, accepted]*
+Follows the system (`prefers-color-scheme`), no setting. App chrome only; previews stay white sheets. The accent gets
+a lighter variant in dark mode for contrast.
 
-### Name entry *[decided]*
-- One field: "Name, as you write it" (any script, order, mononyms).
-- Under it, one optional step: "Some formats store a family name separately (Europass, HR Open). Mark it:" — the
-  name shown as tappable gaps (between characters for unspaced scripts, between words otherwise); the family name is
-  one contiguous run at the start or the end; "Single name" button; a result line "Family: X · Given: Y" stating
-  exactly what the formats receive. Skipping it: whole name goes to Europass's given name (with the existing warning).
-- Removed: the separate given/family text boxes. Known gap accepted: family name in the middle of a name.
-- Stored as today (`givenName`/`familyName`), plus enough to redraw the marker (e.g. the split index).
+## Agents *[call, accepted]*
+WebMCP tools and agent docs change in the same work: tools operate on the active CV (materialised for reads/exports),
+`set_model`/`apply_patch` act on the master, plus `list_cvs`, `create_cv`, `switch_cv`, `tailor_field`; llms.txt,
+agents/*.md, the skill and the schema describe the master/derived model.
 
-### Field map *[proposal, accepted "for now"]*
-Rule: the form reads in the order of the printed CV; each field sits next to what it describes; ◇ = shown only
-when the current CV's layout uses it.
-
-MASTER (facts about you)
-1. You: Name (+ name-parts step; ◇ reading 履歴書; "+ name in another script" link), Pronouns, Headline, Photo slot
-   (with a note when the current layout never prints a photo).
-2. Contact: email, phone (shows the country it is assumed from), website, Online profiles list.
-3. Where you live: Country first, then free-form address, postal code, city, region; ◇ address reading; ◇ another
-   contact address (履歴書 連絡先, collapsed).
-4. Personal details (collapsed, "only if customary where you apply"): birth date, nationalities, ◇ gender (履歴書),
-   ◇ US federal: citizenship statement, veterans' preference, federal status.
-5. Summary.
-6. Sections in the current CV's section order:
-   - Experience: title, organisation, ◇ department; dates (◇ 履歴書 入社/退社 row texts under them); location,
-     organisation website, ◇ what the organisation does (事業内容); what you did, highlights; ◇ employment type,
-     ◇ hours/week, ◇ pay grade/salary, ◇ supervisor; advanced fold: ◇ kind of work (キャリア式), occupation code.
-   - Education: institution, ◇ level (KR), degree, field; dates with status next to the end date; location,
-     ◇ credits, grade, courses, notes, website.
-   - Languages: one language field that stores the name as written plus the code; native toggle; when not native:
-     fluency text and the CEFR grid.
-   - Certificates: name, issuer, ◇ licence number, date, link.
-   - Projects, awards, publications, volunteering, interests, references: as today, fields in print order.
-
-DERIVED CV ("This CV" panel)
-1. Layout, language, text direction, paper (hidden when the layout fixes it), accent and photo (only if used).
-2. Layout options under the layout: document date, era years, 職務経歴書 format, blind hiring, signature line/place.
-3. This application: position applied for, ◇ announcement number, ◇ motivation / self-PR / requests (JP), ◇ 구분 and
-   the five 자기소개서 answers (KR), ◇ KR veteran / disability / low-income disclosures (per application by design).
-4. Sections: order, show/hide, headings, labels. Per-entry show/hide and per-field overrides are made in the main
-   form while a derived CV is active, with an "edited for this CV — use master version" marker and a "master changed
-   since" notice.
-
-APP-WIDE (⋯): Appearance.
+## Accessibility and RTL *[call]*
+Keyboard and screen-reader complete (radio lists, menu buttons, live-region announcements on CV switch, focus kept
+across re-renders), 44 px touch targets, markers not by colour alone, bidi-safe rendering of names and results.
 
 ## Left to the builder
-Visual design details, component structure, migration of existing saved data (a single saved resume becomes the
-master; its layout/settings become one derived CV if they differ from the default), how PDF.js is vendored and
-mirrored, test strategy (extend tests/e2e.mjs; keep every existing guarantee).
+Visual design details; component structure; translation storage shape (within the constraints); how PDF.js is
+vendored, mirrored and lazy-loaded; test strategy (extend tests/e2e.mjs; keep every existing guarantee; add tests for
+materialisation privacy, overrides and staleness, translations, name splits, phone prefill, mobile preview).
