@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="bar">
-  <div class="brand"><span class="logo" aria-hidden="true">¶</span> Polyglot CV <small>one resume · every format · nothing leaves your browser · <a href="llms.txt" title="Instructions and in-page tools for AI agents">for AI agents</a></small></div>
+  <div class="brand"><span class="logo" aria-hidden="true">¶</span> Polyglot CV <small>one resume · every format · nothing leaves your browser</small></div>
   <div class="actions">
     <button id="new" class="btn ghost" type="button">New</button>
     <label class="btn ghost select-btn">Samples
@@ -69,6 +69,26 @@
   </section>
 </main>
 <div id="toasts" aria-live="polite"></div>
+<dialog id="welcome" aria-labelledby="welcome-title">
+  <form method="dialog">
+    <h2 id="welcome-title">Welcome to Polyglot CV</h2>
+    <ol class="steps">
+      <li data-step="1"><b>Write your resume once.</b> Fill in the form, or import what you have: JSON Resume, Europass, HR Open, a LinkedIn data export, or a PDF made here.</li>
+      <li data-step="2" hidden><b>Choose language and layout.</b> Any language and script. Use the default design or a national form: 履歴書, 職務経歴書, 이력서, US federal resume, Lebenslauf.</li>
+      <li data-step="3" hidden><b>Export.</b> One PDF that people read and software reads too — every standard format is embedded in it. Or download each format on its own.</li>
+    </ol>
+    <p class="private">Everything stays in your browser. Nothing is uploaded.</p>
+    <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
+    <div class="welcome-actions">
+      <button value="skip" class="btn ghost" type="submit">Skip</button>
+      <span class="spacer"></span>
+      <button id="welcome-back" class="btn" type="button" hidden>Back</button>
+      <button id="welcome-next" class="btn primary" type="button">Next</button>
+      <button value="sample" class="btn" type="submit" data-final hidden>Try a sample</button>
+      <button value="blank" class="btn primary" type="submit" data-final hidden>Start</button>
+    </div>
+  </form>
+</dialog>
 
 <script src="js/vendor/pdf-lib.min.js"></script>
 <script src="js/vendor/regenerator-runtime.js"></script>

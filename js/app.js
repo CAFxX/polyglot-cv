@@ -84,6 +84,15 @@
     if (activeTab === 'formats') { clearTimeout(pdfT); pdfT = setTimeout(renderFormat, 300); }
     if (activeSide === 'json') renderJSONEditor();
   }
+  /** The whole resume was replaced (import, sample, New, agent tools): refresh every view, including the open tab. */
+  function refreshAll() {
+    pdfDirty = true; renderEditor(); renderPreview(); save();
+    if (activeSide === 'settings') renderSettings();
+    if (activeSide === 'json') renderJSONEditor();
+    clearTimeout(pdfT);
+    if (activeTab === 'pdf') renderPDF();
+    if (activeTab === 'formats') renderFormat();
+  }
   function save() {
     try { localStorage.setItem(STORE, JSON.stringify(model)); $('#saved').textContent = 'Saved in this browser'; }
     catch (e) { $('#saved').textContent = 'Not saved locally (storage full — a large photo?)'; }
@@ -150,14 +159,24 @@
     const sel = h('select', { id: 'set-layout', onchange: (e) => set('layout', e.target.value, true) }, Object.values(PCV.layouts).map((l) => h('option', { value: l.id }, l.label)));
     sel.value = id;
     const out = [h('div', { class: 'field wide' }, h('label', { for: 'set-layout' }, 'PDF layout'), sel, h('small', null, lay.description || 'One column in the resume’s language; mirrored for right-to-left scripts.'))];
-    const text = (k, label, placeholder, hint) => h('div', { class: 'field' }, h('label', { for: 'set-' + k }, label), h('input', { id: 'set-' + k, type: 'text', value: s[k] || '', placeholder, oninput: (e) => set(k, e.target.value.trim()) }), hint ? h('small', null, hint) : null);
-    const choice = (k, label, opts) => { const el = h('select', { id: 'set-' + k, onchange: (e) => set(k, e.target.value) }, opts.map(([v, t]) => h('option', { value: v }, t))); el.value = s[k] || opts[0][0]; return h('div', { class: 'field' }, h('label', { for: 'set-' + k }, label), el); };
-    const check = (k, label, def) => h('div', { class: 'field check' }, h('label', null, (() => { const c = h('input', { id: 'set-' + k, type: 'checkbox', onchange: (e) => set(k, e.target.checked) }); c.checked = s[k] == null ? def : !!s[k]; return c; })(), ' ' + label));
-    if (/^(jp-|kr-|de-)/.test(id)) out.push(text('documentDate', 'Date on the document', 'YYYY-MM-DD (empty = today)', 'The 履歴書’s 年月日現在, the date of the Korean confirmation line and of the German signature line.'));
-    if (/^jp-/.test(id)) out.push(choice('calendar', 'Years', [['gregorian', 'Western (2026年)'], ['japanese', 'Japanese era (令和8年)']]));
-    if (id === 'jp-shokumu') out.push(choice('jpOrder', 'Order of 職務経歴', [['reverse', 'Newest first (逆編年体)'], ['chronological', 'Oldest first (編年体)']]));
-    if (id === 'kr-standard') out.push(check('blind', 'Blind hiring (블라인드 채용): leave out school names', false));
-    if (id === 'de-lebenslauf') out.push(check('signature', 'Ort, Datum and signature line', true), text('signaturePlace', 'Place (Ort)', 'e.g. Köln', 'Typed by you; never taken from your address.'));
+    // Layout-specific settings are always listed; those the selected layout doesn't use are disabled, with a note.
+    const NAME = Object.fromEntries(Object.values(PCV.layouts).map((l) => [l.id, l.label]));
+    const usedBy = (ids) => ids.includes(id);
+    const note = (ids) => (usedBy(ids) ? null : h('small', { class: 'unused' }, 'Used by: ' + ids.map((x) => NAME[x] || x).join(', ')));
+    const wrap = (ids, el, hint) => { const f = h('div', { class: 'field' + (usedBy(ids) ? '' : ' disabled') }, ...el, hint && usedBy(ids) ? h('small', null, hint) : null, note(ids)); if (!usedBy(ids)) f.querySelectorAll('input,select').forEach((x) => { x.disabled = true; }); return f; };
+    const text = (ids, k, label, placeholder, hint) => wrap(ids, [h('label', { for: 'set-' + k }, label), h('input', { id: 'set-' + k, type: 'text', value: s[k] || '', placeholder, oninput: (e) => set(k, e.target.value.trim()) })], hint);
+    const choice = (ids, k, label, opts) => { const el = h('select', { id: 'set-' + k, onchange: (e) => set(k, e.target.value) }, opts.map(([v, t]) => h('option', { value: v }, t))); el.value = s[k] || opts[0][0]; return wrap(ids, [h('label', { for: 'set-' + k }, label), el]); };
+    const check = (ids, k, label, def) => { const c = h('input', { id: 'set-' + k, type: 'checkbox', onchange: (e) => set(k, e.target.checked) }); c.checked = s[k] == null ? def : !!s[k]; const f = wrap(ids, [h('label', null, c, ' ' + label)]); f.classList.add('check'); return f; };
+    const JP = ['jp-rirekisho', 'jp-shokumu'];
+    out.push(
+      h('h3', { class: 'wide' }, 'Form-specific settings'),
+      text([...JP, 'kr-standard', 'de-lebenslauf'], 'documentDate', 'Date on the document', 'YYYY-MM-DD (empty = today)', 'The 履歴書’s 年月日現在, the date of the Korean confirmation line and of the German signature line.'),
+      choice(JP, 'calendar', 'Years', [['gregorian', 'Western (2026年)'], ['japanese', 'Japanese era (令和8年)']]),
+      choice(['jp-shokumu'], 'jpOrder', 'Order of 職務経歴', [['reverse', 'Newest first (逆編年体)'], ['chronological', 'Oldest first (編年体)']]),
+      check(['kr-standard'], 'blind', 'Blind hiring (블라인드 채용): leave out school names', false),
+      check(['de-lebenslauf'], 'signature', 'Ort, Datum and signature line', true),
+      text(['de-lebenslauf'], 'signaturePlace', 'Place (Ort)', 'e.g. Köln', 'Typed by you; never taken from your address.'),
+    );
     return out;
   }
 
@@ -316,8 +335,7 @@
       const r = await importFile(file.name, new Uint8Array(await file.arrayBuffer()));
       if (!confirm(`Replace the current resume with “${M.displayName(r.model.basics) || file.name}” imported from ${r.source}?`)) return;
       model = r.model; pdfDirty = true;
-      renderEditor(); renderPreview(); save(); if (activeSide === 'settings') renderSettings(); if (activeSide === 'json') renderJSONEditor();
-      if (activeTab !== 'page') document.querySelector(`[data-tab="${activeTab}"]`).click();
+      refreshAll();
       toast('Imported from ' + r.source + (/JSON Resume|PDF|ZIP/.test(r.source) ? '' : ' — check the result: other formats carry less detail than JSON Resume.'));
     } catch (e) { console.error(e); toast(e.message, 'error'); }
   }
@@ -327,10 +345,10 @@
   window.addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('drop'); const f = e.dataTransfer.files[0]; if (f) doImport(f); });
 
   /* ---------- new / samples ---------- */
-  $('#new').addEventListener('click', () => { if (confirm('Start a blank resume? The current one will be replaced (export it first if you need it).')) { model = M.empty(); renderEditor(); renderPreview(); save(); pdfDirty = true; } });
+  $('#new').addEventListener('click', () => { if (confirm('Start a blank resume? The current one will be replaced (export it first if you need it).')) { model = M.empty(); refreshAll(); } });
   $('#sample').addEventListener('change', (e) => {
     const k = e.target.value; e.target.value = '';
-    if (k && confirm('Load the sample resume? The current one will be replaced.')) { model = M.sample(k); renderEditor(); renderPreview(); save(); pdfDirty = true; if (activeSide === 'settings') renderSettings(); }
+    if (k && confirm('Load the sample resume? The current one will be replaced.')) { model = M.sample(k); refreshAll(); }
   });
 
   /* ---------- menus (button + role=menu list; click, Escape, arrow keys, outside click) ---------- */
@@ -356,6 +374,29 @@
   document.addEventListener('click', () => closeMenus(false));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(true); });
 
+  /* ---------- first visit: a short welcome ---------- */
+  (function welcome() {
+    const KEY = 'polyglotcv:welcomed', dlg = $('#welcome');
+    let seen = false; try { seen = !!localStorage.getItem(KEY); } catch (e) { /* no storage: show once per load */ }
+    if (seen || !dlg || !dlg.showModal) return;
+    const steps = [...dlg.querySelectorAll('[data-step]')], dots = [...dlg.querySelectorAll('.dots span')];
+    let i = 0;
+    const show = () => {
+      steps.forEach((s, k) => { s.hidden = k !== i; }); dots.forEach((d, k) => d.classList.toggle('on', k === i));
+      $('#welcome-back').hidden = i === 0; $('#welcome-next').hidden = i === steps.length - 1;
+      dlg.querySelectorAll('[data-final]').forEach((b) => { b.hidden = i !== steps.length - 1; });
+      (i === steps.length - 1 ? dlg.querySelector('[data-final][value="blank"]') : $('#welcome-next')).focus();
+    };
+    $('#welcome-next').addEventListener('click', () => { i = Math.min(i + 1, steps.length - 1); show(); });
+    $('#welcome-back').addEventListener('click', () => { i = Math.max(i - 1, 0); show(); });
+    dlg.addEventListener('close', () => {
+      try { localStorage.setItem(KEY, '1'); } catch (e) { /* ignore */ }
+      if (dlg.returnValue === 'blank') { model = M.empty(); refreshAll(); }
+      // "sample" keeps the sample that a first visit starts with
+    });
+    dlg.showModal(); show();
+  })();
+
   renderEditor(); renderPreview();
-  PCV.app = { get model() { return model; }, set model(m) { model = M.normalize(m); pdfDirty = true; renderEditor(); renderPreview(); save(); if (activeSide === 'settings') renderSettings(); }, importFile, importText, makePDF, download: async (fmt) => (fmt === 'pdf' ? exportPDF() : fmt === 'zip' ? exportZip() : PCV.formats[fmt] && !PCV.formats[fmt].importOnly ? downloadFormat(fmt) : Promise.reject(new Error('Unknown format: ' + fmt))) };
+  PCV.app = { get model() { return model; }, set model(m) { model = M.normalize(m); refreshAll(); }, importFile, importText, makePDF, download: async (fmt) => (fmt === 'pdf' ? exportPDF() : fmt === 'zip' ? exportZip() : PCV.formats[fmt] && !PCV.formats[fmt].importOnly ? downloadFormat(fmt) : Promise.reject(new Error('Unknown format: ' + fmt))) };
 })();

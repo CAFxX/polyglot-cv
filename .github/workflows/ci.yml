@@ -42,6 +42,7 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
+          cache-dependency-path: tests/validators/verapdf-pom.xml
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -79,3 +80,45 @@ jobs:
         with:
           name: test-output
           path: test-out/
+
+  deploy:
+    # Publishes https://portablecv.atarimae.dev after the tests pass on main.
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://portablecv.atarimae.dev
+    steps:
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: .cache/fonts
+          key: fonts-${{ hashFiles('js/font-table.js', 'js/pdf.js') }}
+          restore-keys: fonts-
+      - name: Build site (single-file app, agent files, font mirror, .well-known)
+        run: |
+          node tools/build-agent-files.mjs
+          node tools/build-single.mjs
+          node tools/build-site.mjs portablecv.atarimae.dev
+      - name: Deploy to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy

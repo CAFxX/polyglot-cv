@@ -32,6 +32,7 @@ await page.addInitScript(() => {
   const tools = new Map();
   Object.defineProperty(document, 'modelContext', { value: { registerTool: async (t) => { tools.set(t.name, t); }, waitForToolsUntil() {} } });
   window.__webmcpTools = tools;
+  try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* first-visit welcome would cover the UI */ }
 });
 await page.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html')));
 await page.waitForFunction(() => window.PCV && window.PCV.app);

@@ -114,3 +114,18 @@ details.item>.grid{padding:4px 10px 12px}
 details.item>details.more{margin:0 10px 10px;border-top:1px dashed var(--line)}
 details.item>details.more>summary{padding:6px 0;cursor:pointer;font-size:13px;color:var(--muted,#666)}
 .brand small a{color:inherit;text-decoration:underline;text-decoration-color:#c9c5bd;text-underline-offset:2px}
+.field.disabled label,.field.disabled input,.field.disabled select{opacity:.5}
+.field small.unused{color:var(--muted);font-style:italic}
+#settings h3.wide{grid-column:1/-1;margin:14px 0 0;font-size:13px}
+#welcome{border:0;border-radius:14px;padding:24px 26px 18px;max-width:460px;width:calc(100vw - 32px);box-shadow:0 24px 60px rgba(0,0,0,.25)}
+#welcome::backdrop{background:rgba(20,24,30,.35)}
+#welcome h2{margin:0 0 12px;font-size:20px}
+#welcome .steps{list-style:none;margin:0;padding:0;min-height:96px;font-size:15px;line-height:1.5}
+#welcome .steps b{display:block;margin-bottom:4px}
+#welcome .private{color:var(--muted);font-size:13px;margin:10px 0 12px}
+#welcome .dots{display:flex;gap:6px;margin-bottom:14px}
+#welcome .dots span{width:7px;height:7px;border-radius:50%;background:var(--line)}
+#welcome .dots span.on{background:var(--accent)}
+.welcome-actions{display:flex;gap:8px;align-items:center}
+.welcome-actions .spacer{flex:1}
+#welcome [hidden]{display:none}

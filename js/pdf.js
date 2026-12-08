@@ -71,8 +71,9 @@
   const noFontScript = (ch) => (NO_FONT_TESTS.find(([re]) => re.test(ch)) || [])[1];
 
   const api = {
-    /** Optional self-hosted mirror tried first, e.g. 'fonts/' serving <key>/<path> (see README). */
-    fontBase: null,
+    /** Same-origin font mirror tried first (built into the deployed site by tools/build-site.mjs as
+     *  fonts/mirror/<key>/<path>); absent from file:// and dev servers, where the CDN mirrors are used. */
+    fontBase: /^https?:$/.test(location.protocol) ? new URL('fonts/mirror/', location.href).href : null,
   };
   /** Expand a compact source ("e:path", "N:path"…) into its mirror URLs. */
   function mirrors(src) {

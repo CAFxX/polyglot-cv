@@ -1,0 +1,104 @@
+// Assembles the deployable site in site/ (run tools/build-single.mjs first):
+//   index.html, polyglot-cv.html      the single-file app (also offered as a download)
+//   llms.txt, llms-full.txt, agents/, schemas/, skills/, AGENTS.md   agent-facing files
+//   fonts/mirror/<key>/<path>         every font the app can use, verified against its pinned SHA-384, so the
+//                                     deployed app loads fonts from its own origin (CDN mirrors stay as fallback)
+//   .well-known/agent-skills/, .well-known/ard.json   domain-anchored discovery files
+//   _headers                          caching and security headers (Cloudflare static assets)
+// Usage: node tools/build-site.mjs <domain>     e.g. node tools/build-site.mjs portablecv.atarimae.dev
+// Font downloads are cached in .cache/fonts (npm tarballs from registry.npmjs.org, files from raw.githubusercontent.com).
+import { readFileSync, writeFileSync, mkdirSync, cpSync, existsSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const domain = process.argv[2];
+if (!domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) { console.error('usage: node tools/build-site.mjs <domain>'); process.exit(1); }
+const site = join(root, 'site'), cache = join(root, '.cache', 'fonts');
+rmSync(site, { recursive: true, force: true });
+mkdirSync(site, { recursive: true }); mkdirSync(cache, { recursive: true });
+
+/* App and agent files */
+let html = readFileSync(join(root, 'dist', 'polyglot-cv.html'), 'utf8');
+html = html.replace('<link rel="describedby"', '<link rel="ard" href="/.well-known/ard.json" type="application/json">\n<link rel="describedby"');
+writeFileSync(join(site, 'index.html'), html);
+cpSync(join(root, 'dist', 'polyglot-cv.html'), join(site, 'polyglot-cv.html'));
+for (const f of ['llms.txt', 'llms-full.txt', 'agents', 'schemas', 'skills', 'AGENTS.md']) cpSync(join(root, f), join(site, f), { recursive: true });
+
+/* Fonts: the first (primary) source of every regular/bold entry, verified by SRI */
+const table = JSON.parse(readFileSync(join(root, 'js', 'font-table.js'), 'utf8').match(/PCV\.FONT_TABLE = (\{.*\});/s)[1]);
+const pdfSrc = readFileSync(join(root, 'js', 'pdf.js'), 'utf8');
+const lists = [];
+for (const e of table.scripts) if (e[1]) lists.push(e[2], e[3] || []);
+for (const v of Object.values(table.cjk)) lists.push(v.r, v.b || []);
+// Specs written directly in js/pdf.js: npm('pkg@ver', 'weight', 'Prefix') helpers and literal ['e:…', 'sha384-…'] pairs
+for (const m of pdfSrc.matchAll(/npm\('([^']+)', '([^']+)', '([^']+)'\)/g)) lists.push([[`e:${m[1]}/${m[2]}/${m[3]}_${m[2]}.ttf`]]);
+for (const m of pdfSrc.matchAll(/\['([eNGC]:[^']+)', '(sha384-[^']+)'\]/g)) lists.push([[m[1], m[2]]]);
+const wanted = new Map();
+for (const l of lists) if (l && l.length) wanted.set(l[0][0], l[0][1] || null);
+
+const tarballs = new Map();
+function tarball(pkgAtVer) {
+  if (tarballs.has(pkgAtVer)) return tarballs.get(pkgAtVer);
+  const [pkg, ver] = pkgAtVer.split('@');
+  const file = join(cache, `${pkg}-${ver}.tgz`);
+  if (!existsSync(file)) {
+    const r = spawnSync('curl', ['-fsSL', '--retry', '3', '-o', file, `https://registry.npmjs.org/@expo-google-fonts/${pkg}/-/${pkg}-${ver}.tgz`], { stdio: 'inherit' });
+    if (r.status) throw new Error('download failed: ' + pkgAtVer);
+  }
+  tarballs.set(pkgAtVer, file); return file;
+}
+let bytesTotal = 0, n = 0;
+for (const [src, sri] of wanted) {
+  const key = src[0], path = src.slice(2), out = join(site, 'fonts', 'mirror', key, decodeURIComponent(path));
+  mkdirSync(dirname(out), { recursive: true });
+  let data;
+  if (key === 'e') {
+    const [pkgAtVer, ...rest] = path.split('/');
+    const r = spawnSync('tar', ['-xzOf', tarball(pkgAtVer), 'package/' + rest.join('/')], { maxBuffer: 64 << 20 });
+    if (r.status) throw new Error('not in tarball: ' + src);
+    data = r.stdout;
+  } else {
+    const [repo, sha] = table.pins[key].split('@');
+    const f = join(cache, createHash('sha1').update(src).digest('hex') + '.ttf');
+    if (!existsSync(f)) {
+      const r = spawnSync('curl', ['-fsSL', '--retry', '3', '-o', f, `https://raw.githubusercontent.com/${repo}/${sha}/${path}`], { stdio: 'inherit' });
+      if (r.status) throw new Error('download failed: ' + src);
+    }
+    data = readFileSync(f);
+  }
+  if (sri) {
+    const got = 'sha384-' + createHash('sha384').update(data).digest('base64');
+    if (got !== sri) throw new Error(`integrity mismatch for ${src}: ${got} != ${sri}`);
+  }
+  // Keep the encoded name on disk too, so the URL the app requests (with %5B…%5D) maps to a file either way.
+  writeFileSync(out, data); if (out !== join(site, 'fonts', 'mirror', key, path)) { mkdirSync(dirname(join(site, 'fonts', 'mirror', key, path)), { recursive: true }); writeFileSync(join(site, 'fonts', 'mirror', key, path), data); }
+  bytesTotal += data.length; n++;
+}
+console.log(`fonts: ${n} files, ${(bytesTotal / 1048576).toFixed(1)} MiB, all integrity-checked`);
+
+/* Domain-anchored discovery files */
+const r = spawnSync(process.execPath, [join(root, 'tools', 'build-well-known.mjs'), domain], { stdio: 'inherit' });
+if (r.status) process.exit(r.status);
+cpSync(join(root, '.well-known'), join(site, '.well-known'), { recursive: true });
+
+/* Headers (Cloudflare static assets `_headers`) */
+writeFileSync(join(site, '_headers'), `/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Link: </llms.txt>; rel="describedby"; type="text/markdown"
+
+/fonts/mirror/*
+  Cache-Control: public, max-age=31536000, immutable
+  Access-Control-Allow-Origin: *
+
+/llms.txt
+  Content-Type: text/markdown; charset=utf-8
+
+/llms-full.txt
+  Content-Type: text/markdown; charset=utf-8
+`);
+console.log('site/ ready for', domain);
