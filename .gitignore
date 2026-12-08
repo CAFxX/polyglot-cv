@@ -6,3 +6,4 @@ dist/
 .verapdf/
 site/
 .cache/
+.superpowers/
