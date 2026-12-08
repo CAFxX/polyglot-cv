@@ -3,10 +3,12 @@
  * A *doc* is a JSON Resume (the master) whose meta.polyglotcv holds the master's settings plus:
  *   cvs[]   derived CVs: { id, title, applyingTo, createdFrom, settings, primaryName, nameSplit, include, show, order,
  *           overrides, application, reviewed } (see createCV)
- *   i18n    master text in other languages: { lang: { path: text } }, lang = a language subtag ("ja"), path as below. The
- *           master's own text is in its primary language (the language subtag of meta.polyglotcv.locale); a CV whose
- *           settings.locale has another language prints that language's text where there is one, the master text
- *           elsewhere (untranslated lists what is still missing). Only translatable fields (see TEMP_TRANSLATABLE).
+ *   i18n    master text in other languages: { lang: { path: { text, from } } }, lang = a language subtag ("ja"), path as
+ *           below, from = the master text the translation was made from (a plain string `text` is also accepted; it has
+ *           no `from` and never goes stale). The master's own text is in its primary language (the language subtag of
+ *           meta.polyglotcv.locale); a CV whose settings.locale has another language prints that language's text where
+ *           there is one, the master text elsewhere (untranslated lists what is still missing; staleTranslations what was
+ *           translated from a master text that has changed since). Only translatable fields (see TEMP_TRANSLATABLE).
  * Ids (internal; never exported): every entry of PCV.model.ARRAYS sections and of basics.profiles has `id`; each list of
  * strings (highlights, keywords, courses, roles) keeps its strings and gets a parallel id list in
  * `entry._ids[listName]`, one id per string, in the same order.
@@ -305,22 +307,41 @@
     return b.id === undefined ? TEMP_TRANSLATABLE.entry.includes(b.key) : TEMP_TRANSLATABLE.items.includes(b.key);
   }
   const i18nOf = (doc) => (doc.meta && U.isObj(doc.meta.polyglotcv) && U.isObj(doc.meta.polyglotcv.i18n) ? doc.meta.polyglotcv.i18n : {});
-  /** The stored text of `path` in `lang` (not the primary language), or undefined. Stored text of fields that are not
-   * translatable (e.g. from an imported file) is ignored. */
-  function translation(doc, path, lang) {
+  /** A stored translation entry as { text, from } (from: undefined for a plain string), or undefined. */
+  const entryOf = (x) => (typeof x === 'string' ? { text: x, from: undefined }
+    : U.isObj(x) && typeof x.text === 'string' ? { text: x.text, from: x.from } : undefined);
+  /** The stored translation { text, from } of `path` in `lang` (not the primary language), or undefined. Stored text of
+   * fields that are not translatable (e.g. from an imported file) is ignored. */
+  function translationEntry(doc, path, lang) {
     const l = langOf(lang), map = i18nOf(doc)[l];
     if (!l || l === primaryLang(doc) || !U.isObj(map) || !translatable(path)) return undefined;
-    return typeof map[path] === 'string' ? map[path] : undefined;
+    return entryOf(map[path]);
   }
-  /** The text of `path` in `lang` (a locale or language subtag): { text, translated }. In the primary language the master
-   * text (translated: true); in another language its stored text, else the master text with translated: false. */
+  const translation = (doc, path, lang) => { const e = translationEntry(doc, path, lang); return e && e.text; };
+  /** The master value now at `path` (null when empty or missing). */
+  const masterValue = (doc, path) => { const at = locate(doc, path); return at ? orNull(copyOf(at.obj[at.key])) : null; };
+  /** A translation made from a master text that has changed since (plain-string entries never are). */
+  const translationStale = (doc, path, e) => !!e && e.from !== undefined && !sameValue(e.from, masterValue(doc, path));
+  /** The text of `path` in `lang` (a locale or language subtag): { text, translated, stale }. In the primary language the
+   * master text (translated: true); in another language its stored text (stale: the master text changed since), else
+   * the master text with translated: false. */
   function getText(doc, path, lang) {
     const v = readPath(doc, path, lang);
-    const translated = langOf(lang) === primaryLang(doc) || (v !== undefined && translation(doc, path, lang) !== undefined);
-    return { text: typeof v === 'string' ? v : '', translated };
+    const e = v !== undefined ? translationEntry(doc, path, lang) : undefined;
+    return { text: typeof v === 'string' ? v : '', translated: langOf(lang) === primaryLang(doc) || !!e, stale: translationStale(doc, path, e) };
+  }
+  /** Translations in `lang` whose master text changed since they were made, in master order: [{ path, from, now, text }].
+   * Translations of entries or items no longer in the master are not listed. */
+  function staleTranslations(doc, lang) {
+    const out = [];
+    for (const [path] of translatablePaths(doc)) {
+      const e = translationEntry(doc, path, lang);
+      if (translationStale(doc, path, e)) out.push({ path, from: e.from, now: masterValue(doc, path), text: e.text });
+    }
+    return out;
   }
   /** Stores the text of a translatable `path` in `lang`; in the primary language it edits the master itself. Empty text
-   * removes a translation (the field is untranslated again). False when the path is not translatable or not in the master. */
+   * removes a translation (the field is untranslated again). A translation remembers the master text it is made from. False when the path is not translatable or not in the master. */
   function setText(doc, path, lang, text) {
     const l = langOf(lang);
     const at = l && translatable(path) ? locate(doc, path) : null;
@@ -330,7 +351,7 @@
     const s = docMeta(doc);
     s.i18n = U.isObj(s.i18n) ? s.i18n : {};
     const map = (s.i18n[l] = U.isObj(s.i18n[l]) ? s.i18n[l] : {});
-    if (value) map[path] = value; else delete map[path];
+    if (value) map[path] = { text: value, from: orNull(copyOf(at.obj[at.key])) }; else delete map[path];
     if (!Object.keys(map).length) delete s.i18n[l];
     if (!Object.keys(s.i18n).length) delete s.i18n;
     return true;
@@ -360,10 +381,11 @@
   function applyLanguage(m, doc, lang) {
     const map = i18nOf(doc)[lang];
     if (!U.isObj(map)) return;
-    for (const [path, text] of Object.entries(map)) {
-      if (typeof text !== 'string' || !translatable(path)) continue;
+    for (const [path, x] of Object.entries(map)) {
+      const e = entryOf(x);
+      if (!e || !translatable(path)) continue;
       const at = fieldAt(m, path, true);
-      if (at) at.obj[at.key] = text;
+      if (at) at.obj[at.key] = e.text;
     }
   }
 
@@ -423,8 +445,12 @@
     });
     return out;
   }
-  /** The switcher's "n to review": stale overrides + new entries/items awaiting a decision. */
-  const reviewCount = (doc, cvId) => staleOverrides(doc, cvId).length + pendingNew(doc, cvId).length;
+  /** The switcher's "n to review": stale overrides + new entries/items awaiting a decision + stale translations in the
+   * CV's language (when that is not the master's). */
+  const reviewCount = (doc, cvId) => {
+    const lang = textLang(doc, findCV(doc, cvId));
+    return staleOverrides(doc, cvId).length + pendingNew(doc, cvId).length + (lang ? staleTranslations(doc, lang).length : 0);
+  };
 
   /* ---------- materialisation ---------- */
   /** Applies `order[key] = [ids]`: listed ids first (unknown ids ignored), the rest after in master order. */
@@ -609,6 +635,6 @@
   }
 
   PCV.cvs = { SCHEMA_VERSION, STORAGE_KEY, SENSITIVE, APPLICATION_KEYS, ensureIds, migrate, createCV, duplicateCV, renameCV, deleteCV,
-    readPath, setText, getText, untranslated, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, pendingNew, reviewCount,
+    readPath, setText, getText, untranslated, staleTranslations, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, pendingNew, reviewCount,
     materialize, backup, isBackup, load, save };
 })();

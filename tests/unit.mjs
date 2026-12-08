@@ -454,11 +454,11 @@ test('master text in several languages: setText, getText, materialize', () => {
   const summary0 = doc.basics.summary;
   // setText stores the text under the language subtag; getText falls back to the master text
   assert(C.setText(doc, 'basics.summary', 'ja', '橋梁設計の構造技術者。'), 'set ja summary');
-  eq(doc.meta.polyglotcv.i18n, { ja: { 'basics.summary': '橋梁設計の構造技術者。' } });
-  eq(C.getText(doc, 'basics.summary', 'ja'), { text: '橋梁設計の構造技術者。', translated: true });
-  eq(C.getText(doc, 'basics.summary', 'ja-JP'), { text: '橋梁設計の構造技術者。', translated: true }, 'locale → language subtag');
-  eq(C.getText(doc, 'basics.summary', 'de'), { text: summary0, translated: false }, 'no German: master text');
-  eq(C.getText(doc, 'basics.summary', 'en'), { text: summary0, translated: true }, 'primary language: the master text');
+  eq(doc.meta.polyglotcv.i18n, { ja: { 'basics.summary': { text: '橋梁設計の構造技術者。', from: summary0 } } }, 'remembers the master text it was made from');
+  eq(C.getText(doc, 'basics.summary', 'ja'), { text: '橋梁設計の構造技術者。', translated: true, stale: false });
+  eq(C.getText(doc, 'basics.summary', 'ja-JP'), { text: '橋梁設計の構造技術者。', translated: true, stale: false }, 'locale → language subtag');
+  eq(C.getText(doc, 'basics.summary', 'de'), { text: summary0, translated: false, stale: false }, 'no German: master text');
+  eq(C.getText(doc, 'basics.summary', 'en'), { text: summary0, translated: true, stale: false }, 'primary language: the master text');
   assert(C.setText(doc, item, 'ja-JP', 'パラメトリック設計を導入'), 'set ja bullet');
   assert(C.setText(doc, `work[${w.id}].position`, 'ja', '主任構造技術者'), 'set ja position');
   eq(Object.keys(doc.meta.polyglotcv.i18n), ['ja'], 'stored by language subtag');
@@ -489,7 +489,7 @@ test('master text in several languages: setText, getText, materialize', () => {
   // a stored translation of a non-translatable field (e.g. from an imported file) is ignored
   doc.meta.polyglotcv.i18n.ja['basics.name'] = '偽名';
   eq(C.materialize(doc, ja).basics.name, doc.basics.name, 'names are never translated');
-  eq(C.getText(doc, 'basics.name', 'ja'), { text: doc.basics.name, translated: false });
+  eq(C.getText(doc, 'basics.name', 'ja'), { text: doc.basics.name, translated: false, stale: false });
   delete doc.meta.polyglotcv.i18n.ja['basics.name'];
   // a translation of a field the master leaves empty
   delete doc.work[0].summary;
@@ -498,7 +498,7 @@ test('master text in several languages: setText, getText, materialize', () => {
   assert(!('summary' in C.materialize(doc, null).work[0]), 'master still has none');
   // empty text removes the translation
   assert(C.setText(doc, `work[${w.id}].summary`, 'ja', ''));
-  eq(C.getText(doc, `work[${w.id}].summary`, 'ja'), { text: '', translated: false });
+  eq(C.getText(doc, `work[${w.id}].summary`, 'ja'), { text: '', translated: false, stale: false });
   assert(!(`work[${w.id}].summary` in doc.meta.polyglotcv.i18n.ja), 'entry removed');
   // the primary language edits the master itself
   assert(C.setText(doc, 'basics.label', 'en', 'Bridge engineer'));
@@ -559,13 +559,67 @@ test('a CV in a language with no translations yet (Review Focus 5)', async () =>
   C.setText(doc, `education[${doc.education[0].id}].area`, 'ja', '構造工学');
   const back = C.migrate(JSON.parse(C.backup(doc)));
   eq(back, doc, 'backup round-trips with i18n');
-  eq(back.meta.polyglotcv.i18n.ja['basics.summary'], '要約');
+  eq(back.meta.polyglotcv.i18n.ja['basics.summary'].text, '要約');
   eq(C.materialize(back, ja).education[0].area, '構造工学');
   const exported = PCV.formats.jsonresume.export(C.materialize(back, ja));
   assert(!exported.includes('i18n') && exported.includes('構造工学'), 'CV export has the ja text, no i18n');
   assert(!PCV.formats.jsonresume.export(C.materialize(back, null)).includes('i18n'), 'master export has no i18n');
   const r = await PCV.validate('jsonresume', exported);
   assert(r.ok, 'export validates: ' + (r.errors || []).join('; '));
+});
+
+test('translations go stale when the master text changes', () => {
+  const C = PCV.cvs;
+  const doc = C.migrate(PCV.model.sample('en'));
+  const ja = C.createCV(doc, { layout: 'default', locale: 'ja-JP' });
+  const de = C.createCV(doc, { layout: 'default', locale: 'de-DE' });
+  const en = C.createCV(doc, { layout: 'default', locale: 'en-GB' });
+  const w = doc.work[0], item = `work[${w.id}].highlights[${w._ids.highlights[0]}]`;
+  const summary0 = doc.basics.summary, bullet0 = w.highlights[0];
+  C.setText(doc, 'basics.summary', 'ja', '要約');
+  C.setText(doc, item, 'ja', '箇条書き');
+  C.setText(doc, 'basics.summary', 'de', 'Zusammenfassung');
+  eq(C.staleTranslations(doc, 'ja'), []);
+  eq(C.reviewCount(doc, ja), 0);
+  // the master text changes → the translations made from the old text are stale, listed and counted
+  doc.basics.summary = 'Rewritten summary.';
+  w.highlights[0] = 'Rewritten bullet';
+  eq(C.staleTranslations(doc, 'ja'), [
+    { path: 'basics.summary', from: summary0, now: 'Rewritten summary.', text: '要約' },
+    { path: item, from: bullet0, now: 'Rewritten bullet', text: '箇条書き' }]);
+  eq(C.staleTranslations(doc, 'ja-JP').length, 2, 'by language subtag');
+  eq(C.getText(doc, 'basics.summary', 'ja'), { text: '要約', translated: true, stale: true });
+  eq(C.staleTranslations(doc, 'de').map((s) => s.path), ['basics.summary']);
+  eq(C.staleTranslations(doc, 'en'), [], 'primary language: never stale');
+  eq([C.reviewCount(doc, ja), C.reviewCount(doc, de), C.reviewCount(doc, en)], [2, 1, 0], 'counted for CVs in that language only');
+  eq(C.materialize(doc, ja).basics.summary, '要約', 'the CV still prints its translation');
+  // translating again clears it; so does a master text changed back
+  C.setText(doc, 'basics.summary', 'ja', '新しい要約');
+  eq(C.staleTranslations(doc, 'ja').map((s) => s.path), [item]);
+  eq(C.getText(doc, 'basics.summary', 'ja').stale, false);
+  w.highlights[0] = bullet0;
+  eq(C.staleTranslations(doc, 'ja'), []);
+  eq(C.reviewCount(doc, ja), 0);
+  // stale overrides and stale translations add up
+  C.setOverride(doc, ja, 'basics.summary', 'この応募向け');
+  C.setText(doc, 'basics.summary', 'ja', '改訂');
+  doc.basics.summary = 'Again.';
+  eq(C.staleOverrides(doc, ja).length, 1);
+  eq(C.reviewCount(doc, ja), 2, 'stale override + stale translation');
+  // a plain-string entry (no record of its master text) is accepted and never reported
+  doc.meta.polyglotcv.i18n.ja[`work[${w.id}].position`] = '主任';
+  eq(C.getText(doc, `work[${w.id}].position`, 'ja'), { text: '主任', translated: true, stale: false });
+  eq(C.materialize(doc, ja).work[0].position, '主任');
+  assert(!C.staleTranslations(doc, 'ja').some((s) => s.path.endsWith('.position')), 'plain string not reported');
+  // translations of entries gone from the master are not reported
+  doc.work.splice(0, 1);
+  eq(C.staleTranslations(doc, 'ja').map((s) => s.path), ['basics.summary']);
+  // backup keeps the records; the export carries only the text
+  const back = C.migrate(JSON.parse(C.backup(doc)));
+  eq(back, doc, 'backup round-trips');
+  eq(C.staleTranslations(back, 'ja'), C.staleTranslations(doc, 'ja'));
+  const out = JSON.stringify(C.materialize(back, ja));
+  assert(!out.includes('"from"') && !out.includes('"i18n"') && !out.includes('Again.'), 'no translation records in the export');
 });
 
 const browser = await chromium.launch();
