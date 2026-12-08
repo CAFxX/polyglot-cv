@@ -356,7 +356,10 @@ check(/5 data files embedded/.test(await page.locator('#pdf-status').innerText()
   writeFileSync(join(out, 'preview-rirekisho.pdf'), Buffer.from(bytes));
   check(/履歴書/.test(squash(pdfText(join(out, 'preview-rirekisho.pdf')))) && await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.layout) === 'jp-rirekisho', 'PDF tab preview follows the selected layout (meta.polyglotcv.layout)');
   await page.selectOption('#set-layout', 'default');
-  check(await page.locator('#set-calendar').count() === 0, 'layout settings disappear for the default layout');
+  check(await page.locator('#set-calendar').isDisabled() && await page.locator('#set-documentDate').isDisabled() && /Used by/.test(await page.locator('#settings').textContent()), 'form-specific settings are disabled (with a note) for the default layout');
+  await page.selectOption('#set-layout', 'jp-rirekisho');
+  check(await page.locator('#set-calendar').isEnabled() && await page.locator('#set-jpOrder').isDisabled() && await page.locator('#set-blind').isDisabled(), 'the 履歴書 enables its own settings only');
+  await page.selectOption('#set-layout', 'default');
 }
 await page.click('[data-tab="formats"]');
 await page.selectOption('#format-select', 'europass');
