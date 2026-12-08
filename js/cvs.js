@@ -16,6 +16,8 @@
  * strings (highlights, keywords, courses, roles) keeps its strings and gets a parallel id list in
  * `entry._ids[listName]`, one id per string, in the same order.
  * materialize(doc, cvId) turns the master or a CV into a plain JSON Resume for layouts, formats and exports.
+ * Importing a file into an existing doc: useAsMaster (the file becomes the master, the CVs stay) and addAsCV (the file
+ * becomes one more CV over the master); migrate alone is "replace everything".
  *
  * Tailoring a CV (all keyed by id, so reordering the master never misdirects them; ids no longer in the master are
  * ignored everywhere, never an error):
@@ -640,6 +642,138 @@
     return U.isObj(o) && U.isObj(o.meta) && U.isObj(o.meta.polyglotcv) && typeof o.meta.polyglotcv.backup === 'number';
   }
 
+  /* ---------- importing a file into an existing doc ---------- */
+  /** JSON with sorted keys: equal content, equal text. */
+  const canon = (v) => JSON.stringify(v, (k, x) => (U.isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
+  const SECTIONS = M.ARRAYS.concat('profiles');
+  const listOf = (doc, sec) => {
+    if (sec !== 'profiles') return Array.isArray(doc[sec]) ? doc[sec] : (doc[sec] = []);
+    return Array.isArray(doc.basics.profiles) ? doc.basics.profiles : (doc.basics.profiles = []);
+  };
+  /** An entry's content, ids aside and written as every export writes it (empty fields dropped, partial dates, https://
+   * on scheme-less addresses), so an entry read back from an exported file matches the master entry it was made from. */
+  function content(sec, e) {
+    const c = U.deepCopy(e);
+    delete c.id; delete c._ids;
+    const x = M.forExport(sec === 'profiles' ? { basics: { profiles: [c] } } : { [sec]: [c] });
+    return canon(sec === 'profiles' ? x.basics && x.basics.profiles && x.basics.profiles[0] : x[sec] && x[sec][0]);
+  }
+  /** Map: entry of `list` → an entry of `pool` with the same content (each pool entry used once). */
+  function twins(sec, list, pool) {
+    const free = pool.filter(U.isObj).map((e) => [content(sec, e), e]), out = new Map();
+    list.filter(U.isObj).forEach((e) => {
+      const k = content(sec, e), i = free.findIndex(([c]) => c === k);
+      if (i >= 0) { out.set(e, free[i][1]); free.splice(i, 1); }
+    });
+    return out;
+  }
+  /** The file as an object, with the doc's language when it names none (a language is never guessed). */
+  function withLocale(file, doc) {
+    let f = file;
+    if (typeof f === 'string') { try { f = JSON.parse(f); } catch (e) { f = null; } }
+    f = U.isObj(f) ? U.deepCopy(f) : {};
+    const s = U.isObj(f.meta) && U.isObj(f.meta.polyglotcv) ? f.meta.polyglotcv : null;
+    if (!(s && s.locale)) {
+      f.meta = U.isObj(f.meta) ? f.meta : {};
+      f.meta.polyglotcv = Object.assign(s || {}, { locale: docMeta(U.deepCopy(doc)).locale || M.defaults().locale });
+    }
+    return f;
+  }
+  const isDoc = (f) => isBackup(f) || (U.isObj(f.meta) && U.isObj(f.meta.polyglotcv) && Array.isArray(f.meta.polyglotcv.cvs));
+  /** What makes two CVs print the same: settings, application text, include switches, primary name. */
+  const setup = (c) => { const r = cvRecord(c); return canon([r.settings, r.application, r.include, r.primaryName]); };
+
+  /** "Use as master (keep my CVs)": the file (a JSON Resume, an export of a CV, or a doc) becomes the master. Kept from
+   * `doc`: its CVs, its translations and name splits (unless the file has its own) and the ids of entries whose content is
+   * unchanged, so the CVs' tailoring and the translations of those entries still apply; edited entries are new to the
+   * CVs ("New — show here?"). A CV the file brings (its presentation settings) is added unless one with the same setup
+   * is already there. Returns { doc, cvId: that CV or null }; `doc` itself is not changed. */
+  function useAsMaster(doc, file) {
+    const f = withLocale(file, doc);
+    const next = migrate(f), old = migrate(doc);
+    if (!isDoc(f)) { // a plain file has no ids of its own: unchanged entries take the ones the CVs know
+      SECTIONS.forEach((sec) => twins(sec, listOf(next, sec), listOf(old, sec)).forEach((o, e) => {
+        e.id = o.id;
+        if (o._ids) e._ids = U.deepCopy(o._ids); else delete e._ids;
+      }));
+      ensureIds(next);
+    }
+    const ns = next.meta.polyglotcv, os = old.meta.polyglotcv;
+    for (const k of ['i18n', 'nameSplit']) if (!(U.isObj(ns[k]) && Object.keys(ns[k]).length) && U.isObj(os[k])) ns[k] = os[k];
+    const theirs = ns.cvs;
+    ns.cvs = os.cvs;
+    let cvId = null;
+    theirs.forEach((c) => {
+      const same = ns.cvs.find((k) => setup(k) === setup(c));
+      if (same) { cvId = cvId || same.id; return; }
+      if (findCV(next, c.id)) c.id = newCvId(next);
+      ns.cvs.push(c);
+      cvId = cvId || c.id;
+    });
+    return { doc: next, cvId };
+  }
+
+  /** "Add as a new CV": a new CV that prints what the file holds, on top of the master. Entries with the same content as a
+   * master entry are that entry; the others are added to the master (so the other CVs are asked about them); master
+   * entries the file lacks are hidden in the new CV; its order is the file's. Personal fields that differ become this
+   * CV's overrides (master unchanged); the file's presentation settings and application text become the CV's. Changes
+   * `doc`; returns the new CV's id. */
+  function addAsCV(doc, file, { title } = {}) {
+    const src = migrate(withLocale(file, doc));
+    const from = cvList(src)[0] || null;
+    const picked = SECTIONS.map((sec) => {
+      const mine = listOf(doc, sec), theirs = listOf(src, sec).filter(U.isObj), same = twins(sec, theirs, mine);
+      return [sec, theirs.map((e) => {
+        if (same.has(e)) return same.get(e);
+        const c = U.deepCopy(e);
+        delete c.id; delete c._ids;
+        mine.push(c);
+        return c;
+      })];
+    });
+    ensureIds(doc);
+    const loc = docMeta(src).locale;
+    const id = createCV(doc, { layout: from ? from.settings.layout : 'default', locale: loc, applyingTo: from && from.applyingTo, title });
+    const cv = findCV(doc, id);
+    cv.createdFrom = 'import';
+    const app = U.isObj(src.basics.application) ? src.basics.application : {};
+    if (from) ['settings', 'application', 'include'].forEach((k) => { cv[k] = U.deepCopy(from[k]); });
+    else {
+      APPLICATION_KEYS.forEach((k) => { if (k in app) cv.application[k] = U.deepCopy(app[k]); });
+      SENSITIVE.forEach((k) => { if (!U.isBlank(app[k])) cv.include[k] = true; });
+    }
+    picked.forEach(([sec, list]) => {
+      listOf(doc, sec).forEach((e) => { if (U.isObj(e) && !list.includes(e)) cv.show[e.id] = false; });
+      if (list.length) cv.order[sec] = list.map((e) => e.id);
+    });
+    // personal fields: where the file differs from the master (as printed), an override for this CV only
+    const norm = (k, v) => (U.isBlank(v) ? '' : canon(M.needsScheme(k, v) ? 'https://' + v : v));
+    const made = []; // parent objects made so that an override can name a field the master never had
+    const parents = (path) => {
+      let cur = doc;
+      for (const k of path.split('.').slice(0, -1)) {
+        if (cur[k] === undefined) { cur[k] = {}; made.push([cur, k]); }
+        cur = cur[k];
+        if (!U.isObj(cur)) return;
+      }
+    };
+    const walk = (mine, theirs, path) => {
+      for (const k of new Set(Object.keys(mine).concat(Object.keys(theirs)))) {
+        if (path === 'basics' && k === 'profiles') continue;
+        if (path === 'basics.application' && APPLICATION_KEYS.includes(k)) continue;
+        const a = mine[k], b = theirs[k], p = path + '.' + k;
+        if ((U.isObj(a) || a === undefined) && (U.isObj(b) || b === undefined) && (U.isObj(a) || U.isObj(b))) walk(a || {}, b || {}, p);
+        else if (norm(k, a) !== norm(k, b)) {
+          parents(p);
+          setOverride(doc, id, p, b === undefined ? '' : U.deepCopy(b));
+        }
+      }
+    };
+    walk(materialize(doc, null).basics, src.basics, 'basics');
+    made.reverse().forEach(([o, k]) => { if (U.isObj(o[k]) && !Object.keys(o[k]).length) delete o[k]; }); // the master stays as it was
+    return id;
+  }
+
   const store = (s) => s || (typeof localStorage !== 'undefined' ? localStorage : null);
   /** Stored doc (polyglotcv:v2), else the English sample. Old polyglotcv:v1 data is ignored (owner decision). */
   function load(storage) {
@@ -655,5 +789,5 @@
 
   PCV.cvs = { SCHEMA_VERSION, STORAGE_KEY, SENSITIVE, APPLICATION_KEYS, ensureIds, migrate, createCV, duplicateCV, renameCV, deleteCV,
     readPath, setText, getText, untranslated, staleTranslations, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, pendingNew, reviewCount,
-    materialize, backup, isBackup, load, save };
+    materialize, backup, isBackup, useAsMaster, addAsCV, defaultTitle, load, save };
 })();

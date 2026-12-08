@@ -896,6 +896,72 @@ test('registry: usedBy, translatable, sensitive', () => {
   eq(un.every((p) => /^(basics\.(label|summary)|[a-z]+\[[^\]]+\]\.(position|area|studyType|summary|description|highlights\[.+\]))$/.test(p)), true);
 });
 
+/* ---------- Task 7: importing into an existing doc (js/cvs.js) ---------- */
+test('use as master keeps CVs, translations and the ids of unchanged entries', () => {
+  const C = PCV.cvs, M = PCV.model;
+  const doc = C.migrate(M.sample('en'));
+  const cvId = C.createCV(doc, { layout: 'default', locale: 'fr', applyingTo: 'Acme' });
+  C.setShown(doc, cvId, doc.work[1].id, false);
+  assert(C.setText(doc, 'basics.summary', 'fr', 'Bonjour'), 'translation stored');
+  const ids = doc.work.map((w) => w.id), snap = JSON.stringify(doc);
+  const file = JSON.parse(PCV.formats.jsonresume.export(C.materialize(doc, null))); // as exported: no ids, https:// added
+  file.work[2].position = 'Changed';
+  file.basics.label = 'New label';
+  delete file.meta.polyglotcv.locale; // a file that names no language keeps the master's
+  const r = C.useAsMaster(doc, file);
+  eq(JSON.stringify(doc), snap, 'doc itself unchanged');
+  eq(r.cvId, null, 'the file brings no CV of its own');
+  const next = r.doc;
+  eq(next.meta.polyglotcv.cvs.map((c) => c.id), [cvId], 'CVs kept');
+  eq(next.meta.polyglotcv.locale, doc.meta.polyglotcv.locale);
+  eq(next.work.slice(0, 2).map((w) => w.id), ids.slice(0, 2), 'unchanged entries keep their ids');
+  assert(next.work[2].id && !ids.includes(next.work[2].id), 'an edited entry is new');
+  eq(next.work[0]._ids, doc.work[0]._ids, 'item ids kept too');
+  eq(next.basics.label, 'New label');
+  eq(next.work[2].position, 'Changed');
+  const cv = C.materialize(next, cvId);
+  eq(cv.work.length, file.work.length - 1, 'the hidden entry stays hidden');
+  eq(cv.basics.summary, 'Bonjour', 'translations kept');
+  eq(C.pendingNew(next, cvId), [next.work[2].id], 'the CV is asked about the edited entry');
+  // a file with its own presentation settings brings one CV: added once, found again the second time
+  const r1 = C.useAsMaster(next, M.sample('ja'));
+  const added = r1.doc.meta.polyglotcv.cvs.find((c) => c.id === r1.cvId);
+  assert(added && added.settings.layout === 'jp-rirekisho', 'the file’s CV is added');
+  eq(r1.doc.meta.polyglotcv.cvs.length, 2);
+  const r2 = C.useAsMaster(r1.doc, C.materialize(r1.doc, r1.cvId));
+  eq(r2.cvId, r1.cvId, 'same setup: the existing CV');
+  eq(r2.doc.meta.polyglotcv.cvs.length, 2, 'no duplicate');
+});
+
+test('add as a new CV: equal entries reused, new ones added to the master, the rest hidden in that CV', () => {
+  const C = PCV.cvs, M = PCV.model;
+  const doc = C.migrate(M.sample('en'));
+  const other = C.createCV(doc, { layout: 'default' });
+  const ids = doc.work.map((w) => w.id), master = JSON.stringify(C.materialize(doc, null).basics);
+  const file = JSON.parse(PCV.formats.jsonresume.export(C.materialize(doc, null)));
+  file.basics.label = 'Imported label';
+  delete file.basics.pronouns;
+  file.work.splice(1, 1);
+  file.work.unshift({ name: 'New Co', position: 'Lead', startDate: '2024-01', highlights: ['Led'] });
+  file.volunteer = [];
+  file.meta.polyglotcv.layout = 'us-federal';
+  file.basics.application = { position: 'Analyst', citizenship: 'Example citizenship' };
+  const id = C.addAsCV(doc, file, { title: 'Imported' });
+  const cv = doc.meta.polyglotcv.cvs.find((c) => c.id === id);
+  eq([cv.title, cv.settings.layout, cv.createdFrom, cv.application.position], ['Imported', 'us-federal', 'import', 'Analyst']);
+  eq(doc.work.length, ids.length + 1, 'the new job is added to the master');
+  eq(doc.work.slice(0, ids.length).map((w) => w.id), ids, 'existing entries and their ids kept');
+  eq(JSON.stringify(C.materialize(doc, null).basics), master, 'master basics unchanged');
+  const m = C.materialize(doc, id);
+  eq(m.work.map((w) => w.name), file.work.map((w) => w.name), 'the CV shows the file’s entries, in its order');
+  eq(m.volunteer, [], 'entries the file lacks are hidden');
+  eq(m.basics.label, 'Imported label');
+  assert(!m.basics.pronouns, 'a field the file lacks is left out');
+  eq(m.basics.application.citizenship, 'Example citizenship', 'master-scope data kept for this CV');
+  eq(C.pendingNew(doc, id), [], 'nothing new in the imported CV');
+  eq(C.pendingNew(doc, other), [doc.work[ids.length].id], 'other CVs are asked about the new job');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {

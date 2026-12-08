@@ -294,29 +294,83 @@ console.log('\n== validation');
 // UI interactions
 console.log('\n== UI');
 page.on('dialog', (d) => d.accept());
-await page.evaluate(() => { localStorage.clear(); window.PCV.app.model = window.PCV.model.sample('en'); });
-await page.click('[data-side="settings"]');
-await page.fill('#set-locale', 'fr');
-await page.press('#set-locale', 'Enter');
-await page.locator('#set-locale').evaluate((el) => el.dispatchEvent(new Event('change')));
-await page.waitForFunction(() => document.querySelector('#page [data-section="work"] h2').textContent === 'Expérience professionnelle', null, { timeout: 3000 }).catch(() => {});
-check(await page.locator('#page [data-section="work"] h2').textContent() === 'Expérience professionnelle', 'changing locale to fr localizes headings');
-check(/mars 2020/.test(await page.locator('#page').innerText()), 'dates follow the locale (mars 2020)');
-await page.click('[data-side="edit"]');
+const editing = () => page.locator('#editing-title').innerText();
+/** Answers the app's question dialog (dialog.ask) with the button labelled `label`. */
+const answer = async (label) => {
+  await page.locator('dialog.ask[open]').waitFor({ timeout: 10000 });
+  await page.click(`dialog.ask[open] button:text-is("${label}")`);
+  await page.waitForTimeout(150);
+};
+const asking = async () => (await page.locator('dialog.ask[open]').count()) > 0;
+const cvsNow = () => page.evaluate(() => ({ active: window.PCV.app.activeCv, list: window.PCV.app.doc.meta.polyglotcv.cvs.map((c) => c.id + ':' + c.title), master: JSON.stringify(window.PCV.cvs.materialize(window.PCV.app.doc, null)) }));
+const menuItem = (menu, label) => page.click(`${menu} [role^=menuitem]:has-text("${label}")`);
+await page.evaluate(() => { localStorage.clear(); window.PCV.app.doc = window.PCV.model.sample('en'); });
+check(await editing() === 'Editing: Master CV', 'the bar says what is being edited: ' + await editing());
+check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / Samples / settings and JSON tabs in the old places');
 await page.fill('#b-name', 'Ngũgĩ wa Thiong’o');
 await page.waitForTimeout(300);
 check((await page.locator('#page h1').innerText()) === 'Ngũgĩ wa Thiong’o', 'editing the name updates the preview');
+// the CV switcher: master, CVs, "New CV for an application…"
+await page.click('#switcher-btn');
+const sw0 = await page.locator('#switcher-menu [role^=menuitem]').allInnerTexts();
+check(sw0.length === 2 && /^Master CV/.test(sw0[0]) && sw0[1] === 'New CV for an application…', 'switcher lists the master and “New CV for an application…”: ' + sw0.join(' | '));
+await menuItem('#switcher-menu', 'New CV for an application…');
+const asked = await page.locator('#new-cv input, #new-cv select').evaluateAll((els) => els.map((e) => e.id));
+check(asked.join() === 'new-cv-layout,new-cv-locale,new-cv-applying,new-cv-title', 'New CV asks layout → language → Applying to → title: ' + asked.join(', '));
+await page.selectOption('#new-cv-layout', 'default');
+await page.fill('#new-cv-locale', 'fr');
+await page.fill('#new-cv-applying', 'Acme');
+await page.click('#new-cv button[value=create]');
+await page.locator('#new-cv').waitFor({ state: 'detached' });
+const cv1 = await page.evaluate(() => { const a = window.PCV.app, c = a.doc.meta.polyglotcv.cvs.find((x) => x.id === a.activeCv); return c && { id: c.id, title: c.title, layout: c.settings.layout, locale: c.settings.locale, applyingTo: c.applyingTo }; });
+check(!!cv1 && cv1.applyingTo === 'Acme' && cv1.locale === 'fr' && cv1.layout === 'default' && await editing() === 'Editing: ' + cv1.title && /Acme/.test(cv1.title), 'creating a CV switches to it: ' + await editing());
+check((await page.locator('#switcher-btn').innerText()).includes(cv1 && cv1.title), 'the switcher button shows the CV being viewed');
+await page.waitForFunction(() => document.querySelector('#page [data-section="work"] h2').textContent === 'Expérience professionnelle', null, { timeout: 3000 }).catch(() => {});
+check(await page.locator('#page [data-section="work"] h2').textContent() === 'Expérience professionnelle', 'a CV in French localizes the headings');
+check(/mars 2020/.test(await page.locator('#page').innerText()), 'dates follow the CV’s locale (mars 2020)');
+check((await page.locator('#page h1').innerText()) === 'Ngũgĩ wa Thiong’o', 'the CV prints the master’s text');
+// Export: exactly PDF · Everything (.zip) · Data only ▸ the five formats, for the CV being viewed
+await page.click('#export-btn');
+const top = await page.locator('#export-menu > [role=menuitem] b').allInnerTexts();
+check(top.join('|') === 'PDF|Everything (.zip)|Data only', 'Export menu: ' + top.join(' · '));
+check(await page.locator('#export-data').isHidden(), 'Data only is a submenu, closed at first');
+await page.click('#export-data-btn');
+const dataItems = await page.locator('#export-data [role=menuitem] b').allInnerTexts();
+const dataLabels = await page.evaluate(() => ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume'].map((id) => window.PCV.formats[id].label));
+check(dataItems.join('|') === dataLabels.join('|'), 'Data only ▸ ' + dataItems.join(', '));
+await page.keyboard.press('Escape');
+check(await page.locator('#export-menu').isHidden(), 'Escape closes the export menu');
+const hidden = await page.evaluate(() => {
+  const { PCV } = window, d = PCV.app.doc, w = d.work[1];
+  PCV.cvs.setShown(d, PCV.app.activeCv, w.id, false);
+  PCV.cvs.setText(d, 'basics.summary', 'fr', 'Résumé en français.');
+  PCV.app.refresh();
+  return { name: w.name, total: d.work.length };
+});
 // (before the PDF tab: headless Chromium has no PDF viewer, so the preview iframe itself counts as a download)
 const dl = page.waitForEvent('download', { predicate: (x) => x.suggestedFilename() !== 'download', timeout: 30000 });
-await page.click('.menu > button');
-await page.click('#export-menu [role=menuitem] >> nth=0');
+await page.click('#export-btn');
+await page.click('#export-pdf');
 const d = await dl;
-check(/\.pdf$/.test(d.suggestedFilename()), 'Export → PDF downloads ' + d.suggestedFilename());
+check(/\.pdf$/.test(d.suggestedFilename()) && !/-default/.test(d.suggestedFilename()), 'Export → PDF downloads ' + d.suggestedFilename());
 await d.saveAs(join(out, 'exported.pdf'));
 {
+  const emb = await page.evaluate(async (bytes) => {
+    const files = await window.PCV.pdf.extract(new Uint8Array(bytes));
+    const f = files.find((x) => x.name === 'resume.json');
+    return f && window.PCV.util.dec(f.data);
+  }, Array.from(readFileSync(join(out, 'exported.pdf'))));
+  const j = JSON.parse(emb || '{}'), keys = new Set();
+  (function walk(o) { if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { keys.add(k); walk(v); } })(j);
+  const s = (j.meta && j.meta.polyglotcv) || {};
+  check(!!emb && !('cvs' in s) && !('i18n' in s) && !keys.has('id') && !keys.has('_ids'), 'the exported PDF’s resume.json holds no other CVs, no translations, no internal ids');
+  check(!!emb && j.work.length === hidden.total - 1 && !j.work.some((w) => w.name === hidden.name), 'the exported PDF’s resume.json leaves out the entry hidden in this CV');
+  check(!!emb && j.basics.summary === 'Résumé en français.' && s.locale === 'fr', 'the exported CV is in its own language');
+}
+{
   const dz = page.waitForEvent('download', { timeout: 60000 });
-  await page.click('.menu > button');
-  await page.click('#export-menu [role=menuitem] >> text=Everything (.zip)');
+  await page.click('#export-btn');
+  await page.click('#export-zip');
   const z = await dz; await z.saveAs(join(out, 'exported.zip'));
   const { spawnSync } = await import('node:child_process');
   const t = spawnSync('unzip', ['-t', join(out, 'exported.zip')], { encoding: 'utf8' });
@@ -325,74 +379,179 @@ await d.saveAs(join(out, 'exported.pdf'));
   check(/Defl:/.test(l.stdout) && /Polyglot CV \d/.test(l.stdout), 'ZIP entries are Deflate-compressed and the archive comment names the app version');
 }
 check(await page.locator('#export-menu').isHidden(), 'export menu closes after choosing an item');
-const menuItems = await page.locator('#export-menu [role=menuitem]').count();
-const nLayouts = await page.evaluate(() => Object.keys(window.PCV.layouts).length);
-const menuTitles = await page.locator('#export-menu [role=menuitem] b').allInnerTexts();
-check(nLayouts === 6 && menuItems === nLayouts + 6, `export menu lists one PDF per layout (${nLayouts}), ZIP and 5 single formats (${menuItems} items)`);
-check(menuTitles.slice(0, nLayouts).every((t) => t.startsWith('PDF — ')) && menuTitles.includes('PDF — 履歴書 (Japan)') && /zip/i.test(menuTitles[nLayouts]), 'Document group: ' + menuTitles.slice(0, nLayouts + 1).join(', '));
-{
-  const dl3 = page.waitForEvent('download', { timeout: 30000 });
-  await page.click('.menu > button');
-  await page.click(`#export-menu [role=menuitem] >> text=PDF — 履歴書 (Japan)`);
-  const f3 = await dl3;
-  check(/-jp-rirekisho\.pdf$/.test(f3.suggestedFilename()), 'Export → PDF — 履歴書 downloads ' + f3.suggestedFilename());
-  await f3.saveAs(join(out, 'exported-rirekisho.pdf'));
-  check(/履歴書/.test(squash(pdfText(join(out, 'exported-rirekisho.pdf')))), 'the exported 履歴書 PDF uses that layout');
-}
-for (let i = nLayouts + 1; i < menuItems; i++) { // single formats
+for (let i = 0; i < 5; i++) { // Data only: each format on its own
   const dl2 = page.waitForEvent('download', { timeout: 10000 });
-  await page.click('.menu > button');
-  await page.click(`#export-menu [role=menuitem] >> nth=${i}`);
+  await page.click('#export-btn');
+  await page.click('#export-data-btn');
+  await page.click(`#export-data [role=menuitem] >> nth=${i}`);
   const f = await dl2;
-  check(f.suggestedFilename().length > 5, 'Export → single format downloads ' + f.suggestedFilename());
+  check(f.suggestedFilename().length > 5, 'Export → Data only → ' + dataItems[i] + ' downloads ' + f.suggestedFilename());
 }
-await page.keyboard.press('Escape');
-await page.focus('.menu > button'); await page.keyboard.press('ArrowDown');
+await page.focus('#export-btn'); await page.keyboard.press('ArrowDown');
 check(await page.evaluate(() => document.activeElement.getAttribute('role') === 'menuitem'), 'export menu opens with the keyboard');
 await page.keyboard.press('Escape');
-check(await page.locator('#export-menu').isHidden(), 'Escape closes the export menu');
+check(await page.locator('#export-menu').isHidden(), 'Escape closes the export menu (keyboard)');
 await page.click('[data-tab="pdf"]');
 await page.waitForFunction(() => /page/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 30000 });
 check(/5 data files embedded/.test(await page.locator('#pdf-status').innerText()), 'PDF tab renders: ' + await page.locator('#pdf-status').innerText());
-{ // the "PDF layout" setting drives the PDF tab
-  await page.click('[data-side="settings"]');
+{ // the CV's settings (layout) drive the PDF tab
+  await page.click('#open-settings');
   const before = await page.locator('#pdf-open').getAttribute('href');
   await page.selectOption('#set-layout', 'jp-rirekisho');
   check(await page.locator('#set-calendar').count() === 1 && await page.locator('#set-documentDate').count() === 1, 'choosing the 履歴書 layout shows its settings (date, calendar)');
   await page.waitForFunction((b) => document.querySelector('#pdf-open').getAttribute('href') !== b && /page/.test(document.querySelector('#pdf-status').textContent), before, { timeout: 30000 }).catch(() => {});
   const bytes = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(document.querySelector('#pdf-open').href)).arrayBuffer())));
   writeFileSync(join(out, 'preview-rirekisho.pdf'), Buffer.from(bytes));
-  check(/履歴書/.test(squash(pdfText(join(out, 'preview-rirekisho.pdf')))) && await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.layout) === 'jp-rirekisho', 'PDF tab preview follows the selected layout (meta.polyglotcv.layout)');
+  check(/履歴書/.test(squash(pdfText(join(out, 'preview-rirekisho.pdf')))) && await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.layout) === 'jp-rirekisho', 'PDF tab preview follows the CV’s layout');
   await page.selectOption('#set-layout', 'default');
   check(await page.locator('#set-calendar').isDisabled() && await page.locator('#set-documentDate').isDisabled() && /Used by/.test(await page.locator('#settings').textContent()), 'form-specific settings are disabled (with a note) for the default layout');
   await page.selectOption('#set-layout', 'jp-rirekisho');
   check(await page.locator('#set-calendar').isEnabled() && await page.locator('#set-jpOrder').isDisabled() && await page.locator('#set-blind').isDisabled(), 'the 履歴書 enables its own settings only');
   await page.selectOption('#set-layout', 'default');
+  await page.click('#close-settings');
+  check(await page.locator('#editor').isVisible(), 'Done returns to the form');
 }
+// a 履歴書 CV: its PDF export uses that layout
+await page.click('#switcher-btn');
+await menuItem('#switcher-menu', 'New CV for an application…');
+await page.selectOption('#new-cv-layout', 'jp-rirekisho');
+await page.fill('#new-cv-locale', 'ja-JP');
+await page.fill('#new-cv-applying', 'Beta');
+await page.click('#new-cv button[value=create]');
+{
+  const dl3 = page.waitForEvent('download', { timeout: 30000 });
+  await page.click('#export-btn');
+  await page.click('#export-pdf');
+  const f3 = await dl3;
+  check(/-jp-rirekisho\.pdf$/.test(f3.suggestedFilename()), 'Export → PDF of a 履歴書 CV downloads ' + f3.suggestedFilename());
+  await f3.saveAs(join(out, 'exported-rirekisho.pdf'));
+  check(/履歴書/.test(squash(pdfText(join(out, 'exported-rirekisho.pdf')))), 'the exported 履歴書 PDF uses that layout');
+}
+await page.click('#switcher-btn');
+const sw1 = await page.locator('#switcher-menu [role^=menuitem]').allInnerTexts();
+const titles = (await cvsNow()).list.map((x) => x.slice(x.indexOf(':') + 1));
+check(/^Master CV/.test(sw1[0]) && titles.every((t, i) => sw1[i + 1].startsWith(t)) && sw1.includes('New CV for an application…'), 'switcher lists the master and both CVs: ' + sw1.join(' | '));
+// Duplicate / Rename / Delete (the CV being viewed)
+{
+  const n0 = (await cvsNow()).list.length, title = await editing();
+  await menuItem('#switcher-menu', 'Duplicate');
+  const a = await cvsNow();
+  check(a.list.length === n0 + 1 && await editing() === title + ' (copy)', 'Duplicate makes a copy and switches to it: ' + await editing());
+  await page.click('#switcher-btn'); await menuItem('#switcher-menu', 'Rename…');
+  await page.fill('#rename-cv-title', 'Gamma KK · 履歴書');
+  await page.click('#rename-cv button[value=ok]');
+  await page.locator('#rename-cv').waitFor({ state: 'detached' });
+  check(await editing() === 'Editing: Gamma KK · 履歴書' && (await cvsNow()).list.some((x) => x.endsWith(':Gamma KK · 履歴書')), 'Rename renames the CV');
+  const before = await cvsNow();
+  await page.click('#switcher-btn'); await menuItem('#switcher-menu', 'Delete…');
+  check(await asking() && /Delete/.test(await page.locator('dialog.ask[open]').innerText()), 'Delete asks for confirmation');
+  await answer('Cancel');
+  check((await cvsNow()).list.length === n0 + 1, 'cancelled: nothing deleted');
+  await page.click('#switcher-btn'); await menuItem('#switcher-menu', 'Delete…');
+  await answer('Delete');
+  const after = await cvsNow();
+  check(after.list.length === n0 && after.active === null && after.master === before.master && await editing() === 'Editing: Master CV', 'Delete removes the CV, shows the master and leaves it untouched');
+  check(await page.locator('#open-settings').isHidden(), 'the master has no CV settings');
+}
+// ⋯: Import, Back up everything, Samples, Edit source (JSON), About & agents
+await page.click('#more-btn');
+const more = await page.locator('#more-menu [role=menuitem] b').allInnerTexts();
+check(more.join('|') === 'Import…|Back up everything|Samples…|Edit source (JSON)|About & agents', '⋯ menu: ' + more.join(' · '));
+const saved = await cvsNow();
+{
+  const db = page.waitForEvent('download', { timeout: 10000 });
+  await menuItem('#more-menu', 'Back up everything');
+  const b = await db;
+  await b.saveAs(join(out, 'backup.json'));
+  const j = JSON.parse(readFileSync(join(out, 'backup.json'), 'utf8'));
+  check(/^polyglot-cv-backup-\d{4}-\d{2}-\d{2}\.json$/.test(b.suggestedFilename()) && j.meta.polyglotcv.cvs.length === saved.list.length && !!j.meta.polyglotcv.i18n, 'Back up everything downloads the master with every CV and translation: ' + b.suggestedFilename());
+}
+// Samples: into a non-empty app only after "Replace everything"
+await page.click('#more-btn'); await menuItem('#more-menu', 'Samples…');
+await answer('Deutsch — German (Lebenslauf)');
+check(await asking() && /Replace everything/.test(await page.locator('dialog.ask[open]').innerText()), 'a sample asks “Replace everything?” when the app is not empty');
+await answer('Cancel');
+check(JSON.stringify(await cvsNow()) === JSON.stringify(saved), 'cancelled: nothing replaced');
+await page.click('#more-btn'); await menuItem('#more-menu', 'Samples…');
+await answer('Deutsch — German (Lebenslauf)');
+await answer('Replace everything');
+const de = await page.evaluate(() => ({ name: window.PCV.app.doc.basics.name, cvs: window.PCV.app.doc.meta.polyglotcv.cvs.length }));
+check(de.name === await page.evaluate(() => window.PCV.model.sample('de').basics.name) && de.cvs === 1, 'after Replace everything the sample is loaded (its layout as a CV)');
+// Back up → Import → Replace everything restores everything
+await page.setInputFiles('#import-input', join(out, 'backup.json'));
+await page.locator('dialog.ask[open]').waitFor({ timeout: 10000 });
+check(await asking() && /Replace everything/.test(await page.locator('dialog.ask[open]').innerText()), 'importing a backup asks “Replace everything?”');
+await answer('Replace everything');
+const restored = await cvsNow();
+check(JSON.stringify(restored.list) === JSON.stringify(saved.list) && restored.master === saved.master, `the backup restores the master and all ${saved.list.length} CVs`);
+// a single JSON file: three choices
+await page.setInputFiles('#import-input', join(out, 'en', 'resume.json'));
+await page.locator('dialog.ask[open]').waitFor({ timeout: 10000 });
+const choices = await page.locator('dialog.ask[open] .ask-actions button').allInnerTexts();
+check(['Use as master (keep my CVs)', 'Add as a new CV', 'Replace everything'].every((c) => choices.includes(c)), 'importing one CV file offers: ' + choices.join(' / '));
+await answer('Add as a new CV');
+{
+  const r = await cvsNow();
+  check(r.list.length === saved.list.length + 1 && r.active && r.list.at(-1).startsWith(r.active + ':') && r.master === saved.master, '“Add as a new CV” adds one, shows it and leaves the master as it was');
+  check((await page.locator('#page h1').innerText()) === 'Nguyễn Minh Khai', 'the new CV prints the imported file');
+}
+// Samples into an empty app: no question
+await page.evaluate(() => { window.PCV.app.doc = window.PCV.model.empty(); });
+await page.click('#more-btn'); await menuItem('#more-menu', 'Samples…');
+await answer('English (Vietnamese name, UK)');
+check(!(await asking()) && await page.evaluate(() => window.PCV.app.doc.basics.name) === 'Nguyễn Minh Khai', 'a sample loads into an empty app without asking');
+// A plain JSON Resume made elsewhere (no ids, no meta.polyglotcv) becomes a valid master (Review Focus 3)
+{
+  const plain = { basics: { name: 'Plain Person', email: 'plain@example.org', location: { city: 'Leeds', countryCode: 'GB' } }, work: [{ name: 'Example Ltd', position: 'Clerk', startDate: '2020-01', highlights: ['Filed things', 'Answered letters'] }], skills: [{ name: 'Filing', keywords: ['paper'] }], languages: [{ language: 'English', fluency: 'Native speaker' }] };
+  writeFileSync(join(out, 'plain.json'), JSON.stringify(plain));
+  await page.evaluate(() => { const { PCV } = window; PCV.cvs.createCV(PCV.app.doc, { layout: 'de-lebenslauf', locale: 'de' }); PCV.app.refresh(); });
+  await page.setInputFiles('#import-input', join(out, 'plain.json'));
+  await answer('Use as master (keep my CVs)');
+  const r = await page.evaluate(async () => {
+    const { PCV } = window, d = PCV.app.doc, m = PCV.cvs.materialize(d, null);
+    const v = await PCV.validate('jsonresume', PCV.formats.jsonresume.export(m));
+    return { ids: d.work.every((w) => w.id) && d.skills.every((s) => s.id) && d.languages.every((l) => l.id) && d.work[0]._ids.highlights.length === 2, cvs: d.meta.polyglotcv.cvs.length, m, ok: v.ok, errors: v.errors };
+  });
+  const has = (a, b) => (b === null || typeof b !== 'object' ? a === b : !!a && Object.entries(b).every(([k, v]) => has(a[k], v)));
+  check(r.ids && r.ok && has(r.m, plain) && r.cvs === 1, 'a plain JSON Resume becomes a valid master: every field kept, ids added, CVs kept' + (r.ok ? '' : ': ' + r.errors.join('; ')));
+}
+// Edit source (JSON): the whole master file, edited live
+await page.click('#more-btn'); await menuItem('#more-menu', 'Edit source (JSON)');
+{
+  const src = await page.locator('#json-edit').inputValue();
+  check(src.includes('"basics"') && src.includes('"cvs"') && /"backup": 2/.test(src), 'Edit source (JSON) shows the master backup JSON, CVs included');
+  const j = JSON.parse(src); j.basics.label = 'Edited in source';
+  await page.fill('#json-edit', JSON.stringify(j, null, 2));
+  await page.waitForFunction(() => window.PCV.app.doc.basics.label === 'Edited in source', null, { timeout: 3000 }).catch(() => {});
+  check(await page.evaluate(() => window.PCV.app.doc.basics.label === 'Edited in source' && window.PCV.app.doc.meta.polyglotcv.cvs.length === 1), 'edits in the source apply to the master');
+  await page.click('#json-dialog button[value=close]');
+}
+await page.click('#more-btn'); await menuItem('#more-menu', 'About & agents');
+check(/llms\.txt/.test(await page.locator('dialog.ask[open]').innerHTML()), 'About & agents points agents to llms.txt');
+await answer('Close');
 await page.click('[data-tab="formats"]');
 await page.selectOption('#format-select', 'europass');
 check((await page.locator('#format-code').innerText()).includes('<Candidate'), 'Formats tab shows Europass XML');
 await page.waitForFunction(() => /^(ok|bad)$/.test(document.querySelector('#format-valid').dataset.state), null, { timeout: 10000 }).catch(() => {});
 check(/^✓ Valid — unofficial XSD \(J0ker98\)/.test(await page.locator('#format-valid').innerText()), 'Formats tab shows the validation result: ' + await page.locator('#format-valid').innerText());
 await page.setInputFiles('#import-input', join(out, 'ja', 'resume.pdf'));
+await answer('Replace everything');
 await page.waitForFunction(() => document.querySelector('#page h1') && document.querySelector('#page h1').textContent === '佐藤 花子', null, { timeout: 10000 }).catch(() => {});
 check((await page.locator('#page h1').innerText()) === '佐藤 花子', 'Import of an exported PDF through the file picker restores the resume');
 await page.setInputFiles('#import-input', join(out, 'en', 'europass-cv.xml'));
+await answer('Use as master (keep my CVs)');
 await page.waitForTimeout(500);
 check((await page.locator('#page h1').innerText()).includes('Minh Khai'), 'Import of Europass XML through the file picker');
-await page.click('[data-side="json"]');
-check((await page.locator('#json-edit').inputValue()).includes('"basics"'), 'JSON tab shows canonical JSON');
 
 // UI screenshots
 await page.click('[data-tab="page"]');
-await page.click('[data-side="edit"]');
-await page.evaluate(() => { window.PCV.app.model = window.PCV.model.sample('en'); });
+await page.evaluate(() => { window.PCV.app.doc = window.PCV.model.sample('en'); });
 await page.screenshot({ path: join(out, 'ui.png') });
 await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-en.png') });
-await page.evaluate(() => { window.PCV.app.model = window.PCV.model.sample('ar'); });
+await page.evaluate(() => { window.PCV.app.doc = window.PCV.model.sample('ar'); });
 await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.png') });
 
-// Phones: no horizontal overflow, Edit/Preview switch, PDF actions instead of an inline viewer
+// Phones: one-row header, no horizontal overflow, sticky Edit | Preview bar at the bottom, PDF actions instead of an inline viewer
 {
   const { devices } = createRequire(import.meta.url)('playwright');
   for (const dev of ['Pixel 7', 'iPhone 13']) {
@@ -401,13 +560,26 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
     const mp = await ctx.newPage();
     await mp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await mp.waitForFunction(() => window.PCV && window.PCV.app);
     const fits = () => mp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
-    const editFits = await fits();
+    const header = () => mp.evaluate(() => {
+      const h = document.querySelector('header.bar'), mids = [...h.children].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; });
+      return { w: innerWidth, h: Math.round(h.getBoundingClientRect().height), oneRow: Math.max(...mids) - Math.min(...mids) <= 4, fits: document.documentElement.scrollWidth <= innerWidth + 1 };
+    });
+    const h1 = await header();
+    await mp.evaluate(() => { const { PCV } = window; PCV.app.switchTo(PCV.cvs.createCV(PCV.app.doc, { applyingTo: 'A very long company name that goes on and on GmbH & Co. KG' })); });
+    const h2 = await header();
+    check([h1, h2].every((x) => x.oneRow && x.fits && x.h < 64), `${dev}: the header is one row at ${h1.w} px (${h1.h} px high; ${h2.h} px with a long CV title)`);
+    const bottom = () => mp.evaluate(() => { const b = document.querySelector('.pane-switch'), r = b.getBoundingClientRect(); return Math.abs(r.bottom - innerHeight) <= 1 && r.height >= 44; });
+    const editFits = await fits(), barAtBottom = await bottom();
+    await mp.evaluate(() => window.scrollTo(0, 2000));
+    const barStays = await bottom();
     await mp.click('.pane-switch [data-pane=preview]');
     const previewFits = await fits(), pageShown = await mp.locator('#page .pcv-resume').isVisible(), editorHidden = await mp.locator('#editor').isHidden();
+    check(barAtBottom && barStays, `${dev}: the Edit | Preview bar sticks to the bottom`);
     await mp.click('[data-tab=pdf]');
     await mp.waitForFunction(() => /page/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 60000 }).catch(() => {});
     const pdfOpen = await mp.locator('#pdf-open').isVisible() && /^blob:/.test(await mp.locator('#pdf-open').getAttribute('href') || '');
     check(editFits && previewFits && pageShown && editorHidden && pdfOpen, `${dev}: fits the screen; Edit/Preview switch; PDF offered via Open (no inline viewer on phones)`);
+    if (dev === 'Pixel 7') await mp.screenshot({ path: join(out, 'ui-phone.png') });
     await ctx.close();
   }
 }

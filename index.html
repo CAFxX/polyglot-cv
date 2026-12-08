@@ -19,38 +19,34 @@
 </head>
 <body>
 <header class="bar">
-  <div class="brand"><span class="logo" aria-hidden="true">¶</span> Polyglot CV <small>one resume · every format · nothing leaves your browser</small></div>
-  <div class="actions">
-    <button id="new" class="btn ghost" type="button">New</button>
-    <label class="btn ghost select-btn">Samples
-      <select id="sample" aria-label="Load a sample resume"><option value="">Samples</option><option value="en">English (Vietnamese name, UK)</option><option value="ar">العربية — Arabic (RTL)</option><option value="ja">日本語 — Japanese (履歴書)</option><option value="ko">한국어 — Korean (표준이력서)</option><option value="de">Deutsch — German (Lebenslauf)</option><option value="us">English — US federal resume</option></select>
-    </label>
-    <label class="btn" for="import-input" title="JSON Resume, Europass XML, HR Open JSON, JSON-LD, hResume HTML, a PDF/ZIP exported here, or a LinkedIn data export (ZIP)">Import…</label>
-    <input id="import-input" type="file" hidden accept=".json,.jsonld,.xml,.html,.htm,.pdf,.zip,application/json,application/ld+json,application/xml,text/xml,text/html,application/pdf,application/zip">
-    <div class="menu">
-      <button class="btn primary" type="button" aria-haspopup="true" aria-expanded="false">Export ▾</button>
-      <div id="export-menu" class="menu-list" role="menu"></div>
-    </div>
+  <span class="logo" aria-hidden="true">¶</span><span class="brand">Polyglot CV</span>
+  <div class="menu switcher">
+    <button id="switcher-btn" class="btn ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="switcher-menu"><span id="switcher-title" class="switcher-title">Master CV</span><span id="switcher-count" class="badge" hidden></span><span aria-hidden="true">▾</span></button>
+    <div id="switcher-menu" class="menu-list" role="menu" aria-label="CVs"></div>
   </div>
+  <span class="spacer"></span>
+  <div class="menu">
+    <button id="more-btn" class="btn ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More: import, backup, samples, source, about" title="Import, backup, samples, source, about">⋯</button>
+    <div id="more-menu" class="menu-list" role="menu" aria-label="More"></div>
+  </div>
+  <div class="menu">
+    <button id="export-btn" class="btn primary" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu">Export <span aria-hidden="true">▾</span></button>
+    <div id="export-menu" class="menu-list" role="menu" aria-label="Export"></div>
+  </div>
+  <input id="import-input" type="file" hidden accept=".json,.jsonld,.xml,.html,.htm,.pdf,.zip,application/json,application/ld+json,application/xml,text/xml,text/html,application/pdf,application/zip">
 </header>
-<nav class="pane-switch" aria-label="View">
-  <button type="button" data-pane="edit" aria-pressed="true">Edit</button>
-  <button type="button" data-pane="preview" aria-pressed="false">Preview</button>
-</nav>
+<div class="editing-bar">
+  <span id="editing-title" class="editing-title" role="status" aria-live="polite">Editing: Master CV</span>
+  <button id="open-settings" class="btn small" type="button" aria-controls="side-settings" aria-expanded="false" hidden>Layout &amp; language</button>
+  <span id="saved" class="saved"></span>
+</div>
 
 <main>
   <section class="side" aria-label="Editor">
-    <nav class="tabs" role="tablist">
-      <button role="tab" data-side="edit" aria-selected="true">Content</button>
-      <button role="tab" data-side="settings" aria-selected="false">Language &amp; layout</button>
-      <button role="tab" data-side="json" aria-selected="false">JSON</button>
-      <span id="saved" class="saved"></span>
-    </nav>
     <div id="side-edit" class="side-panel"><form id="editor" onsubmit="return false" autocomplete="off"></form></div>
-    <div id="side-settings" class="side-panel" hidden><div id="settings"></div></div>
-    <div id="side-json" class="side-panel" hidden>
-      <p class="hint">The canonical data (JSON Resume v1.0.0 plus a few optional extensions). Edits apply live when the JSON is valid. <span id="json-status"></span></p>
-      <textarea id="json-edit" spellcheck="false" aria-label="JSON Resume source"></textarea>
+    <div id="side-settings" class="side-panel" hidden>
+      <div class="settings-head"><h2 id="settings-title">Layout &amp; language of this CV</h2><button id="close-settings" class="btn small primary" type="button">Done</button></div>
+      <div id="settings"></div>
     </div>
   </section>
 
@@ -83,14 +79,18 @@
     </div>
   </section>
 </main>
+<nav class="pane-switch" aria-label="View">
+  <button type="button" data-pane="edit" aria-pressed="true">Edit</button>
+  <button type="button" data-pane="preview" aria-pressed="false">Preview</button>
+</nav>
 <div id="toasts" aria-live="polite"></div>
 <dialog id="welcome" aria-labelledby="welcome-title">
   <form method="dialog">
     <h2 id="welcome-title">Welcome to Polyglot CV</h2>
     <ol class="steps">
       <li data-step="1"><b>Write your resume once.</b> Fill in the form, or import what you have: JSON Resume, Europass, HR Open, a LinkedIn data export, or a PDF made here.</li>
-      <li data-step="2" hidden><b>Choose language and layout.</b> Any language and script. Use the default design or a national form: 履歴書, 職務経歴書, 이력서, US federal resume, Lebenslauf.</li>
-      <li data-step="3" hidden><b>Export.</b> One PDF that people read and software reads too — every standard format is embedded in it. Or download each format on its own.</li>
+      <li data-step="2" hidden><b>Make a CV for each application.</b> Pick a layout — the default design or a national form: 履歴書, 職務経歴書, 이력서, US federal resume, Lebenslauf — and a language. Your master CV keeps everything.</li>
+      <li data-step="3" hidden><b>Export.</b> One PDF of the CV you are viewing that people read and software reads too — every standard format is embedded in it. Or download each format on its own.</li>
     </ol>
     <p class="private">Everything stays in your browser. Nothing is uploaded.</p>
     <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>

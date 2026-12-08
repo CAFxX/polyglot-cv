@@ -40,7 +40,7 @@
     f('birthDate', 'Date of birth — optional', 'text', { hint: 'Omit unless customary where you apply.' }),
     f('nationalities', 'Nationalities / citizenships — optional', 'tags', { hint: 'Comma-separated; ISO codes (e.g. IT, NG) are understood by Europass & HR Open.' }),
   ];
-  /* Optional groups used only by national PDF layouts (Language & layout → PDF layout). Keys may be paths ("a.b"). */
+  /* Optional groups used only by national PDF layouts (a CV's layout). Keys may be paths ("a.b"). */
   const APPLICATION = [
     f('application.position', 'Position applied for', 'text', { hint: 'Printed by the Korean (지원분야) and US federal layouts.' }),
     f('application.announcementNumber', 'Job announcement / reference number'),
@@ -101,7 +101,7 @@
   };
   const tagUse = (list, extra = {}) => list.forEach((fd) => { const u = extra[fd.key] || USED_BY[fd.key] || (/^contactAddress\./.test(fd.key) ? [JPR] : null); if (u) fd.layouts = u; });
   tagUse(APPLICATION); tagUse(JAPAN); tagUse(US); tagUse(EXTRA.work); tagUse(EXTRA.education, { location: [DE, USF] }); tagUse(EXTRA.certificates);
-  let currentLayout = 'default';
+  let currentLayouts = ['default']; // layouts of the CV being viewed (all CVs' in the master view): their ◇ fields are enabled
 
   const SECTIONS = {
     profiles: { title: 'Online profiles', item: (it) => it.network || it.url || 'Profile', fields: [f('network', 'Network'), f('username', 'Username'), f('url', 'URL', 'url', { wide: true })] },
@@ -236,9 +236,9 @@
         el.value = val || '';
     }
     if (fd.type === 'check') return h('div', { class: 'field check' + (fd.wide ? ' wide' : '') }, h('label', { for: id }, el, ' ', fd.label));
-    const unused = fd.layouts && !fd.layouts.includes(currentLayout);
+    const unused = fd.layouts && !fd.layouts.some((l) => currentLayouts.includes(l));
     if (unused) [el, ...el.querySelectorAll('input,select,textarea,button')].forEach((x) => { if ('disabled' in x) x.disabled = true; });
-    const note = unused ? h('small', { class: 'unused' }, 'Used by the ' + fd.layouts.map((x) => (PCV.layouts && PCV.layouts[x] ? PCV.layouts[x].label : x)).join(', ') + ' layout' + (fd.layouts.length > 1 ? 's' : '') + ' (Language & layout → PDF layout).') : null;
+    const note = unused ? h('small', { class: 'unused' }, 'Used by the ' + fd.layouts.map((x) => (PCV.layouts && PCV.layouts[x] ? PCV.layouts[x].label : x)).join(', ') + ' layout' + (fd.layouts.length > 1 ? 's' : '') + ' (make a CV with that layout to fill it in).') : null;
     return h('div', { class: 'field' + (fd.wide ? ' wide' : '') + (unused ? ' disabled' : '') }, h('label', { for: id }, fd.label), el, fd.hint && !unused ? h('small', null, fd.hint) : null, note);
   }
 
@@ -276,8 +276,9 @@
     return h('div', null, spec.hint ? h('p', { class: 'hint' }, spec.hint) : null, list, add);
   }
 
-  function render(root, model, onChange) {
-    currentLayout = (model.meta && model.meta.polyglotcv && model.meta.polyglotcv.layout) || 'default';
+  /** layouts: the layouts whose ◇ fields are enabled (default: the model's own layout). */
+  function render(root, model, onChange, layouts) {
+    currentLayouts = layouts && layouts.length ? layouts : [(model.meta && model.meta.polyglotcv && model.meta.polyglotcv.layout) || 'default'];
     const scroll = root.scrollTop;
     // Remember which groups are open: adding or moving an item re-renders the whole form.
     const wasOpen = new Map([...root.querySelectorAll(':scope > details.group')].map((d) => [d.querySelector('summary').firstChild.textContent, d.open]));

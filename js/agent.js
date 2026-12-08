@@ -96,7 +96,7 @@
         description: 'Applies an RFC 6902 JSON Patch to the open resume (all operations or none), e.g. [{"op":"add","path":"/work/0","value":{…}}].',
         inputSchema: { type: 'object', properties: { patch: { type: 'array', items: { type: 'object', properties: { op: { enum: ['add', 'remove', 'replace', 'move', 'copy', 'test'] }, path: { type: 'string' }, from: { type: 'string' }, value: {} }, required: ['op', 'path'] } } }, required: ['patch'] },
         annotations: { consequentialHint: true },
-        execute: async ({ patch }) => { PCV.app.model = applyPatch(M.forExport(PCV.app.model), patch); return { ok: true }; },
+        execute: async ({ patch }) => { PCV.app.model = applyPatch(M.forExport(PCV.app.master), patch); return { ok: true }; }, // patches the master, never a CV's view of it
       },
       {
         name: 'import_resume', title: 'Import a file',
@@ -118,7 +118,7 @@
         inputSchema: { type: 'object', properties: { locale: { type: 'string' }, direction: { enum: ['auto', 'ltr', 'rtl'] }, paper: { enum: ['A4', 'Letter'] }, layout: { type: 'string' }, accent: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' } } },
         annotations: { consequentialHint: true },
         execute: async (input) => {
-          const m = U.deepCopy(PCV.app.model), s = m.meta.polyglotcv;
+          const m = PCV.app.master, s = m.meta.polyglotcv; // settings other than the language make (or show) a CV with them
           if (input.locale) s.locale = Intl.getCanonicalLocales(input.locale)[0];
           for (const k of ['direction', 'paper', 'accent']) if (input[k]) s[k] = input[k];
           if (input.layout) { if (!PCV.layouts[input.layout]) throw new Error('Unknown layout: ' + input.layout); s.layout = input.layout; }
