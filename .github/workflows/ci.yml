@@ -140,5 +140,5 @@ jobs:
           check /manifest.webmanifest application/manifest+json
           check /sw.js javascript
           check /.well-known/ard.json json
-          check /fonts/mirror/e/noto-sans-jp@0.4.4/400Regular/NotoSansJP_400Regular.ttf font
-          curl -sSI "$base/fonts/mirror/e/noto-sans-jp@0.4.4/400Regular/NotoSansJP_400Regular.ttf" | grep -i 'cache-control: public, max-age=31536000, immutable'
+          check /fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf font
+          curl -sSI "$base/fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf" | grep -i 'cache-control: public, max-age=31536000, immutable'

@@ -75,10 +75,13 @@
      *  fonts/mirror/<key>/<path>); absent from file:// and dev servers, where the CDN mirrors are used. */
     fontBase: /^https?:$/.test(location.protocol) ? new URL('fonts/mirror/', location.href).href : null,
   };
+  /** Path of a source in the same-origin mirror: plain characters only (static hosts may redirect paths with "@",
+   *  "[" or "%" escapes). tools/build-site.mjs writes the files under the same names. */
+  const mirrorPath = (src) => src[0] + '/' + decodeURIComponent(src.slice(2)).replace(/[^A-Za-z0-9._/-]/g, '_');
   /** Expand a compact source ("e:path", "N:path"…) into its mirror URLs. */
   function mirrors(src) {
     const k = src[0], p = src.slice(2), out = [];
-    if (api.fontBase) out.push(api.fontBase + k + '/' + p);
+    if (api.fontBase) out.push(api.fontBase + mirrorPath(src));
     if (k === 'e') out.push('https://cdn.jsdelivr.net/npm/@expo-google-fonts/' + p, 'https://unpkg.com/@expo-google-fonts/' + p);
     else if (FT.pins[k]) {
       const [repo, sha] = FT.pins[k].split('@');
@@ -836,6 +839,6 @@
     return out;
   }
 
-  Object.assign(api, { build, extract, attachmentsFor, prefetch, specsFor, mirrors, _bidiLevels: bidiLevels, _reorderRuns: reorderRuns });
+  Object.assign(api, { build, extract, attachmentsFor, prefetch, specsFor, mirrors, mirrorPath, _bidiLevels: bidiLevels, _reorderRuns: reorderRuns });
   PCV.pdf = api;
 })();

@@ -54,7 +54,8 @@ function tarball(pkgAtVer) {
 }
 let bytesTotal = 0, n = 0;
 for (const [src, sri] of wanted) {
-  const key = src[0], path = src.slice(2), out = join(site, 'fonts', 'mirror', key, decodeURIComponent(path));
+  // Same naming as mirrorPath() in js/pdf.js: plain characters only (Cloudflare redirects paths with "@").
+  const key = src[0], path = src.slice(2), out = join(site, 'fonts', 'mirror', key, decodeURIComponent(path).replace(/[^A-Za-z0-9._/-]/g, '_'));
   mkdirSync(dirname(out), { recursive: true });
   let data;
   if (key === 'e') {
@@ -75,8 +76,7 @@ for (const [src, sri] of wanted) {
     const got = 'sha384-' + createHash('sha384').update(data).digest('base64');
     if (got !== sri) throw new Error(`integrity mismatch for ${src}: ${got} != ${sri}`);
   }
-  // Keep the encoded name on disk too, so the URL the app requests (with %5B…%5D) maps to a file either way.
-  writeFileSync(out, data); if (out !== join(site, 'fonts', 'mirror', key, path)) { mkdirSync(dirname(join(site, 'fonts', 'mirror', key, path)), { recursive: true }); writeFileSync(join(site, 'fonts', 'mirror', key, path), data); }
+  writeFileSync(out, data);
   bytesTotal += data.length; n++;
 }
 console.log(`fonts: ${n} files, ${(bytesTotal / 1048576).toFixed(1)} MiB, all integrity-checked`);
