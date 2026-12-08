@@ -1,4 +1,4 @@
-/* Document model: one master CV with derived CVs. Pure data layer (no DOM). Classic script; needs core.js, model.js and names.js.
+/* Document model: one master CV with derived CVs. Pure data layer (no DOM). Classic script; needs core.js, model.js, names.js and fields.js.
  *
  * A *doc* is a JSON Resume (the master) whose meta.polyglotcv holds the master's settings plus:
  *   cvs[]   derived CVs: { id, title, applyingTo, createdFrom, settings, primaryName, nameSplit, include, show, order,
@@ -11,7 +11,7 @@
  *           language + script of meta.polyglotcv.locale); a CV whose settings.locale has another one prints that
  *           language's text where there is one, the master text elsewhere (untranslated lists what is still missing;
  *           staleTranslations what was translated from a master text that has changed since). Only translatable fields
- *           (see TEMP_TRANSLATABLE).
+ *           (PCV.fields, translatable: true).
  * Ids (internal; never exported): every entry of PCV.model.ARRAYS sections and of basics.profiles has `id`; each list of
  * strings (highlights, keywords, courses, roles) keeps its strings and gets a parallel id list in
  * `entry._ids[listName]`, one id per string, in the same order.
@@ -30,8 +30,9 @@
  */
 (function () {
   'use strict';
-  const PCV = window.PCV, U = PCV.util, M = PCV.model;
+  const PCV = window.PCV, U = PCV.util, M = PCV.model, F = PCV.fields;
 
+  const KR = 'kr-standard';
   const SCHEMA_VERSION = 2;
   const STORAGE_KEY = 'polyglotcv:v2';
   const LISTS = ['highlights', 'keywords', 'courses', 'roles'];
@@ -48,31 +49,6 @@
   const SETTING_KEYS = Object.keys(SETTING_DEFAULTS());
   /** meta.polyglotcv keys of a doc that are not settings. */
   const DOC_KEYS = ['cvs', 'i18n', 'nameSplit', 'backup', 'backupSchemeAdded'];
-
-  /* TEMPORARY until Task 6 (PCV.fields.usedBy): ◇ fields and the layouts that print them, copied from USED_BY and the
-   * `layouts:` options in js/editor.js. Left out on purpose because the design does not mark them ◇ (they are ordinary
-   * fields): work.description (printed by Default and 職務経歴書), education.status, education.location. */
-  const JPR = 'jp-rirekisho', JPS = 'jp-shokumu', KR = 'kr-standard', USF = 'us-federal', DE = 'de-lebenslauf';
-  const TEMP_USED_BY = {
-    basics: {
-      image: ['default', DE, JPR], // the photo: the other layouts never print one
-      nameReading: [JPR], gender: [JPR], 'location.addressReading': [JPR], contactAddress: [JPR],
-      'application.position': [JPS, KR, USF], 'application.announcementNumber': [USF], 'application.motivation': [JPR, KR],
-      'application.requests': [JPR], 'application.selfPR': [JPR, JPS], 'application.citizenship': [USF],
-      'application.veteransPreference': [USF], 'application.federalStatus': [USF], 'application.applicantType': [KR],
-      'application.veteranNumber': [KR], 'application.disability': [KR], 'application.lowIncome': [KR],
-      'application.expertise': [KR], 'application.resourcefulness': [KR], 'application.challenge': [KR], 'application.collaboration': [KR],
-    },
-    work: { department: [DE, JPR, JPS, KR, USF], employmentType: [JPS, USF], hoursPerWeek: [USF], payGrade: [USF], salary: [USF],
-      supervisor: [USF], startNote: [JPR], endNote: [JPR, JPS], category: [JPS] },
-    education: { level: [KR], credits: [KR, USF] },
-    certificates: { number: [DE, KR, USF] },
-  };
-
-  /* TEMPORARY until Task 6 (PCV.fields translatable: true): the fields that may carry text in several languages. Names of
-   * people and organisations, dates, codes and URLs are never translatable. */
-  const TEMP_TRANSLATABLE = { basics: ['label', 'summary'], entry: ['position', 'area', 'studyType', 'summary', 'description'],
-    items: ['highlights'] };
 
   /* ---------- ids ---------- */
   const B36 = '0123456789abcdefghijklmnopqrstuvwxyz';
@@ -318,9 +294,10 @@
     const segs = parsePath(path);
     if (!segs || segs.length !== 2) return false;
     const [a, b] = segs;
-    if (a.key === 'basics') return a.id === undefined && b.id === undefined && TEMP_TRANSLATABLE.basics.includes(b.key);
+    const isList = (k) => (F.get(a.key + '.' + k) || {}).type === 'lines';
+    if (a.key === 'basics') return a.id === undefined && b.id === undefined && F.translatable('basics.' + b.key);
     if (!M.ARRAYS.includes(a.key) || a.id === undefined) return false;
-    return b.id === undefined ? TEMP_TRANSLATABLE.entry.includes(b.key) : TEMP_TRANSLATABLE.items.includes(b.key);
+    return F.translatable(a.key + '.' + b.key) && (b.id === undefined ? !isList(b.key) : isList(b.key));
   }
   const i18nOf = (doc) => (doc.meta && U.isObj(doc.meta.polyglotcv) && U.isObj(doc.meta.polyglotcv.i18n) ? doc.meta.polyglotcv.i18n : {});
   /** The i18n key holding language key `l`: `l` itself, else a key stored as another tag of the same language and script
@@ -379,11 +356,11 @@
   /** Every translatable path of the master with its master value, in master order. */
   function translatablePaths(doc) {
     const out = [], b = U.isObj(doc.basics) ? doc.basics : {};
-    TEMP_TRANSLATABLE.basics.forEach((k) => out.push(['basics.' + k, b[k]]));
+    F.translatableOf('basics').text.forEach((k) => out.push(['basics.' + k, b[k]]));
     M.ARRAYS.forEach((sec) => (Array.isArray(doc[sec]) ? doc[sec] : []).forEach((e) => {
       if (!U.isObj(e) || !e.id) return;
-      TEMP_TRANSLATABLE.entry.forEach((f) => out.push([`${sec}[${e.id}].${f}`, e[f]]));
-      TEMP_TRANSLATABLE.items.forEach((n) => {
+      F.translatableOf(sec).text.forEach((f) => out.push([`${sec}[${e.id}].${f}`, e[f]]));
+      F.translatableOf(sec).items.forEach((n) => {
         const ids = U.isObj(e._ids) && e._ids[n];
         if (Array.isArray(e[n]) && Array.isArray(ids)) e[n].forEach((t, i) => { if (ids[i]) out.push([`${sec}[${e.id}].${n}[${ids[i]}]`, t]); });
       });
@@ -545,9 +522,10 @@
       m.education = (m.education || []).filter((e) => U.isObj(e) && e.level === 'nonFormal');
       m.education.forEach((e) => { delete e.institution; delete e.url; });
     }
-    for (const [scope, fields] of Object.entries(TEMP_USED_BY)) {
-      const targets = scope === 'basics' ? [m.basics] : (m[scope] || []).filter(U.isObj);
-      for (const [path, layouts] of Object.entries(fields)) if (!layouts.includes(lay)) targets.forEach((t) => delPath(t, path));
+    for (const fd of F.list) { // ◇ fields: left out when the layout does not print them
+      const [scope, ...path] = fd.key.split('.');
+      if (!fd.layouts || fd.layouts.includes(lay) || (scope !== 'basics' && !M.ARRAYS.includes(scope))) continue;
+      (scope === 'basics' ? [m.basics] : (m[scope] || []).filter(U.isObj)).forEach((t) => delPath(t, path.join('.')));
     }
     if (U.isObj(m.basics.application) && !Object.keys(m.basics.application).length) delete m.basics.application;
   }

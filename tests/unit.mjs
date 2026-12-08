@@ -814,6 +814,72 @@ test('materialize: primary name and name split per CV', () => {
   eq(C.migrate(JSON.parse(C.backup(doc))), doc, 'backup keeps primaryName and nameSplit');
 });
 
+/* ---------- Task 6: field registry (js/fields.js) ---------- */
+test('registry: every field of the old editor lists appears exactly once, in print order', () => {
+  const F = PCV.fields, keys = F.list.map((f) => f.key);
+  eq(new Set(keys).size, keys.length, 'keys are unique');
+  // the old editor lists (BASICS, LOCATION, PERSONAL, APPLICATION, JAPAN, US, EXTRA, SECTIONS), as full paths; the free given/family
+  // name boxes are replaced by the family-name choice (spec), contactAddress/disability/supervisor are one key with parts
+  const old = ['name', 'altName', 'nameParts', 'label', 'pronouns', 'email', 'phone', 'url', 'image', 'summary', 'profiles',
+    'location.address', 'location.postalCode', 'location.city', 'location.region', 'location.countryCode', 'birthDate', 'nationalities',
+    'application.position', 'application.announcementNumber', 'application.applicantType', 'application.veteranNumber', 'application.disability',
+    'application.lowIncome', 'application.expertise', 'application.resourcefulness', 'application.challenge', 'application.collaboration',
+    'nameReading', 'gender', 'location.addressReading', 'contactAddress', 'application.motivation', 'application.selfPR', 'application.requests',
+    'application.citizenship', 'application.veteransPreference', 'application.federalStatus'].map((k) => 'basics.' + k);
+  const sec = { work: ['position', 'name', 'location', 'url', 'startDate', 'endDate', 'summary', 'highlights', 'occupationCode', 'department',
+      'employmentType', 'hoursPerWeek', 'payGrade', 'salary', 'supervisor', 'description', 'category', 'startNote', 'endNote'],
+    education: ['institution', 'studyType', 'area', 'score', 'startDate', 'endDate', 'url', 'courses', 'summary', 'status', 'level', 'location', 'credits'],
+    projects: ['name', 'entity', 'roles', 'url', 'startDate', 'endDate', 'description', 'highlights', 'keywords'], skills: ['name', 'level', 'keywords'],
+    languages: ['language', 'code', 'native', 'fluency', 'cefr'], certificates: ['name', 'issuer', 'date', 'url', 'number'],
+    awards: ['title', 'awarder', 'date', 'summary'], publications: ['name', 'publisher', 'releaseDate', 'url', 'summary'],
+    volunteer: ['position', 'organization', 'url', 'startDate', 'endDate', 'summary', 'highlights'], interests: ['name', 'keywords'],
+    references: ['name', 'reference'] };
+  Object.entries(sec).forEach(([s, ks]) => ks.forEach((k) => old.push(s + '.' + k)));
+  old.forEach((k) => eq(keys.filter((x) => x === k).length, 1, k));
+  const GR = ['you', 'contact', 'where', 'personal', 'sensitive', 'summary'].concat(PCV.model.ARRAYS.length ? F.sectionOrder.map((s) => 'section:' + s) : [], ['thiscv']);
+  eq(F.groups, GR, 'group order');
+  let last = -1;
+  F.list.forEach((f) => { const i = F.groups.indexOf(f.group); assert(i >= 0, f.key + ' group'); assert(i >= last, f.key + ' out of order'); last = i; });
+  eq(F.sectionOrder.slice().sort(), PCV.model.ARRAYS.slice().sort(), 'every section has a group');
+});
+test('registry: ◇ rule (forGroup)', () => {
+  const F = PCV.fields, ks = (g, o) => F.forGroup(g, o).map((f) => f.key);
+  assert(!ks('you', { layout: 'default', values: {} }).includes('basics.nameReading'), 'hidden while empty and unused');
+  assert(ks('you', { layout: 'default', values: { nameReading: 'x' } }).includes('basics.nameReading'), 'shown once filled (flat key)');
+  assert(ks('you', { layout: 'default', values: { basics: { nameReading: 'x' } } }).includes('basics.nameReading'), 'shown once filled (document)');
+  assert(ks('you', { layout: 'jp-rirekisho', values: {} }).includes('basics.nameReading'), 'shown when the layout prints it');
+  assert(ks('you', { layout: ['default', 'jp-rirekisho'] }).includes('basics.nameReading'), 'union of layouts (master view)');
+  assert(!ks('you', { layout: ['default', 'de-lebenslauf'] }).includes('basics.nameReading'), 'union without the printing layout');
+  assert(ks('personal', { layout: 'jp-rirekisho' }).includes('basics.gender'), 'gender for 履歴書');
+  assert(!ks('personal', { layout: 'default' }).includes('basics.gender'), 'no gender for default');
+  assert(ks('section:education', { layout: 'default' }).includes('education.status'), 'education status always shown');
+  assert(ks('section:education', { layout: 'default' }).includes('education.location'), 'education location always shown');
+  assert(!ks('section:education', { layout: 'default', values: {} }).includes('education.level'), 'level hidden');
+  assert(ks('section:education', { layout: 'default', values: { education: [{}, { level: 'master' }] } }).includes('education.level'), 'one entry with a value shows it');
+  assert(ks('you', { layout: 'default' }).includes('basics.altName'), 'name in another script always shown');
+  eq(F.forGroup('you', {}).length, F.list.filter((f) => f.group === 'you').length, 'no layout: nothing hidden');
+});
+test('registry: usedBy, translatable, sensitive', () => {
+  const F = PCV.fields;
+  eq(F.usedBy('basics.image'), ['default', 'de-lebenslauf', 'jp-rirekisho']);
+  eq(F.usedBy('basics.contactAddress.phone'), ['jp-rirekisho'], 'a part answers like its field');
+  eq(F.usedBy('education.status'), null); eq(F.usedBy('education.location'), null); eq(F.usedBy('work.description'), null);
+  eq(F.usedBy('work.supervisor'), ['us-federal']); eq(F.usedBy('basics.name'), null); eq(F.usedBy('nope.x'), null);
+  eq(F.list.filter((f) => f.translatable).map((f) => f.key).sort(), ['basics.label', 'basics.summary', 'education.area', 'education.studyType',
+    'education.summary', 'awards.summary', 'projects.description', 'projects.highlights', 'publications.summary', 'volunteer.position',
+    'volunteer.summary', 'volunteer.highlights', 'work.description', 'work.highlights', 'work.position', 'work.summary'].sort());
+  eq(F.list.filter((f) => f.sensitive && f.group === 'sensitive').map((f) => f.key).sort(),
+    ['basics.application.disability', 'basics.application.lowIncome', 'basics.application.veteranNumber', 'basics.application.veteransPreference']);
+  F.list.filter((f) => f.group === 'sensitive').forEach((f) => assert(f.sensitive === true, f.key));
+  F.list.forEach((f) => { assert(['master', 'application', 'cv'].includes(f.scope), f.key + ' scope'); assert(f.label && f.type, f.key); });
+  eq(F.list.filter((f) => f.scope === 'application').every((f) => f.key.startsWith('basics.application.')), true);
+  // cvs.js takes both from the registry (no temporary copies)
+  const src = PCV.cvs.migrate(PCV.model.sample('ja'));
+  const un = PCV.cvs.untranslated(src, 'en');
+  assert(un.length > 3, 'something to translate');
+  eq(un.every((p) => /^(basics\.(label|summary)|[a-z]+\[[^\]]+\]\.(position|area|studyType|summary|description|highlights\[.+\]))$/.test(p)), true);
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {
