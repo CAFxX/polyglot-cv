@@ -68,14 +68,15 @@ schema plus the extensions).
 | `basics.birthDate`, `basics.nationalities[]` | Optional; leave empty unless customary where the person applies. |
 | `basics.location.address`, `.addressReading` | Free-form address (multi-line) and its reading. |
 | `basics.contactAddress` | `{ postalCode, address, addressReading, phone, email }` — a second contact address. |
-| `basics.application` | `{ position, announcementNumber, motivation, requests, selfPR, citizenship, veteransPreference, federalStatus }`. |
+| `basics.application` | `{ position, announcementNumber, motivation, requests, selfPR, citizenship, veteransPreference, federalStatus }`, and for the Korean form `applicantType`, `veteranNumber`, `disability{type,degree,number}`, `lowIncome` and the 자기소개서 answers `expertise`, `resourcefulness`, `challenge`, `collaboration`. |
 | `work[].occupationCode` | ISCO-08 code or ESCO occupation URI. |
 | `work[].department`, `.employmentType`, `.hoursPerWeek`, `.payGrade`, `.salary`, `.supervisor{name,phone,mayContact}` | Mostly for the US federal resume and Japanese forms. |
 | `work[].startNote`, `.endNote` | Text of the 履歴書 入社 / 退社 rows; never invented. |
-| `education[].status`, `.location`, `.credits` | `status`: completed, expected, withdrawn, enrolled. |
+| `education[].status`, `.location`, `.credits`, `.level` | `status`: completed, expected, withdrawn, enrolled, coursework; `level`: the Korean form's 학력 level. |
+| `work[].category` | Kind of work, for the 職務経歴書 キャリア式 (grouped by this text). |
 | `certificates[].number` | Licence number. Exported files carry a year-or-month date as `partialDate`. |
 | `languages[].code`, `.native`, `.cefr{listening,reading,spokenInteraction,spokenProduction,writing}` | BCP 47 code; several languages may be native; CEFR A1–C2 per skill. |
-| `meta.polyglotcv` | Settings: `locale` (BCP 47), `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout`, `documentDate`, `calendar`, `jpOrder`, `blind`, `signature`, `signaturePlace`, and `generator` (app version that wrote the file). |
+| `meta.polyglotcv` | Settings: `locale` (BCP 47), `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout`, `documentDate`, `calendar`, `jpOrder` (chronological, reverse, career), `blind`, `signature`, `signaturePlace`, and `generator` (app version that wrote the file). |
 
 ---
 
@@ -251,6 +252,56 @@ Edge, some agent browsers), the page registers these tools. All operate on the r
                 "federalStatus": {
                   "type": "string",
                   "description": "US federal: current/former federal employee status"
+                },
+                "applicantType": {
+                  "enum": [
+                    "new",
+                    "experienced",
+                    ""
+                  ],
+                  "description": "Korean form: 구분 (신입 / 경력)"
+                },
+                "veteranNumber": {
+                  "type": "string",
+                  "description": "Korean form: 보훈번호, only if the person wants it printed"
+                },
+                "disability": {
+                  "type": "object",
+                  "description": "Korean form: 장애 사항, only if the person wants it printed",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "description": "장애종별"
+                    },
+                    "degree": {
+                      "type": "string",
+                      "description": "장애 정도"
+                    },
+                    "number": {
+                      "type": "string",
+                      "description": "장애인 등록번호"
+                    }
+                  }
+                },
+                "lowIncome": {
+                  "type": "string",
+                  "description": "Korean form: 저소득층 여부, only if the person wants it printed"
+                },
+                "expertise": {
+                  "type": "string",
+                  "description": "Korean 자기소개서 2: job-related knowledge and experience"
+                },
+                "resourcefulness": {
+                  "type": "string",
+                  "description": "Korean 자기소개서 3: achieving results with limited resources"
+                },
+                "challenge": {
+                  "type": "string",
+                  "description": "Korean 자기소개서 4: a challenging goal achieved"
+                },
+                "collaboration": {
+                  "type": "string",
+                  "description": "Korean 자기소개서 5: successful collaboration"
                 }
               }
             }
@@ -315,6 +366,10 @@ Edge, some agent browsers), the page registers these tools. All operate on the r
               "endNote": {
                 "type": "string",
                 "description": "Text of the 退社 row in the 履歴書; never invented"
+              },
+              "category": {
+                "type": "string",
+                "description": "職務経歴書 キャリア式: kind of work; jobs with the same text are grouped"
               }
             }
           }
@@ -330,6 +385,7 @@ Edge, some agent browsers), the page registers these tools. All operate on the r
                   "expected",
                   "withdrawn",
                   "enrolled",
+                  "coursework",
                   ""
                 ]
               },
@@ -340,6 +396,18 @@ Edge, some agent browsers), the page registers these tools. All operate on the r
               "credits": {
                 "type": "string",
                 "description": ""
+              },
+              "level": {
+                "enum": [
+                  "secondary",
+                  "shortCycle",
+                  "bachelor",
+                  "master",
+                  "doctorate",
+                  "nonFormal",
+                  ""
+                ],
+                "description": "Korean form: level of education (학력 구분)"
               }
             }
           }
@@ -514,8 +582,9 @@ Edge, some agent browsers), the page registers these tools. All operate on the r
                 },
                 "jpOrder": {
                   "enum": [
+                    "chronological",
                     "reverse",
-                    "chronological"
+                    "career"
                   ]
                 },
                 "blind": {

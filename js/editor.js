@@ -44,6 +44,17 @@
   const APPLICATION = [
     f('application.position', 'Position applied for', 'text', { hint: 'Printed by the Korean (지원분야) and US federal layouts.' }),
     f('application.announcementNumber', 'Job announcement / reference number'),
+    /* Korean standard form (응시원서·자기소개서); 자기소개서 question 1 is the motivation field (Japanese group). */
+    f('application.applicantType', 'Korean form: 구분 (new / experienced)', 'select', { layouts: ['kr-standard'], options: [['', '—'], ['new', '신입 (new graduate / no experience)'], ['experienced', '경력 (experienced)']] }),
+    f('application.veteranNumber', 'Korean form: 보훈번호 (employment-support number) — optional', 'text', { layouts: ['kr-standard'], hint: 'Only if you are a 취업지원대상자. Otherwise leave empty.' }),
+    f('application.disability.type', 'Korean form: 장애종별 (type of disability) — optional', 'text', { layouts: ['kr-standard'], hint: 'Only if you want the legal preference; printed exactly as entered, never otherwise.' }),
+    f('application.disability.degree', 'Korean form: 장애 정도 — optional', 'text', { layouts: ['kr-standard'] }),
+    f('application.disability.number', 'Korean form: 장애인 등록번호 — optional', 'text', { layouts: ['kr-standard'] }),
+    f('application.lowIncome', 'Korean form: 저소득층 여부 — optional', 'select', { layouts: ['kr-standard'], options: [['', '—'], ['basicLivelihood', '｢국민기초생활보장법｣ 상 수급자'], ['singleParent', '｢한부모가족지원법｣ 상 보호대상자']] }),
+    f('application.expertise', '자기소개서 2: 직무 관련 전문지식/경험과 적합 사유', 'textarea', { wide: true, layouts: ['kr-standard'] }),
+    f('application.resourcefulness', '자기소개서 3: 제한된 자원으로 효율적으로 수행한 경험', 'textarea', { wide: true, layouts: ['kr-standard'] }),
+    f('application.challenge', '자기소개서 4: 도전적인 목표를 세우고 성취한 경험', 'textarea', { wide: true, layouts: ['kr-standard'] }),
+    f('application.collaboration', '자기소개서 5: 조직에서 성공적으로 협업한 사례', 'textarea', { wide: true, layouts: ['kr-standard'] }),
   ];
   const JAPAN = [
     f('nameReading', 'Reading of your name (ふりがな)', 'text', { wide: true, hint: 'As you write it, e.g. in hiragana. Never generated.' }),
@@ -68,8 +79,11 @@
       f('hoursPerWeek', 'Hours per week', 'number', { hint: 'Required by US federal resumes.' }), f('payGrade', 'Series / grade (US federal)', 'text', { hint: 'e.g. GS-2210-12' }),
       f('salary', 'Salary — optional', 'text'), f('supervisor.name', 'Supervisor — optional'), f('supervisor.phone', 'Supervisor phone', 'tel'),
       f('supervisor.mayContact', 'May the supervisor be contacted?', 'select', { options: [['', '—'], ['yes', 'Yes'], ['no', 'No']] }),
+      f('description', '職務経歴書: 事業内容 (what the organisation does, size)', 'text', { wide: true, layouts: ['jp-shokumu'], hint: 'e.g. 産業用食品の卸売（従業員300人）. JSON Resume’s work description.' }),
+      f('category', '職務経歴書 キャリア式: kind of work', 'text', { layouts: ['jp-shokumu'], hint: 'Jobs with the same text are grouped, in the order you list them (e.g. 営業, 経理事務).' }),
       f('startNote', '履歴書: joining row text', 'text', { hint: 'Default 入社 (e.g. 入職, 入庁)' }), f('endNote', '履歴書: leaving row text', 'text', { hint: 'Default “<organisation> 退社”, e.g. 一身上の都合により退社. No reason is ever added for you.' })],
-    education: [f('status', 'Status', 'select', { options: [['', '—'], ['completed', 'Completed'], ['expected', 'Expected (not finished yet)'], ['withdrawn', 'Left without completing'], ['enrolled', 'Currently enrolled']] }),
+    education: [f('status', 'Status', 'select', { options: [['', '—'], ['completed', 'Completed'], ['expected', 'Expected (not finished yet)'], ['withdrawn', 'Left without completing'], ['enrolled', 'Currently enrolled'], ['coursework', 'Coursework completed, no degree (수료, 単位取得満期退学)']] }),
+      f('level', 'Level (Korean form)', 'select', { layouts: ['kr-standard'], options: [['', '—'], ['secondary', 'Upper secondary (고등학교)'], ['shortCycle', 'Short-cycle tertiary (전문대학)'], ['bachelor', 'Bachelor (대학교)'], ['master', 'Master (대학원 석사)'], ['doctorate', 'Doctorate (대학원 박사)'], ['nonFormal', 'Training / course (직업훈련 및 기타 교육)']] }),
       f('location', 'Location (city, state / country)'), f('credits', 'Credits — optional', 'text', { hint: 'e.g. 120 semester hours' })],
     certificates: [f('number', 'Licence / certificate number')],
   };
@@ -78,7 +92,7 @@
   const JPR = 'jp-rirekisho', JPS = 'jp-shokumu', KR = 'kr-standard', USF = 'us-federal', DE = 'de-lebenslauf';
   const USED_BY = {
     'application.position': [JPS, KR, USF], 'application.announcementNumber': [USF],
-    nameReading: [JPR], gender: [JPR], 'location.addressReading': [JPR], 'application.motivation': [JPR], 'application.requests': [JPR],
+    nameReading: [JPR], gender: [JPR], 'location.addressReading': [JPR], 'application.motivation': [JPR, KR], 'application.requests': [JPR],
     'application.selfPR': [JPR, JPS],
     'application.citizenship': [USF], 'application.veteransPreference': [USF], 'application.federalStatus': [USF],
     department: [DE, JPR, JPS, KR, USF], employmentType: [JPS, USF], hoursPerWeek: [USF], payGrade: [USF], salary: [USF],

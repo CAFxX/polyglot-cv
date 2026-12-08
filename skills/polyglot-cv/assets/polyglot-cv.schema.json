@@ -123,6 +123,56 @@
                 "federalStatus": {
                   "type": "string",
                   "description": "US federal: current/former federal employee status"
+                },
+                "applicantType": {
+                  "enum": [
+                    "new",
+                    "experienced",
+                    ""
+                  ],
+                  "description": "Korean form: 구분 (신입 / 경력)"
+                },
+                "veteranNumber": {
+                  "type": "string",
+                  "description": "Korean form: 보훈번호, only if the person wants it printed"
+                },
+                "disability": {
+                  "type": "object",
+                  "description": "Korean form: 장애 사항, only if the person wants it printed",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "description": "장애종별"
+                    },
+                    "degree": {
+                      "type": "string",
+                      "description": "장애 정도"
+                    },
+                    "number": {
+                      "type": "string",
+                      "description": "장애인 등록번호"
+                    }
+                  }
+                },
+                "lowIncome": {
+                  "type": "string",
+                  "description": "Korean form: 저소득층 여부, only if the person wants it printed"
+                },
+                "expertise": {
+                  "type": "string",
+                  "description": "Korean 자기소개서 2: job-related knowledge and experience"
+                },
+                "resourcefulness": {
+                  "type": "string",
+                  "description": "Korean 자기소개서 3: achieving results with limited resources"
+                },
+                "challenge": {
+                  "type": "string",
+                  "description": "Korean 자기소개서 4: a challenging goal achieved"
+                },
+                "collaboration": {
+                  "type": "string",
+                  "description": "Korean 자기소개서 5: successful collaboration"
                 }
               }
             }
@@ -187,6 +237,10 @@
               "endNote": {
                 "type": "string",
                 "description": "Text of the 退社 row in the 履歴書; never invented"
+              },
+              "category": {
+                "type": "string",
+                "description": "職務経歴書 キャリア式: kind of work; jobs with the same text are grouped"
               }
             }
           }
@@ -202,6 +256,7 @@
                   "expected",
                   "withdrawn",
                   "enrolled",
+                  "coursework",
                   ""
                 ]
               },
@@ -212,6 +267,18 @@
               "credits": {
                 "type": "string",
                 "description": ""
+              },
+              "level": {
+                "enum": [
+                  "secondary",
+                  "shortCycle",
+                  "bachelor",
+                  "master",
+                  "doctorate",
+                  "nonFormal",
+                  ""
+                ],
+                "description": "Korean form: level of education (학력 구분)"
               }
             }
           }
@@ -386,8 +453,9 @@
                 },
                 "jpOrder": {
                   "enum": [
+                    "chronological",
                     "reverse",
-                    "chronological"
+                    "career"
                   ]
                 },
                 "blind": {

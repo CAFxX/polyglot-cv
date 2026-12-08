@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Polyglot CV — one resume, every format</title>
 <meta name="description" content="Write your resume once; export JSON Resume, Europass XML, HR Open Standards, JSON-LD, hResume and a typeset PDF that embeds them all. Runs entirely in your browser.">
+<meta name="theme-color" content="#1f5f6b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Polyglot CV">
+<link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<script>/* Installable app: manifest only where it can load (http/https, not file://) */ if (/^https?:$/.test(location.protocol)) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.append(l); }</script>
 <link rel="stylesheet" href="css/app.css">
 <link rel="describedby" href="llms.txt" type="text/markdown" title="Instructions for AI agents">
 <link rel="alternate" href="agents/guide.md" type="text/markdown" title="Guide for AI agents">
@@ -26,6 +33,10 @@
     </div>
   </div>
 </header>
+<nav class="pane-switch" aria-label="View">
+  <button type="button" data-pane="edit" aria-pressed="true">Edit</button>
+  <button type="button" data-pane="preview" aria-pressed="false">Preview</button>
+</nav>
 
 <main>
   <section class="side" aria-label="Editor">
@@ -54,6 +65,10 @@
     <div id="tab-page" class="tab-panel"><div id="page" class="paper-wrap"></div></div>
     <div id="tab-pdf" class="tab-panel" hidden>
       <p id="pdf-status" class="status"></p>
+      <div id="pdf-actions" class="pdf-actions" hidden>
+        <a id="pdf-open" class="btn primary" target="_blank" rel="noopener">Open PDF</a>
+        <button id="pdf-share" class="btn" type="button" hidden>Share…</button>
+      </div>
       <iframe id="pdf-frame" title="PDF preview"></iframe>
     </div>
     <div id="tab-formats" class="tab-panel" hidden>

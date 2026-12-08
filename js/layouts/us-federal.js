@@ -89,7 +89,7 @@
       const deg = [e.studyType, e.area].filter(Boolean).join(', ') || e.institution || '';
       const where = [deg === e.institution ? '' : e.institution, e.location].filter(Boolean).join(' — ');
       const date = e.endDate ? (e.status === 'expected' ? `${T_.expected} ` : '') + mmyyyy(e.endDate) : '';
-      const extra = [e.score && `${T_.gpa}: ${e.score}`, e.credits && `${T_.credits}: ${e.credits}`, e.status === 'withdrawn' && e.startDate ? range(e.startDate, e.endDate) : ''].filter(Boolean).join('  |  ');
+      const extra = [e.score && `${T_.gpa}: ${e.score}`, e.credits && `${T_.credits}: ${e.credits}`, (e.status === 'withdrawn' || e.status === 'coursework') && e.startDate ? range(e.startDate, e.endDate) : ''].filter(Boolean).join('  |  ');
       return [split(deg, date, BOLD), ...textRows(where, BODY), ...textRows(extra, BODY), ...(e.courses || []).length ? textRows(e.courses.join(', '), BODY) : []];
     }));
     section('certificates', newest(m.certificates, 'date', 'date').map((c) => [split(c.name || '', c.date ? mmyyyy(c.date) : '', BOLD), ...textRows([c.issuer, c.number && `${T_.number} ${c.number}`].filter(Boolean).join('  |  '), BODY)]));

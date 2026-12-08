@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, dirname, basename, extname } from 'node:path';
 
 const out = resolve(process.argv[2] || 'test-out');
 const fontDir = process.argv[3] && resolve(process.argv[3]);
@@ -124,9 +124,11 @@ const LAYOUT_CASES = [
   ['jp-rirekisho-era', 'jp-rirekisho', 'ja', { meta: { polyglotcv: { calendar: 'japanese', documentDate: '2026-12-08' } }, basics: { gender: '女性', birthDate: '1992-06-15' } }, ['令和8年12月8日現在', '平成4年6月15日生', '（満34歳）', '女性', '平成19', '令和元'], [], 2],
   ['jp-rirekisho-overflow', 'jp-rirekisho', 'ja', { overflow: 12 }, ['学歴・職歴（続き）', '株式会社第12', '以上'], [], 3],
   ['jp-rirekisho-rtl', 'jp-rirekisho', 'ar', null, ['履歴書', 'ليلى حداد', 'شركة نجمة للتقنية'], [], 2],
-  ['jp-shokumu-ja', 'jp-shokumu', 'ja', null, ['職務経歴書', '現在', '氏名', '■職務要約', '■職務経歴', '期間', '業務内容', '【実績】', '■資格・免許', '■自己PR', '以上', '株式会社サンプル'], [], 1],
-  ['kr-standard-ko', 'kr-standard', 'ko', { basics: { birthDate: '1993-02-01', gender: '여성', nationalities: ['KR'] } }, ['이력서', '인적사항', '지원분야', '성명', '주소', '연락처', '주요 경력사항', '근무처', '근무기간', '근무월수', '직위', '주요 업무실적', '자격증 및 특기사항', '자격증번호', '학력사항', '한국대학교', '위 사항은 사실과 다름이 없음을 확인합니다.', '지원자'], ['1993', '여성', '생년월일', '성별', '사진'], 1],
-  ['kr-standard-blind', 'kr-standard', 'ko', { meta: { polyglotcv: { blind: true } } }, ['교육사항', '교육과정명', '컴퓨터공학'], ['한국대학교'], 1],
+  ['jp-shokumu-ja', 'jp-shokumu', 'ja', null, ['職務経歴書', '佐藤 花子', '■職務要約', '■職務経歴', '期間', '業務内容', '株式会社テスト工業（正社員）', '（2年0ヶ月）', '【実績】', '退職理由：一身上の都合により退社', '■活かせる能力', '■語学力', '■資格・免許', '■自己PR', '以上', '株式会社サンプル'], ['■略歴', 'さとう', '性別'], 1],
+  ['jp-shokumu-career', 'jp-shokumu', 'ja', { meta: { polyglotcv: { jpOrder: 'career', calendar: 'japanese', documentDate: '2026-12-08' } }, basics: { application: { position: 'データサイエンティスト' } }, work: [{ name: '株式会社サンプル', category: 'データ分析', startDate: '2018-04', description: '製造業向けソフトウェアの開発（従業員120人）' }, { name: '株式会社テスト工業', category: '品質管理', startDate: '2014-04', endDate: '2016-03' }] }, ['■応募職種', '■略歴', '平成26年4月～平成28年3月', '【データ分析】', '【品質管理】', '事業内容：製造業向けソフトウェアの開発（従業員120人）', '（8年9ヶ月）'], [], null],
+  ['kr-standard-ko', 'kr-standard', 'ko', { basics: { birthDate: '1993-02-01', gender: '여성', nationalities: ['KR'] } }, ['응시원서[이력서 포함]', '구분', '신입( ), 경력(○)', '지원직무', '접수번호', '지원자 성명', '(한글) 김지우', '(영문) Kim Jiwoo', '(현거주지)', '연락처', '(휴대전화) +82 10-1234-5678', '전자우편', '경력사항', '회사명', '업무(직무내용)', '직급', '근무기간(연, 월)', '자격명', '자격증번호', '발급기관', '취득일자', '학력사항', '학력(■표시)', '졸업 여부(■표시)', '■ 대학교', '컴퓨터공학', '■ 졸업', '훈련/교육명', '훈련/교육내용', '교육시간(학점)', '120시간', '보훈번호', '장애종별', '장애인 등록번호', '□ 기본 사항', '1. 주요 경력사항', '주요업무실적', '(50개월)', '2. 자격증 보유 현황', '자격종목', '합격년월일', '2016.8.19.', '3. 직업훈련 및 기타 교육', '□ 필요시 추가사항', '4. 기타 실적, 능력 등', '자기소개서', '1. 우리 회사를 지원한 동기와 포부에 대해 기술하여 주십시오.', '안정적인 결제 경험이 곧 신뢰라고 믿습니다.'], ['1993', '여성', '생년월일', '성별', '사진', '한국대학교', '위 사항은', '(서명)', '4. 취업지원대상자 여부', '5. 저소득층 여부'], 3],
+  ['kr-standard-blind', 'kr-standard', 'ko', { meta: { polyglotcv: { blind: true } } }, ['응시원서[이력서 포함]', '훈련/교육명', '빅데이터 분석 실무', 'Spark 기반 대용량 데이터 처리'], ['학력사항', '한국대학교', '컴퓨터공학'], 3],
+  ['kr-standard-extras', 'kr-standard', 'ko', { basics: { application: { applicantType: 'new', veteranNumber: '12-345678', disability: { type: '지체', degree: '심하지 않은 장애', number: '1234-56' }, lowIncome: 'singleParent', collaboration: '팀 간 장애 대응 훈련을 함께 설계했습니다.' } }, publications: [{ name: '결제 시스템의 장애 격리', publisher: '한국정보과학회', releaseDate: '2023-06-15', summary: '서킷 브레이커 설계 사례' }], awards: [{ title: '사내 해커톤 대상', awarder: '주식회사 한빛페이', date: '2022-11' }] }, ['신입(○), 경력( )', '4. 취업지원대상자 여부', '12-345678', '5. 장애인 여부', '심하지 않은 장애', '1. 연구실적', '한국정보과학회', '2023.6.15.', '1-1. 연구실적별 주요내용', '3. 수상 실적', '사내 해커톤 대상', '5. 저소득층 여부', '｢한부모가족지원법｣ 상 보호대상자', '팀 간 장애 대응 훈련을 함께 설계했습니다.'], [], null],
   ['us-federal-us', 'us-federal', 'us', { basics: { birthDate: '1985-04-02', gender: 'Female', pronouns: 'she/her', nationalities: ['US'] } }, ['María José Rodríguez', 'Work Experience', '06/2020 – Present', '40 hours per week', 'GS-2210-12', 'Supervisor: Alex Chen', 'may contact: Yes', 'Education', 'Credits: 120 semester hours', 'Certifications and Licenses', 'Citizenship: U.S. Citizen', 'Page 1 of'], ['1985', 'Female', 'she/her'], null],
   ['us-federal-long', 'us-federal', 'us', { long: true }, ['Work Experience'], [], null],
   ['us-federal-rtl', 'us-federal', 'ar', null, ['ليلى حداد', 'Work Experience'], [], 1],
@@ -348,11 +350,11 @@ await page.waitForFunction(() => /page/.test(document.querySelector('#pdf-status
 check(/5 data files embedded/.test(await page.locator('#pdf-status').innerText()), 'PDF tab renders: ' + await page.locator('#pdf-status').innerText());
 { // the "PDF layout" setting drives the PDF tab
   await page.click('[data-side="settings"]');
-  const before = await page.locator('#pdf-frame').getAttribute('src');
+  const before = await page.locator('#pdf-open').getAttribute('href');
   await page.selectOption('#set-layout', 'jp-rirekisho');
   check(await page.locator('#set-calendar').count() === 1 && await page.locator('#set-documentDate').count() === 1, 'choosing the 履歴書 layout shows its settings (date, calendar)');
-  await page.waitForFunction((b) => document.querySelector('#pdf-frame').getAttribute('src') !== b && /page/.test(document.querySelector('#pdf-status').textContent), before, { timeout: 30000 }).catch(() => {});
-  const bytes = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(document.querySelector('#pdf-frame').src.split('#')[0])).arrayBuffer())));
+  await page.waitForFunction((b) => document.querySelector('#pdf-open').getAttribute('href') !== b && /page/.test(document.querySelector('#pdf-status').textContent), before, { timeout: 30000 }).catch(() => {});
+  const bytes = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(document.querySelector('#pdf-open').href)).arrayBuffer())));
   writeFileSync(join(out, 'preview-rirekisho.pdf'), Buffer.from(bytes));
   check(/履歴書/.test(squash(pdfText(join(out, 'preview-rirekisho.pdf')))) && await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.layout) === 'jp-rirekisho', 'PDF tab preview follows the selected layout (meta.polyglotcv.layout)');
   await page.selectOption('#set-layout', 'default');
@@ -383,6 +385,55 @@ await page.screenshot({ path: join(out, 'ui.png') });
 await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-en.png') });
 await page.evaluate(() => { window.PCV.app.model = window.PCV.model.sample('ar'); });
 await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.png') });
+
+// Phones: no horizontal overflow, Edit/Preview switch, PDF actions instead of an inline viewer
+{
+  const { devices } = createRequire(import.meta.url)('playwright');
+  for (const dev of ['Pixel 7', 'iPhone 13']) {
+    const ctx = await browser.newContext({ ...devices[dev] });
+    await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+    const mp = await ctx.newPage();
+    await mp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await mp.waitForFunction(() => window.PCV && window.PCV.app);
+    const fits = () => mp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    const editFits = await fits();
+    await mp.click('.pane-switch [data-pane=preview]');
+    const previewFits = await fits(), pageShown = await mp.locator('#page .pcv-resume').isVisible(), editorHidden = await mp.locator('#editor').isHidden();
+    await mp.click('[data-tab=pdf]');
+    await mp.waitForFunction(() => /page/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 60000 }).catch(() => {});
+    const pdfOpen = await mp.locator('#pdf-open').isVisible() && /^blob:/.test(await mp.locator('#pdf-open').getAttribute('href') || '');
+    check(editFits && previewFits && pageShown && editorHidden && pdfOpen, `${dev}: fits the screen; Edit/Preview switch; PDF offered via Open (no inline viewer on phones)`);
+    await ctx.close();
+  }
+}
+
+// Installable app (manifest, service worker, offline) — served over HTTP, as deployed
+{
+  const http = await import('node:http');
+  const pageDir = process.env.PCV_PAGE ? dirname(process.env.PCV_PAGE) : root;
+  const indexFile = process.env.PCV_PAGE ? basename(process.env.PCV_PAGE) : 'index.html';
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.ttf': 'font/ttf', '.txt': 'text/plain', '.md': 'text/markdown' };
+  const server = http.createServer((req, res) => {
+    let path = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (path.endsWith('/')) path += indexFile;
+    const file = join(pageDir, path);
+    if (!file.startsWith(pageDir) || !existsSync(file)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' }); res.end(readFileSync(file));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+  const wp = await ctx.newPage();
+  await wp.goto(base); await wp.waitForFunction(() => window.PCV && window.PCV.app);
+  await wp.evaluate(() => navigator.serviceWorker.ready);
+  const cdp = await ctx.newCDPSession(wp);
+  const man = await cdp.send('Page.getAppManifest'), inst = await cdp.send('Page.getInstallabilityErrors');
+  check(man.errors.length === 0 && inst.installabilityErrors.length === 0, 'installable: manifest and service worker accepted (' + JSON.stringify(inst.installabilityErrors) + ')');
+  await wp.reload(); await wp.waitForFunction(() => window.PCV && window.PCV.app);
+  await ctx.setOffline(true);
+  await wp.reload(); const offline = await wp.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 15000 }).then(() => true, () => false);
+  check(offline, 'works offline after the first visit');
+  await ctx.close(); server.close();
+}
 
 // Optional PDF/A validation: PDFA_CHECK=/path/to/checker (called as `checker file.pdf`, exit 0 = compliant), e.g. a veraPDF wrapper.
 if (process.env.PDFA_CHECK) {

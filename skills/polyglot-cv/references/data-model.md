@@ -14,11 +14,12 @@ schema plus the extensions).
 | `basics.birthDate`, `basics.nationalities[]` | Optional; leave empty unless customary where the person applies. |
 | `basics.location.address`, `.addressReading` | Free-form address (multi-line) and its reading. |
 | `basics.contactAddress` | `{ postalCode, address, addressReading, phone, email }` — a second contact address. |
-| `basics.application` | `{ position, announcementNumber, motivation, requests, selfPR, citizenship, veteransPreference, federalStatus }`. |
+| `basics.application` | `{ position, announcementNumber, motivation, requests, selfPR, citizenship, veteransPreference, federalStatus }`, and for the Korean form `applicantType`, `veteranNumber`, `disability{type,degree,number}`, `lowIncome` and the 자기소개서 answers `expertise`, `resourcefulness`, `challenge`, `collaboration`. |
 | `work[].occupationCode` | ISCO-08 code or ESCO occupation URI. |
 | `work[].department`, `.employmentType`, `.hoursPerWeek`, `.payGrade`, `.salary`, `.supervisor{name,phone,mayContact}` | Mostly for the US federal resume and Japanese forms. |
 | `work[].startNote`, `.endNote` | Text of the 履歴書 入社 / 退社 rows; never invented. |
-| `education[].status`, `.location`, `.credits` | `status`: completed, expected, withdrawn, enrolled. |
+| `education[].status`, `.location`, `.credits`, `.level` | `status`: completed, expected, withdrawn, enrolled, coursework; `level`: the Korean form's 학력 level. |
+| `work[].category` | Kind of work, for the 職務経歴書 キャリア式 (grouped by this text). |
 | `certificates[].number` | Licence number. Exported files carry a year-or-month date as `partialDate`. |
 | `languages[].code`, `.native`, `.cefr{listening,reading,spokenInteraction,spokenProduction,writing}` | BCP 47 code; several languages may be native; CEFR A1–C2 per skill. |
-| `meta.polyglotcv` | Settings: `locale` (BCP 47), `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout`, `documentDate`, `calendar`, `jpOrder`, `blind`, `signature`, `signaturePlace`, and `generator` (app version that wrote the file). |
+| `meta.polyglotcv` | Settings: `locale` (BCP 47), `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout`, `documentDate`, `calendar`, `jpOrder` (chronological, reverse, career), `blind`, `signature`, `signaturePlace`, and `generator` (app version that wrote the file). |

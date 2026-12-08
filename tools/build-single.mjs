@@ -20,5 +20,5 @@ if (/<script[^>]+src="(?!https?:)|<link rel="stylesheet" href="(?!https?:)/.test
 mkdirSync(join(root, 'dist'), { recursive: true });
 writeFileSync(join(root, 'dist/polyglot-cv.html'), html);
 // Agent-facing files next to the single file, so its "for AI agents" link and <link rel="describedby"> resolve when hosted.
-for (const f of ['llms.txt', 'llms-full.txt', 'agents', 'schemas', 'skills']) cpSync(join(root, f), join(root, 'dist', f), { recursive: true });
+for (const f of ['llms.txt', 'llms-full.txt', 'agents', 'schemas', 'skills', 'icons', 'manifest.webmanifest', 'sw.js']) cpSync(join(root, f), join(root, 'dist', f), { recursive: true });
 console.log(`dist/polyglot-cv.html ${(Buffer.byteLength(html) / 1048576).toFixed(2)} MiB`);

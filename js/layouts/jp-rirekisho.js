@@ -46,13 +46,13 @@
 
   /* ---------- Form texts (printed as on the official form, whatever the resume language) ---------- */
   const T_ = {
-    title: '履歴書', asOf: ['年', '月', '日現在'], photo: ['写真をはる位置', '写真をはる必要が', 'ある場合', '1.', '縦　36～40mm', '横　24～30mm', '2.本人単身胸から上', '3.裏面のりづけ'],
+    title: '履歴書', asOf: ['年', '月', '日現在'], photo: ['写真をはる位置', '写真をはる必要が', 'ある場合', '1.', '縦', '横', '2.本人単身胸から上', '3.裏面のりづけ'], // sizes left blank, as on the MHLW form
     reading: 'ふりがな', name: '氏名', born: ['年', '月', '日生', '（満', '歳）'], gender: '※性別', address: '現住所', postal: '〒', phone: '電話',
     contact: '連絡先', contactNote: '（現住所以外に連絡を希望する場合のみ記入）', year: '年', month: '月', history: ['学', '歴・', '職', '歴（各別にまとめて書く）'],
     licences: ['免', '許・', '資', '格'], footnote: '※「性別」欄：記載は任意です。未記載とすることも可能です。', motivation: '志望の動機、特技、好きな学科、アピールポイントなど',
     requests: '本人希望記入欄', requestsNote: '（特に給料・職種・勤務時間・勤務地・その他についての希望などがあれば記入）',
     edu: '学歴', work: '職歴', end: '以上', current: '現在に至る', none: 'なし', enter: '入学', graduate: '卒業', complete: '修了', expected: '見込み',
-    withdrawn: '中途退学', enrolled: '在学中', join: '入社', leave: '退社', more: '（続き）', eras: '令和平成昭和大正明治元',
+    withdrawn: '中途退学', enrolled: '在学中', coursework: '単位取得満期退学', join: '入社', leave: '退社', more: '（続き）', eras: '令和平成昭和大正明治元',
   };
   const texts = () => Object.values(T_).flat();
 
@@ -61,7 +61,7 @@
     const PW = 595.28, PH = 841.89; // the form is A4 whatever the paper setting
     const X = (v) => mm(v), Y = (v) => PH - mm(v); // mm from the page's top-left corner → PDF points
     const cal = s.calendar === 'japanese' ? 'japanese' : 'gregorian';
-    const FRAME = 0.96, HAIR = 0.2, GREY = [0.55, 0.55, 0.55];
+    const FRAME = 0.96, HAIR = 0.5, DOTS = [0.5, 0.75], GREY = [0.55, 0.55, 0.55]; // ふりがな and 年|月 rules are dotted (MHLW 様式例)
     const LBL = st('serif', 11, INK), LBL10 = st('serif', 10, INK), SMALL = st('serif', 9, INK), TINY = st('serif', 7, INK), VAL = st('serif', 10.5, INK);
     const C = [18.78, 38.26, 47.51, 190.84]; // 年 | 月 | content columns (both pages)
 
@@ -77,8 +77,8 @@
     };
     /** Free text in a box given in mm. */
     const box = (pg, text, x0, x1, top, bottom, style, o = {}) => (text ? ctx.textBox(pg, text, { x0: X(x0), x1: X(x1), top: Y(top), bottom: bottom == null ? undefined : Y(bottom) }, Object.assign({ style, fit: true }, o)) : null);
-    const hline = (pg, x0, x1, y, w = FRAME) => ctx.line(pg, X(x0), Y(y), X(x1), Y(y), { width: w });
-    const vline = (pg, x, y0, y1, w = FRAME) => ctx.line(pg, X(x), Y(y0), X(x), Y(y1), { width: w });
+    const hline = (pg, x0, x1, y, w = FRAME) => ctx.line(pg, X(x0), Y(y), X(x1), Y(y), { width: w, dash: w === HAIR ? DOTS : undefined });
+    const vline = (pg, x, y0, y1, w = FRAME) => ctx.line(pg, X(x), Y(y0), X(x), Y(y1), { width: w, dash: w === HAIR ? DOTS : undefined });
     const frame = (pg, x0, x1, y0, y1, w = FRAME) => ctx.rect(pg, X(x0), Y(y1), X(x1) - X(x0), Y(y0) - Y(y1), { width: w });
 
     const date = docDate(s);
@@ -166,7 +166,7 @@
       put(pg, r.m, (C[1] + C[2]) / 2, mid, VAL, 'center');
       const b2 = { x0: X(49.4), x1: X(189.3) };
       if (r.line) ctx.drawLines(pg, [r.line], Y(top) - (mm(h) - r.line.height) / 2, b2, r.line && ctx.textDir(r.text) === 'rtl' ? 'end' : 'start');
-      else if (r.text) ctx.textBox(pg, r.text, Object.assign(b2, { top: Y(top), bottom: Y(top + h) }), { style: VAL, valign: 'middle', align: r.align || 'auto', maxLines: 1, fit: true });
+      else if (r.text) ctx.textBox(pg, r.align === 'center' ? [Object.assign({ text: r.text }, VAL, { tracking: 10.5 })] : r.text, Object.assign(b2, { top: Y(top), bottom: Y(top + h) }), { style: VAL, valign: 'middle', align: r.align || 'auto', maxLines: 1, fit: true }); // 学　歴 / 職　歴 spaced, as in Hello Work's example
     };
     /** Table with header row `head` (spans) from y0 to y1 (header bottom hb), n rows; returns the rows drawn. */
     const table = (pg, head, y0, hb, y1, n, list) => {
@@ -276,7 +276,7 @@
       if (!status && e.endDate && cmp(e.endDate, date) > 0) status = 'expected'; // a future end date cannot be completed yet
       if (e.startDate) row(e.startDate, join(name, T_.enter));
       if (status === 'enrolled') row('', T_.enrolled);
-      else if (e.endDate) row(e.endDate, join(name, status === 'withdrawn' ? T_.withdrawn : (grad ? T_.complete : T_.graduate) + (status === 'expected' ? T_.expected : '')));
+      else if (e.endDate) row(e.endDate, join(name, status === 'withdrawn' ? T_.withdrawn : status === 'coursework' ? T_.coursework : (grad ? T_.complete : T_.graduate) + (status === 'expected' ? T_.expected : '')));
       else if (!e.startDate) row('', name);
     });
     row('', T_.work, 'center');

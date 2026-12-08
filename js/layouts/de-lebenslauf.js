@@ -92,7 +92,7 @@
       ...rowsOf(w.position || w.name || '', BOLD), ...rowsOf([w.position ? w.name : '', w.department, w.location].filter(Boolean).join(', '), SUB),
       ...rowsOf(w.summary, BODY), ...bullets(w.highlights)])));
     section('education', newest(m.education, 'startDate', 'endDate').map((e) => {
-      const st2 = e.status === 'expected' ? ` (${T_.expected})` : e.status === 'withdrawn' ? ` (${T_.withdrawn})` : e.status === 'enrolled' ? ` (${T_.enrolled})` : '';
+      const st2 = e.status === 'expected' ? ` (${T_.expected})` : e.status === 'withdrawn' || e.status === 'coursework' ? ` (${T_.withdrawn})` : e.status === 'enrolled' ? ` (${T_.enrolled})` : '';
       const title = ([e.studyType, e.area].filter(Boolean).join(' ') || e.institution || '') + st2;
       return entry(range(e.startDate, e.endDate), [...rowsOf(title, BOLD), ...rowsOf([title.startsWith(e.institution || '\u0000') ? '' : e.institution, e.location].filter(Boolean).join(', '), SUB),
         ...rowsOf([e.score && `${T_.grade}: ${e.score}`, (e.courses || []).join(', ')].filter(Boolean).join(' · '), BODY), ...rowsOf(e.summary, BODY)]);

@@ -25,7 +25,9 @@ let html = readFileSync(join(root, 'dist', 'polyglot-cv.html'), 'utf8');
 html = html.replace('<link rel="describedby"', '<link rel="ard" href="/.well-known/ard.json" type="application/json">\n<link rel="describedby"');
 writeFileSync(join(site, 'index.html'), html);
 cpSync(join(root, 'dist', 'polyglot-cv.html'), join(site, 'polyglot-cv.html'));
-for (const f of ['llms.txt', 'llms-full.txt', 'agents', 'schemas', 'skills', 'AGENTS.md']) cpSync(join(root, f), join(site, f), { recursive: true });
+for (const f of ['llms.txt', 'llms-full.txt', 'agents', 'schemas', 'skills', 'AGENTS.md', 'icons', 'manifest.webmanifest']) cpSync(join(root, f), join(site, f), { recursive: true });
+// Service worker: a new cache per build, so a deployment replaces the offline copy.
+writeFileSync(join(site, 'sw.js'), readFileSync(join(root, 'sw.js'), 'utf8').replace('BUILD_ID', createHash('sha256').update(html).digest('hex').slice(0, 16)));
 
 /* Fonts: the first (primary) source of every regular/bold entry, verified by SRI */
 const table = JSON.parse(readFileSync(join(root, 'js', 'font-table.js'), 'utf8').match(/PCV\.FONT_TABLE = (\{.*\});/s)[1]);
@@ -94,6 +96,12 @@ writeFileSync(join(site, '_headers'), `/*
 /fonts/mirror/*
   Cache-Control: public, max-age=31536000, immutable
   Access-Control-Allow-Origin: *
+
+/sw.js
+  Cache-Control: no-cache
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json
 
 /llms.txt
   Content-Type: text/markdown; charset=utf-8

@@ -170,10 +170,10 @@
     const JP = ['jp-rirekisho', 'jp-shokumu'];
     out.push(
       h('h3', { class: 'wide' }, 'Form-specific settings'),
-      text([...JP, 'kr-standard', 'de-lebenslauf'], 'documentDate', 'Date on the document', 'YYYY-MM-DD (empty = today)', 'The 履歴書’s 年月日現在, the date of the Korean confirmation line and of the German signature line.'),
+      text(['jp-rirekisho', 'jp-shokumu', 'kr-standard', 'de-lebenslauf'], 'documentDate', 'Date on the document', 'YYYY-MM-DD (empty = today)', 'The date printed on the 履歴書 (年月日現在), the 職務経歴書 and the German signature line; on the Korean form, the date up to which ongoing jobs are counted.'),
       choice(JP, 'calendar', 'Years', [['gregorian', 'Western (2026年)'], ['japanese', 'Japanese era (令和8年)']]),
-      choice(['jp-shokumu'], 'jpOrder', 'Order of 職務経歴', [['reverse', 'Newest first (逆編年体)'], ['chronological', 'Oldest first (編年体)']]),
-      check(['kr-standard'], 'blind', 'Blind hiring (블라인드 채용): leave out school names', false),
+      choice(['jp-shokumu'], 'jpOrder', 'Format of 職務経歴', [['chronological', 'Oldest first (編年体式)'], ['reverse', 'Newest first (逆編年体式)'], ['career', 'By kind of work (キャリア式)']]),
+      check(['kr-standard'], 'blind', 'Blind hiring (블라인드 채용): leave out the education section (학력사항)', false),
       check(['de-lebenslauf'], 'signature', 'Ort, Datum and signature line', true),
       text(['de-lebenslauf'], 'signaturePlace', 'Place (Ort)', 'e.g. Köln', 'Typed by you; never taken from your address.'),
     );
@@ -207,10 +207,23 @@
     prefetchFonts();
     $('#page').innerHTML = PCV.render.render(model);
     const art = $('#page .pcv-resume'); if (art) art.dataset.paper = model.meta.polyglotcv.paper;
+    fitPage();
     document.documentElement.style.setProperty('--paper-w', model.meta.polyglotcv.paper === 'Letter' ? '8.5in' : '210mm');
     renderWarnings();
   }
-  let pdfUrl = null, pdfBusy = false;
+  let pdfUrl = null, pdfBusy = false, pdfBytes = null;
+  /* Browsers that cannot show a PDF inside the page (Android, some in-app browsers) get Open / Share buttons. */
+  const inlinePDF = navigator.pdfViewerEnabled !== false && !/Android/i.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches;
+  $('#pdf-actions').hidden = inlinePDF; $('#pdf-frame').hidden = !inlinePDF;
+  if (!inlinePDF && navigator.canShare) {
+    $('#pdf-share').hidden = false;
+    $('#pdf-share').addEventListener('click', async () => {
+      if (!pdfBytes) return;
+      const file = new File([pdfBytes], fileBase() + '.pdf', { type: 'application/pdf' });
+      if (navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: M.displayName(model.basics) || 'Resume' }); } catch (e) { /* cancelled */ } }
+      else U.download(file.name, pdfBytes, 'application/pdf');
+    });
+  }
   async function makePDF(opts) {
     const res = await PCV.pdf.build(model, opts);
     pdfWarnings = res.warnings; renderWarnings();
@@ -224,7 +237,9 @@
       const { bytes, pages } = await makePDF({ compress: 'fast' });
       if (pdfUrl) URL.revokeObjectURL(pdfUrl);
       pdfUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-      $('#pdf-frame').src = pdfUrl + '#view=FitH';
+      pdfBytes = bytes;
+      if (inlinePDF) $('#pdf-frame').src = pdfUrl + '#view=FitH';
+      $('#pdf-open').href = pdfUrl;
       $('#pdf-status').textContent = `${pages} page${pages > 1 ? 's' : ''} · ${(bytes.length / 1024).toFixed(0)} KB · 5 data files embedded`;
       pdfDirty = false;
     } catch (e) { console.error(e); $('#pdf-status').textContent = 'PDF error: ' + e.message; }
@@ -373,6 +388,39 @@
   });
   document.addEventListener('click', () => closeMenus(false));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(true); });
+
+  /* ---------- installed app: offline cache, files opened with the app, files shared to it ---------- */
+  if (/^https?:$/.test(location.protocol) && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Offline mode unavailable:', e.message)));
+  }
+  if ('launchQueue' in window) {
+    window.launchQueue.setConsumer(async (params) => { for (const h of params.files || []) { await doImport(await h.getFile()); break; } });
+  }
+  if (new URLSearchParams(location.search).has('shared') && window.caches) {
+    history.replaceState(null, '', location.pathname);
+    caches.open('polyglot-cv-share-inbox').then(async (c) => {
+      const r = await c.match('shared-file'); if (!r) return;
+      await c.delete('shared-file');
+      const name = decodeURIComponent(r.headers.get('x-filename') || 'shared');
+      await doImport(new File([await r.blob()], name, { type: r.headers.get('content-type') || '' }));
+    }).catch(() => {});
+  }
+
+  /* ---------- small screens: one pane at a time, page preview scaled to the width ---------- */
+  document.querySelectorAll('.pane-switch [data-pane]').forEach((b) => b.addEventListener('click', () => {
+    document.body.dataset.pane = b.dataset.pane;
+    document.querySelectorAll('.pane-switch [data-pane]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    if (b.dataset.pane === 'preview') { fitPage(); if (activeTab === 'pdf') renderPDF(); }
+    window.scrollTo(0, 0);
+  }));
+  function fitPage() {
+    const wrap = $('#page'), art = wrap && wrap.querySelector('.pcv-resume');
+    if (!art) return;
+    art.style.zoom = '';
+    const avail = wrap.clientWidth - 16, w = art.offsetWidth;
+    if (w > avail && avail > 0) art.style.zoom = String(Math.max(0.3, avail / w));
+  }
+  window.addEventListener('resize', fitPage);
 
   /* ---------- first visit: a short welcome ---------- */
   (function welcome() {

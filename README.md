@@ -74,17 +74,19 @@ The model is JSON Resume v1.0.0. The extra properties below are all optional. No
 | `basics.location.address` | Free-form, multi-line address. |
 | `basics.location.addressReading` | Reading of the address (ふりがな). |
 | `basics.contactAddress` | `{ postalCode, address, addressReading, phone, email }`: a second contact address (the 履歴書's 連絡先), only if it differs. |
-| `basics.application` | Data for one application: `position`, `announcementNumber`, `motivation` (志望の動機), `requests` (本人希望記入欄), `selfPR` (自己PR), `citizenship`, `veteransPreference`, `federalStatus` (US). |
+| `basics.application` | Data for one application: `position`, `announcementNumber`, `motivation` (志望の動機; 자기소개서 question 1), `requests` (本人希望記入欄), `selfPR` (自己PR), `citizenship`, `veteransPreference`, `federalStatus` (US); for the Korean form `applicantType` (`new` \| `experienced`: 신입/경력), `veteranNumber` (보훈번호), `disability` `{ type, degree, number }` (장애종별, 장애 정도, 장애인 등록번호), `lowIncome` (`basicLivelihood` \| `singleParent`: 저소득층 여부) and `expertise`, `resourcefulness`, `challenge`, `collaboration` (자기소개서 questions 2–5). Printed only as entered. |
 | `work[].occupationCode` | ISCO-08 code or ESCO URI. |
 | `work[].department`, `.employmentType`, `.payGrade`, `.salary` | Free text (e.g. `正社員`, `GS-2210-12`, `$98,000 per year`). |
 | `work[].hoursPerWeek` | Number; US federal resumes require it. |
 | `work[].supervisor` | `{ name, phone, mayContact: "yes" \| "no" }`. |
-| `work[].startNote`, `.endNote` | Text of the 履歴書's 入社 / 退社 rows (e.g. `入職`, `一身上の都合により退社`). Without them the rows say 入社 / 退社; no reason is added for you. |
-| `education[].status` | `completed`, `expected`, `withdrawn` or `enrolled` (卒業 / 卒業見込み / 中途退学 / 在学中, 졸업 / 졸업예정 / 중퇴 / 재학). |
+| `work[].startNote`, `.endNote` | Text of the 履歴書's 入社 / 退社 rows (e.g. `入職`, `一身上の都合により退社`). Without them the rows say 入社 / 退社; no reason is added for you. The 職務経歴書 prints `endNote` as its 退職理由. |
+| `work[].category` | Free text, the kind of work (e.g. `営業`); the 職務経歴書's キャリア式 groups jobs by it. (JSON Resume's own `work[].description` is printed as its 事業内容.) |
+| `education[].status` | `completed`, `expected`, `withdrawn`, `enrolled` or `coursework` (卒業 / 卒業見込み / 中途退学 / 在学中 / 単位取得満期退学; the Korean form's 졸업 / 재학 / 수료). |
+| `education[].level` | `secondary`, `shortCycle`, `bachelor`, `master`, `doctorate` (ISCED 2011 levels 3, 5, 6, 7, 8) or `nonFormal` (training, courses): the Korean form's 학력사항 rows (고등학교 … 대학원(박사)) and 직업훈련 및 기타 교육. |
 | `education[].location`, `.credits` | Free text (e.g. `Adelphi, MD`, `120 semester hours`). |
 | `certificates[].number` | Licence or certificate number. |
 | `languages[].code`, `.native`, `.cefr{listening,reading,spokenInteraction,spokenProduction,writing}` | Language code, native flag and CEFR levels. |
-| `meta.polyglotcv` | Presentation settings: `locale`, `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout` (PDF layout), `documentDate` (date printed on the forms; default today), `calendar` (`gregorian` or `japanese` era years), `jpOrder` (`reverse` or `chronological`, 職務経歴書), `blind` (Korean blind hiring: no school names), `signature` (`false` hides the German signature line), `signaturePlace`. |
+| `meta.polyglotcv` | Presentation settings: `locale`, `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout` (PDF layout), `documentDate` (date printed on the forms; default today), `calendar` (`gregorian` or `japanese` era years), `jpOrder` (職務経歴書: `chronological` 編年体式, the default; `reverse` 逆編年体式; `career` キャリア式), `blind` (Korean public-sector blind hiring: no 학력사항), `signature` (`false` hides the German signature line), `signaturePlace`. |
 
 JSON Resume forbids extra keys at the root, but allows them inside `basics`, inside items and inside `meta`, so the exported `resume.json` stays valid. The other formats don't map the fields above; JSON Resume (and so the PDF, ZIP and hResume, which embed it) keeps them.
 
@@ -95,9 +97,9 @@ Choose the layout under *Language & layout → PDF layout*; the PDF tab previews
 | Layout | What it follows | Never printed |
 |---|---|---|
 | Default | One column in the resume's language; mirrors for right-to-left scripts. | — |
-| 履歴書 (Japan) | The Ministry of Health, Labour and Welfare's model form (厚生労働省履歴書様式例, 2021), A4 × 2: ふりがな, 年月日現在, photo box, 22 rows of 学歴・職歴 (入学 / 卒業 / 入社 / 退社 / 現在に至る / 以上), 6 rows of 免許・資格, 志望の動機, 本人希望記入欄. 性別 is printed only if you fill it in. Western years by default, era years (令和8) as an option. Rows that do not fit continue on an extra sheet, with a warning; the grid is never squeezed. | nationalities, pronouns, family or marital data |
-| 職務経歴書 (Japan) | No official form; the usual order: 職務要約, 職務経歴 (期間 / 業務内容 per employer, newest first by default), 活かせる経験・知識・技術, 語学, 資格・免許, 自己PR, 以上. | photo, birth date, gender |
-| 이력서 (Korea) | The standard resume (표준이력서): 인적사항, 주요 경력사항 (with months worked), 자격증 및 특기사항, 학력사항, 자기소개, confirmation line, date and signature. Blind mode (블라인드 채용) leaves out school names. | photo, birth date, gender, nationalities, family, physical or home-region data (채용절차법 Art. 4-3) |
+| 履歴書 (Japan) | The Ministry of Health, Labour and Welfare's model form (厚生労働省履歴書様式例, 2021), A4 × 2: ふりがな, 年月日現在, photo box (sizes left blank, as on the form), dotted ふりがな and 年｜月 rules, 22 rows of 学歴・職歴 (入学 / 卒業 / 入社 / 退社 / 現在に至る / 以上), 6 rows of 免許・資格, 志望の動機, 本人希望記入欄. 性別 is printed only if you fill it in. Western years by default, era years (令和8) as an option. Rows that do not fit continue on an extra sheet, with a warning; the grid is never squeezed. | nationalities, pronouns, family or marital data |
+| 職務経歴書 (Japan) | No official form; Hello Work's guide 「職務経歴書の書き方」: A4, 10.5 pt text, wide left margin; 標題, 日付, 氏名 (and phone, e-mail), 応募職種, 職務要約, 職務経歴 (per employer: 期間 with its length, (雇用形態), 事業内容, 所属・役職, 業務内容, 【実績】, 退職理由) as 編年体式 (oldest first, the guide's default), 逆編年体式 or キャリア式 (grouped by kind of work, after a ■略歴), 活かせる能力, 語学力, 資格・免許, プロジェクト経験, 受賞, 自己PR, 以上. | photo, birth date, age, gender |
+| 이력서 (Korea) | The Ministry of Employment and Labor's standard forms (기초심사자료 표준양식, 2025): 응시원서[이력서 포함] (구분, 지원직무, 접수번호 left for the employer, 성명 한글/영문, 주소, 연락처, 주요 경력사항, 자격증, 학력사항 as ■ level / 전공 / 재학·수료·졸업 with no school names or dates, 직업훈련 및 기타 교육, 취업지원 대상자 여부, 장애인 여부); 기본 사항 details (근무처(부서), 근무기간 with months worked, newest first); 필요시 추가사항 only where filled in (연구실적, 수상 실적, 기타 실적·능력, 저소득층 여부); 자기소개서 with its five questions. The form has no declaration or signature line. Blind mode (공공기관 블라인드 채용) also leaves out 학력사항. | photo, birth date, gender, nationalities, school names, family, marital, physical or home-region data (채용절차법 Art. 4-3) |
 | Federal resume (USA) | USAJOBS guidance: US Letter, 10 pt text, per job MM/YYYY dates, hours per week, series/grade, salary and supervisor (optional). Warns if it exceeds OPM's 2-page limit or a job has no hours per week. | photo, birth date or age, gender, pronouns, nationalities (only your own citizenship statement) |
 | Lebenslauf (Germany) | Tabellarischer Lebenslauf: date column (MM/JJJJ – MM/JJJJ, seit MM/JJJJ), newest first, optional photo, optional Ort, Datum and signature line. | — (birth date and nationality only if you entered them) |
 
@@ -227,3 +229,10 @@ CI publishes the app at **https://portablecv.atarimae.dev** after the tests pass
 3. `wrangler deploy` (configuration in `wrangler.jsonc`) uploads `site/` as Cloudflare static assets on a Worker named `portablecv`, with `portablecv.atarimae.dev` as its custom domain.
 
 The deploy job needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a token with the *Edit Cloudflare Workers* permissions for the account and the `atarimae.dev` zone) and `CLOUDFLARE_ACCOUNT_ID`.
+
+## Phones and installing
+
+- **Phones and tablets:** below 900 px wide, an *Edit / Preview* switch shows one pane at a time, the page preview is scaled to the screen, form fields use one column and 16 px text (no zoom-on-focus), and menus fit the screen. Where the browser cannot show a PDF inside a page (Android, touch devices), the PDF tab offers *Open PDF* and *Share…* instead.
+- **Install:** served over HTTPS, the app is a Progressive Web App (`manifest.webmanifest`, `sw.js`, `icons/`). Browsers offer *Install* / *Add to Home Screen*. Once installed or visited once, it works offline, fonts included.
+- **Open and share files into the app:** an installed app opens resume files directly (`.json`, `.jsonld`, `.xml`, `.pdf`, `.zip`, `.html`, through the manifest's file handlers), and on Android it appears in the share sheet for those files (share target), e.g. to import a LinkedIn export straight from the Downloads app.
+- From `file://` (the downloaded single file) everything works except installing and offline caching, which browsers only allow over HTTPS.

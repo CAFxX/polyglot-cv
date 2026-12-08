@@ -1,0 +1,40 @@
+/* Service worker: offline use after the first visit, and the share target (share a resume file into the app).
+ * App files: network first, cached copy when offline. Fonts (fonts/mirror/, immutable): cache first.
+ * The build (tools/build-site.mjs) replaces BUILD_ID so each deployment starts a fresh app cache. */
+const BUILD = 'BUILD_ID';
+const APP = 'polyglot-cv-app-' + BUILD, FONTS = 'polyglot-cv-fonts-v1', INBOX = 'polyglot-cv-share-inbox';
+const CORE = ['./', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(APP).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('polyglot-cv-app-') && k !== APP).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request, url = new URL(req.url);
+  if (url.origin !== location.origin) return; // CDNs: the app checks integrity itself
+  if (req.method === 'POST' && url.pathname.endsWith('/share-target')) { e.respondWith(receiveShare(req)); return; }
+  if (req.method !== 'GET') return;
+  if (url.pathname.includes('/fonts/mirror/')) {
+    e.respondWith(caches.open(FONTS).then(async (c) => (await c.match(req)) || fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; })));
+    return;
+  }
+  e.respondWith(fetch(req).then((r) => {
+    if (r.ok && r.type === 'basic') { const copy = r.clone(); caches.open(APP).then((c) => c.put(req, copy)); }
+    return r;
+  }).catch(async () => (await caches.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? caches.match('./') : Response.error())));
+});
+/** Files shared to the installed app arrive as a POST; keep the first one for the page to import. */
+async function receiveShare(req) {
+  try {
+    const form = await req.formData();
+    const file = form.getAll('file').find((f) => f && typeof f !== 'string');
+    if (file) {
+      const c = await caches.open(INBOX);
+      await c.put('shared-file', new Response(file, { headers: { 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(file.name || 'shared') } }));
+    }
+  } catch (err) { /* nothing to import */ }
+  return Response.redirect('./?shared=1', 303);
+}

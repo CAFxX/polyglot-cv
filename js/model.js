@@ -16,15 +16,27 @@
  *  basics.contactAddress                  { postalCode, address, addressReading, phone, email }: a second address
  *                                         (the 履歴書's 連絡先), only when it differs from the main one.
  *  basics.application                     Per-application data: { position, announcementNumber, motivation, requests,
- *                                         selfPR, citizenship, veteransPreference, federalStatus }.
+ *                                         selfPR, citizenship, veteransPreference, federalStatus }, and for the Korean
+ *                                         standard form: applicantType ("new" | "experienced": 구분 신입/경력),
+ *                                         veteranNumber (보훈번호), disability { type, degree, number } (장애종별, 장애 정도,
+ *                                         장애인 등록번호), lowIncome ("basicLivelihood" | "singleParent": 저소득층 여부),
+ *                                         expertise, resourcefulness, challenge, collaboration (answers to 자기소개서
+ *                                         questions 2–5; question 1 is `motivation`). All printed only as entered.
  *  work[].occupationCode                  Optional ISCO-08 code or ESCO occupation URI.
  *  work[].department, .employmentType     Free text (e.g. "Full-time", "正社員").
  *  work[].hoursPerWeek                    Number (US federal resumes require it).
  *  work[].payGrade, .salary               Free text, e.g. "GS-2210-12", "$98,000 per year".
  *  work[].supervisor                      { name, phone, mayContact: "yes" | "no" }.
  *  work[].startNote, .endNote             Text of the 入社 / 退社 rows in the 履歴書 (e.g. "入職", "一身上の都合により退社").
- *                                         Without them the rows say 入社 / 退社; a reason is never made up.
- *  education[].status                     "completed" | "expected" | "withdrawn" | "enrolled".
+ *                                         Without them the rows say 入社 / 退社; a reason is never made up. The 職務経歴書
+ *                                         prints endNote as its 退職理由.
+ *  work[].category                        Free text: the kind of work (e.g. "営業", "経理事務"); the 職務経歴書's キャリア式
+ *                                         groups jobs by it. (JSON Resume's own work[].description is its 事業内容.)
+ *  education[].status                     "completed" | "expected" | "withdrawn" | "enrolled" | "coursework" (coursework
+ *                                         finished without the degree: 수료, 単位取得満期退学).
+ *  education[].level                      "secondary" | "shortCycle" | "bachelor" | "master" | "doctorate" (ISCED 2011
+ *                                         levels 3, 5, 6, 7, 8) or "nonFormal" (vocational training, courses): the Korean
+ *                                         form's 학력사항 rows (고등학교 … 대학원(박사)) and 직업훈련 및 기타 교육.
  *  education[].location, .credits         Free text (e.g. "Adelphi, MD", "120 semester hours").
  *  certificates[].number                  Licence or certificate number.
  *  certificates[].partialDate             In exported files only: a date known only to the year or month (JSON Resume
@@ -35,8 +47,9 @@
  *  meta.polyglotcv                        Presentation settings: locale, direction, paper, accent, headings, order, hidden,
  *                                         showPhoto, layout (PDF layout id), documentDate (ISO date printed as the
  *                                         form's date; default today), calendar ("gregorian" | "japanese" era years),
- *                                         jpOrder ("reverse" | "chronological", 職務経歴書), blind (Korean blind hiring:
- *                                         no school names), signature (false hides the German Ort/Datum/Unterschrift
+ *                                         jpOrder ("chronological" 編年体式, the default | "reverse" 逆編年体式 | "career"
+ *                                         キャリア式; 職務経歴書), blind (Korean public-sector blind hiring: no 학력사항, no
+ *                                         training providers), signature (false hides the German Ort/Datum/Unterschrift
  *                                         line), signaturePlace.
  */
 (function () {
@@ -199,13 +212,20 @@
         name: '김지우', altName: 'Kim Jiwoo', label: '백엔드 개발자', email: 'jiwoo.kim@example.kr', phone: '+82 10-1234-5678',
         summary: '결제 시스템과 대용량 트래픽 처리 경험을 갖춘 8년 차 백엔드 개발자입니다. 안정성과 관측 가능성을 중시하며, 팀의 코드 리뷰 문화를 이끌어 왔습니다.',
         location: { address: '서울특별시 마포구 월드컵북로 396', postalCode: '03925', countryCode: 'KR' }, profiles: [],
-        application: { position: '백엔드 개발 (결제 플랫폼)' },
+        application: {
+          position: '백엔드 개발 (결제 플랫폼)', applicantType: 'experienced',
+          motivation: '안정적인 결제 경험이 곧 신뢰라고 믿습니다. 대용량 결제 승인 시스템을 운영한 경험을 살려 귀사 결제 플랫폼의 가용성과 확장성을 높이는 데 기여하고 싶습니다.',
+          expertise: '결제 승인 API를 설계하고 운영하며 초당 처리량을 3배로 높였습니다. 장애 대응 프로세스를 수립해 평균 복구 시간을 단축했고, 이 경험은 지원 직무의 핵심 요건과 맞닿아 있습니다.',
+        },
       },
       work: [
         { name: '주식회사 한빛페이', department: '결제플랫폼팀', position: '선임 개발자', startDate: '2021-03', summary: '결제 승인 API 설계 및 운영', highlights: ['초당 처리량 3배 향상', '장애 대응 프로세스 수립'] },
         { name: '누리소프트', position: '개발자', startDate: '2017-01', endDate: '2021-02', highlights: ['사내 배포 자동화 도구 개발'] },
       ],
-      education: [{ institution: '한국대학교', area: '컴퓨터공학', studyType: '학사', startDate: '2011-03', endDate: '2017-02', status: 'completed' }],
+      education: [
+        { institution: '한국대학교', area: '컴퓨터공학', studyType: '학사', level: 'bachelor', startDate: '2011-03', endDate: '2017-02', status: 'completed' },
+        { institution: '한국데이터산업진흥원', area: '빅데이터 분석 실무 과정', level: 'nonFormal', startDate: '2019-03', endDate: '2019-05', credits: '120시간', summary: 'Spark 기반 대용량 데이터 처리' },
+      ],
       certificates: [{ name: '정보처리기사', issuer: '한국산업인력공단', number: '16201012345A', date: '2016-08-19' }, { name: 'SQL 개발자 (SQLD)', issuer: '한국데이터산업진흥원', number: 'SQLD-034512', date: '2018-04' }],
       skills: [{ name: '백엔드', keywords: ['Java', 'Kotlin', 'Spring', 'PostgreSQL'] }],
       languages: [{ language: '한국어', code: 'ko', native: true }, { language: '영어', code: 'en', cefr: { listening: 'B2', reading: 'C1', spokenInteraction: 'B2', spokenProduction: 'B2', writing: 'B2' } }],
