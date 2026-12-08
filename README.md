@@ -217,3 +217,13 @@ Regenerate the agent files after editing `agents/*.md` or the schema with `node 
 
 `.github/workflows/ci.yml` runs on every push and pull request: it installs Chromium, veraPDF (from Maven Central, `tests/validators/verapdf-pom.xml`), the official JSON Resume validator, the W3C Nu HTML Checker and python-jsonschema; checks that generated agent files are up to date; builds the single file; and runs the whole test suite twice (source and single-file build) with every reference validator enabled. The single-file app and the test output (including every generated PDF) are uploaded as artifacts. The reference schemas it uses are in `tests/validators/` (HR Open 4.3 JSON schemas under the HR Open licence; the community Europass XSD, CC BY 4.0).
 
+
+## Deployment
+
+CI publishes the app at **https://portablecv.atarimae.dev** after the tests pass on `main`:
+
+1. `node tools/build-single.mjs` builds the single-file app.
+2. `node tools/build-site.mjs portablecv.atarimae.dev` assembles `site/`: the app as `index.html` (and `polyglot-cv.html` for download), the agent files, `/.well-known/agent-skills/` and `/.well-known/ard.json` for that domain, `_headers`, and **a mirror of every font** the app can use (about 143 MiB, each file checked against its pinned SHA-384). Served over HTTP(S), the app loads fonts from `fonts/mirror/` on its own origin first and only falls back to the public CDNs; from `file://` it uses the CDNs.
+3. `wrangler deploy` (configuration in `wrangler.jsonc`) uploads `site/` as Cloudflare static assets on a Worker named `portablecv`, with `portablecv.atarimae.dev` as its custom domain.
+
+The deploy job needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a token with the *Edit Cloudflare Workers* permissions for the account and the `atarimae.dev` zone) and `CLOUDFLARE_ACCOUNT_ID`.
