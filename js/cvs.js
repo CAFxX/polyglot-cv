@@ -28,7 +28,7 @@
     documentDate: '', calendar: 'gregorian', jpOrder: 'chronological', blind: false, signature: true, signaturePlace: '' });
   const SETTING_KEYS = Object.keys(SETTING_DEFAULTS());
   /** meta.polyglotcv keys of a doc that are not settings. */
-  const DOC_KEYS = ['cvs', 'i18n', 'backup'];
+  const DOC_KEYS = ['cvs', 'i18n', 'backup', 'backupSchemeAdded'];
 
   /* TEMPORARY until Task 6 (PCV.fields.usedBy): ◇ fields and the layouts that print them, copied from USED_BY and the
    * `layouts:` options in js/editor.js. Left out on purpose because the design does not mark them ◇ (they are ordinary
@@ -238,7 +238,14 @@
     const m = M.normalize(x);
     const s = m.meta.polyglotcv;
     if (isBackup(m) || Array.isArray(s.cvs)) { // a doc: keep its CVs and translations
-      delete s.backup;
+      if (isBackup(m) && Array.isArray(s.backupSchemeAdded)) { // undo backup()'s https:// on scheme-less web addresses
+        for (const ptr of s.backupSchemeAdded) {
+          const keys = String(ptr).split('/').slice(1).map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~')), last = keys.pop();
+          const o = keys.reduce((x, k) => (x != null && typeof x === 'object' ? x[k] : undefined), m);
+          if (o != null && typeof o === 'object' && typeof o[last] === 'string' && o[last].startsWith('https://')) o[last] = o[last].slice(8);
+        }
+      }
+      delete s.backup; delete s.backupSchemeAdded;
       const seen = new Set();
       s.cvs = (Array.isArray(s.cvs) ? s.cvs : []).filter(U.isObj).map((c) => {
         const r = cvRecord(c);
@@ -263,7 +270,10 @@
       SETTING_KEYS.forEach((k) => { if (s[k] != null) cv.settings[k] = U.deepCopy(s[k]); });
       cv.createdFrom = 'import';
       const app = U.isObj(m.basics.application) ? m.basics.application : {};
-      APPLICATION_KEYS.forEach((k) => { if (!U.isBlank(app[k])) cv.application[k] = U.deepCopy(app[k]); }); // copied; the master keeps it
+      // application text belongs to this one application: moved from the master into the CV (master-scope keys such as
+      // citizenship and the sensitive disclosures stay in the master)
+      APPLICATION_KEYS.forEach((k) => { if (k in app) { cv.application[k] = app[k]; delete app[k]; } });
+      if (U.isObj(m.basics.application) && !Object.keys(app).length) delete m.basics.application;
       SENSITIVE.forEach((k) => { if (!U.isBlank(app[k])) cv.include[k] = true; }); // the old file printed it
     }
     return m;
@@ -271,16 +281,25 @@
 
   /** Renames key `from` to `to` keeping its position (so a backup reads back key for key). */
   const renameKey = (o, from, to) => { const kv = Object.entries(o); kv.forEach(([k]) => delete o[k]); kv.forEach(([k, v]) => { o[k === from ? to : k] = v; }); };
-  /** The whole doc (all CVs, translations) as pretty JSON, marked as a backup. Valid JSON Resume 1.0.0 like every export
-   * (same fixes as PCV.model.forExport, both read back by migrate): a date known only to the year or month travels in
-   * certificates[].partialDate, and scheme-less web addresses get https://. */
+  /** The whole doc (all CVs, translations) as pretty JSON, marked as a backup. Valid JSON Resume 1.0.0 like every export,
+   * and exactly lossless: migrate() undoes both fixes it needs (those of PCV.model.forExport): a date known only to the
+   * year or month travels in certificates[].partialDate (renamed in place), and a scheme-less web address gets https://,
+   * its JSON Pointer listed in meta.polyglotcv.backupSchemeAdded so the prefix is removed again on reading. */
   function backup(doc) {
     const copy = U.deepCopy(doc);
     (copy.certificates || []).forEach((c) => { if (U.isObj(c) && c.date && !c.partialDate && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) renameKey(c, 'date', 'partialDate'); });
-    const absolute = (o) => { if (!U.isObj(o)) return; for (const [k, v] of Object.entries(o)) { if (/^(url|website)$/.test(k) && typeof v === 'string' && !/^[a-z][\w+.-]*:/i.test(v) && /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(v)) o[k] = 'https://' + v; else if (Array.isArray(v)) v.forEach(absolute); else absolute(v); } };
-    M.ARRAYS.concat('basics').forEach((k) => (Array.isArray(copy[k]) ? copy[k].forEach(absolute) : absolute(copy[k])));
+    const added = [], esc = (k) => String(k).replace(/~/g, '~0').replace(/\//g, '~1');
+    const absolute = (o, ptr) => {
+      if (Array.isArray(o)) { o.forEach((v, i) => absolute(v, ptr + '/' + i)); return; }
+      if (!U.isObj(o)) return;
+      for (const [k, v] of Object.entries(o)) {
+        if (/^(url|website)$/.test(k) && typeof v === 'string' && !/^[a-z][\w+.-]*:/i.test(v) && /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(v)) { o[k] = 'https://' + v; added.push(ptr + '/' + esc(k)); }
+        else absolute(v, ptr + '/' + esc(k));
+      }
+    };
+    M.ARRAYS.concat('basics').forEach((k) => absolute(copy[k], '/' + k));
     copy.meta = U.isObj(copy.meta) ? copy.meta : {};
-    copy.meta.polyglotcv = Object.assign({}, copy.meta.polyglotcv, { backup: SCHEMA_VERSION });
+    copy.meta.polyglotcv = Object.assign({}, copy.meta.polyglotcv, { backup: SCHEMA_VERSION }, added.length ? { backupSchemeAdded: added } : {});
     return JSON.stringify(copy, null, 2) + '\n';
   }
   function isBackup(json) {

@@ -82,6 +82,27 @@ test('migration keeps everything', async () => {
   assert(JSON.stringify(C.materialize(us, ucv.id)).includes('5-point (TP)'), 'veterans preference kept');
 });
 
+test('migration moves application text into the CV it creates', () => {
+  const C = PCV.cvs;
+  const ja = PCV.model.sample('ja');
+  const doc = C.migrate(PCV.util.deepCopy(ja));
+  const cv = doc.meta.polyglotcv.cvs[0];
+  eq(cv.application, ja.basics.application, 'CV holds the application text');
+  assert(!('application' in doc.basics), 'master no longer holds it');
+  eq(C.materialize(doc, cv.id).basics.application, ja.basics.application);
+  // master-scope keys (citizenship, sensitive disclosures) stay in the master
+  const us = PCV.model.sample('us');
+  const ud = C.migrate(PCV.util.deepCopy(us));
+  eq(ud.meta.polyglotcv.cvs[0].application, { position: us.basics.application.position, announcementNumber: us.basics.application.announcementNumber });
+  eq(ud.basics.application, { citizenship: us.basics.application.citizenship, veteransPreference: us.basics.application.veteransPreference });
+  // no CV created → the master keeps it untouched
+  const en = PCV.model.sample('en');
+  en.basics.application = { position: 'Bridge engineer', motivation: 'Why I apply.', citizenship: 'British' };
+  const ed = C.migrate(PCV.util.deepCopy(en));
+  eq(ed.meta.polyglotcv.cvs.length, 0);
+  eq(ed.basics.application, en.basics.application);
+});
+
 test('import of a plain JSON Resume keeps every field (Review Focus 3)', async () => {
   const C = PCV.cvs;
   const plain = { basics: { name: 'Ada Example', email: 'ada@example.org', customThing: 'kept', location: { city: 'Somewhere' } },
@@ -102,6 +123,7 @@ test('materialize strips private data', () => {
   const C = PCV.cvs;
   const keys = (v, out = new Set()) => { if (Array.isArray(v)) v.forEach((x) => keys(x, out)); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { out.add(k); keys(x, out); } return out; };
   const doc = C.migrate(PCV.model.sample('ko'));
+  doc.basics.application = doc.basics.application || {}; // the ko sample's application text moved into its migrated CV
   doc.basics.application.disability = { type: 'DISTYPE', degree: 'DISDEG', number: 'DISNUM' };
   doc.meta.polyglotcv.i18n = { en: { 'basics.summary': 'Backend developer' } };
   const id = C.createCV(doc, { layout: 'kr-standard', locale: 'ko-KR', applyingTo: 'Acme' });
@@ -175,6 +197,24 @@ test('backup round-trips', async () => {
   assert(!('backup' in doc.meta.polyglotcv), 'backup() leaves the doc alone');
   const r = await PCV.validate('jsonresume', json);
   assert(r.ok, 'backup is valid JSON Resume: ' + (r.errors || []).join('; '));
+});
+
+test('backup is exactly lossless (scheme-less url, partial date)', async () => {
+  const C = PCV.cvs;
+  const doc = C.migrate(PCV.model.sample('en'));
+  doc.basics.url = 'minhkhai.example';
+  doc.work[0].url = 'example.com/bridges';
+  doc.basics.profiles[0].url = 'https://social.example/@minhkhai';
+  doc.certificates.push({ name: 'Partial', date: '2019-07', issuer: 'Example' });
+  C.ensureIds(doc);
+  const json = C.backup(doc);
+  const parsed = JSON.parse(json);
+  eq(parsed.basics.url, 'https://minhkhai.example', 'valid absolute URI in the file');
+  eq(parsed.certificates[1].partialDate, '2019-07');
+  eq(C.migrate(JSON.parse(json)), doc, 'reads back exactly');
+  eq(C.migrate(json), doc, 'also from the string');
+  const r = await PCV.validate('jsonresume', json);
+  assert(r.ok, 'backup validates: ' + (r.errors || []).join('; '));
 });
 
 test('load reads polyglotcv:v2 and ignores v1', () => {
