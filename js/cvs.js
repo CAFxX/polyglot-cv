@@ -198,13 +198,17 @@
     }
     return null;
   }
-  /** locate(), limited to what an override may replace: a field or one list item — never a whole entry or a whole list of
-   * items (their ids would no longer match). */
+  /** locate(), limited to what an override may replace: a field or one list item inside basics or an entry. Refused:
+   * whole sections or basics (one segment), anything under meta, internal keys (id, _ids), a whole entry, a whole list
+   * of items (their ids would no longer match), and any value that is an object or a list of objects (structure, not
+   * text). */
   function fieldAt(root, path, create) {
+    const segs = parsePath(path);
+    if (!segs || segs.length < 2 || segs[0].key === 'meta' || segs.some((g) => g.key === 'id' || g.key === '_ids')) return null;
     const at = locate(root, path, create);
     if (!at) return null;
     const v = at.obj[at.key];
-    if (Array.isArray(at.obj) ? U.isObj(v) : LISTS.includes(at.key) && Array.isArray(v)) return null;
+    if (U.isObj(v) || (Array.isArray(v) && (v.some(U.isObj) || LISTS.includes(at.key)))) return null;
     return at;
   }
   const copyOf = (v) => (v === undefined ? undefined : U.deepCopy(v));

@@ -290,7 +290,16 @@ test('overrides apply in materialize and go stale when the master changes (Revie
   assert(C.setOverride(doc, id, `work[${w.id}].position`, 'Lead engineer'), 'entry field override set');
   assert(!C.setOverride(doc, id, 'work[w-nope].position', 'x'), 'unknown path refused');
   assert(!C.setOverride(doc, 'cv-nope', 'basics.summary', 'x'), 'unknown CV refused');
-  assert(!C.setOverride(doc, id, `work[${w.id}]`, {}) && !C.setOverride(doc, id, `work[${w.id}].highlights`, []), 'whole entry or list refused');
+  for (const p of [`work[${w.id}]`, `work[${w.id}].highlights`, 'work', 'basics', 'basics.profiles', 'basics.location', 'meta', 'meta.polyglotcv',
+    'meta.polyglotcv.layout', `work[${w.id}].id`, `work[${w.id}]._ids`, `work[${w.id}]._ids.highlights`])
+    assert(!C.setOverride(doc, id, p, 'x'), 'structural or internal path refused: ' + p);
+  // such overrides stored by other means (an imported file) are ignored by materialize, never an error
+  const bad = JSON.parse(JSON.stringify(doc)), badCv = bad.meta.polyglotcv.cvs.find((c) => c.id === id);
+  ['meta', 'basics', 'work', `work[${w.id}].id`].forEach((p) => { badCv.overrides[p] = { value: 'x', masterAt: null }; });
+  let badOut;
+  try { badOut = C.materialize(bad, id); } catch (e) { assert(false, 'materialize threw on a stored structural override: ' + e.message); }
+  eq(badOut.work.length, doc.work.length, 'structural overrides ignored');
+  eq(C.staleOverrides(bad, id), [], 'and never listed as stale');
   eq(cv().overrides['basics.summary'], { value: 'Tailored summary.', masterAt: summary0 });
   const out = C.materialize(doc, id);
   eq(out.basics.summary, 'Tailored summary.');
