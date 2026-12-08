@@ -160,6 +160,45 @@ test('materialize strips private data', () => {
   assert(JSON.stringify(C.materialize(doc, null)).includes('DISTYPE'), 'master keeps sensitive data');
 });
 
+test('materialize leaves out a photo the CV does not print', () => {
+  const C = PCV.cvs;
+  const doc = C.migrate(PCV.model.sample('en'));
+  doc.basics.image = 'data:image/png;base64,PHOTO';
+  const cvOf = (layout) => { const id = C.createCV(doc, { layout, locale: 'en' }); return [id, doc.meta.polyglotcv.cvs.find((c) => c.id === id)]; };
+  const [a] = cvOf('default');
+  eq(C.materialize(doc, a).basics.image, doc.basics.image, 'printed → kept');
+  const [b, cb] = cvOf('default'); cb.settings.showPhoto = false;
+  assert(!('image' in C.materialize(doc, b).basics), 'showPhoto false → left out');
+  for (const layout of ['kr-standard', 'us-federal', 'jp-shokumu']) assert(!('image' in C.materialize(doc, cvOf(layout)[0]).basics), layout + ' never prints a photo');
+  for (const layout of ['de-lebenslauf', 'jp-rirekisho']) eq(C.materialize(doc, cvOf(layout)[0]).basics.image, doc.basics.image, layout + ' prints it');
+  eq(C.materialize(doc, null).basics.image, doc.basics.image, 'master keeps it');
+});
+
+test('materialize honours blind hiring (kr-standard)', () => {
+  const C = PCV.cvs;
+  const doc = C.migrate(PCV.model.sample('ko'));
+  const cv = doc.meta.polyglotcv.cvs[0];
+  eq(cv.settings.layout, 'kr-standard');
+  const school = doc.education.find((e) => e.level === 'bachelor'), training = doc.education.find((e) => e.level === 'nonFormal');
+  assert(JSON.stringify(C.materialize(doc, cv.id)).includes(school.institution), 'not blind: 학력사항 exported');
+  cv.settings.blind = true;
+  const out = C.materialize(doc, cv.id), text = JSON.stringify(out);
+  assert(!text.includes(school.institution) && !text.includes(school.area), 'blind: no 학력사항');
+  eq(out.education.length, 1, 'training kept');
+  assert(!('institution' in out.education[0]), 'blind: no training provider'); // (the same body may still appear as a certificate issuer, which the form prints) eq(out.education[0].area, training.area); eq(out.education[0].credits, training.credits);
+  // blind is a kr-standard option: other layouts print education as usual
+  const d = C.duplicateCV(doc, cv.id), dc = doc.meta.polyglotcv.cvs.find((c) => c.id === d);
+  dc.settings.layout = 'default';
+  assert(JSON.stringify(C.materialize(doc, d)).includes(school.institution), 'default layout ignores blind');
+  eq(doc.education.length, 2, 'master untouched');
+});
+
+test('model exposes the JSON Resume validity rules', () => {
+  const M = PCV.model;
+  eq([M.isFullDate('2016-05-01'), M.isFullDate('2016-05'), M.isFullDate('2016')], [true, false, false]);
+  eq([M.needsScheme('url', 'example.com/x'), M.needsScheme('website', 'a.example'), M.needsScheme('url', 'https://a.example'), M.needsScheme('name', 'a.example'), M.needsScheme('url', 'not a url')], [true, true, false, false, false]);
+});
+
 test('CV records: duplicate, rename, delete', () => {
   const C = PCV.cvs;
   const doc = C.migrate(PCV.model.sample('en'));

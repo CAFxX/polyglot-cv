@@ -36,6 +36,7 @@
   const JPR = 'jp-rirekisho', JPS = 'jp-shokumu', KR = 'kr-standard', USF = 'us-federal', DE = 'de-lebenslauf';
   const TEMP_USED_BY = {
     basics: {
+      image: ['default', DE, JPR], // the photo: the other layouts never print one
       nameReading: [JPR], gender: [JPR], 'location.addressReading': [JPR], contactAddress: [JPR],
       'application.position': [JPS, KR, USF], 'application.announcementNumber': [USF], 'application.motivation': [JPR, KR],
       'application.requests': [JPR], 'application.selfPR': [JPR, JPS], 'application.citizenship': [USF],
@@ -194,9 +195,14 @@
     const p = ks.reduce((x, k) => (U.isObj(x) ? x[k] : undefined), o);
     if (U.isObj(p)) delete p[last];
   };
-  /** ◇ fields the layout does not print. */
-  function stripUnused(m, layout) {
-    const lay = PCV.layouts && !PCV.layouts[layout] ? 'default' : layout;
+  /** ◇ fields the layout does not print, and what the CV's layout options leave out. */
+  function stripUnused(m, s) {
+    const lay = PCV.layouts && !PCV.layouts[s.layout] ? 'default' : s.layout;
+    if (s.showPhoto === false) delete m.basics.image;
+    if (lay === KR && s.blind) { // blind hiring: no 학력사항, and training (nonFormal) rows without their providers
+      m.education = (m.education || []).filter((e) => U.isObj(e) && e.level === 'nonFormal');
+      m.education.forEach((e) => { delete e.institution; delete e.url; });
+    }
     for (const [scope, fields] of Object.entries(TEMP_USED_BY)) {
       const targets = scope === 'basics' ? [m.basics] : (m[scope] || []).filter(U.isObj);
       for (const [path, layouts] of Object.entries(fields)) if (!layouts.includes(lay)) targets.forEach((t) => delPath(t, path));
@@ -221,7 +227,7 @@
       application(m, rec); // 4. application fields
       // 5. primaryName / nameSplit — Task 5
       m.meta.polyglotcv = settingsOf(rec); // 6. settings
-      stripUnused(m, m.meta.polyglotcv.layout);
+      stripUnused(m, m.meta.polyglotcv);
     } else DOC_KEYS.forEach((k) => delete ms[k]);
     stripIds(m);
     return m;
@@ -282,18 +288,18 @@
   /** Renames key `from` to `to` keeping its position (so a backup reads back key for key). */
   const renameKey = (o, from, to) => { const kv = Object.entries(o); kv.forEach(([k]) => delete o[k]); kv.forEach(([k, v]) => { o[k === from ? to : k] = v; }); };
   /** The whole doc (all CVs, translations) as pretty JSON, marked as a backup. Valid JSON Resume 1.0.0 like every export,
-   * and exactly lossless: migrate() undoes both fixes it needs (those of PCV.model.forExport): a date known only to the
+   * and exactly lossless: migrate() undoes both fixes it needs (PCV.model.isFullDate / needsScheme, as in forExport): a date known only to the
    * year or month travels in certificates[].partialDate (renamed in place), and a scheme-less web address gets https://,
    * its JSON Pointer listed in meta.polyglotcv.backupSchemeAdded so the prefix is removed again on reading. */
   function backup(doc) {
     const copy = U.deepCopy(doc);
-    (copy.certificates || []).forEach((c) => { if (U.isObj(c) && c.date && !c.partialDate && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) renameKey(c, 'date', 'partialDate'); });
+    (copy.certificates || []).forEach((c) => { if (U.isObj(c) && c.date && !c.partialDate && !M.isFullDate(c.date)) renameKey(c, 'date', 'partialDate'); });
     const added = [], esc = (k) => String(k).replace(/~/g, '~0').replace(/\//g, '~1');
     const absolute = (o, ptr) => {
       if (Array.isArray(o)) { o.forEach((v, i) => absolute(v, ptr + '/' + i)); return; }
       if (!U.isObj(o)) return;
       for (const [k, v] of Object.entries(o)) {
-        if (/^(url|website)$/.test(k) && typeof v === 'string' && !/^[a-z][\w+.-]*:/i.test(v) && /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(v)) { o[k] = 'https://' + v; added.push(ptr + '/' + esc(k)); }
+        if (M.needsScheme(k, v)) { o[k] = 'https://' + v; added.push(ptr + '/' + esc(k)); }
         else absolute(v, ptr + '/' + esc(k));
       }
     };

@@ -94,6 +94,11 @@
     return m;
   }
 
+  /* JSON Resume 1.0.0 validity rules, shared with the backup (js/cvs.js): certificates[].date must be a full date
+   * (YYYY-MM-DD), and every url/website an absolute URI (a scheme-less web address gets https://). */
+  const isFullDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const needsScheme = (key, v) => /^(url|website)$/.test(key) && typeof v === 'string' && !/^[a-z][\w+.-]*:/i.test(v) && /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(v);
+
   /** Export-ready JSON Resume: drop empties, stamp metadata. */
   function forExport(model) {
     const m = U.clean(U.deepCopy(model));
@@ -103,8 +108,8 @@
     // JSON Resume 1.0.0 validates certificates[].date as a full date (YYYY-MM-DD) and every *url as an absolute URI.
     // Keep the file valid without losing anything: a partial date travels in certificates[].partialDate (read back
     // by normalize), and scheme-less web addresses get https://.
-    (m.certificates || []).forEach((c) => { if (c.date && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) { c.partialDate = c.date; delete c.date; } });
-    const absolute = (o) => { if (!U.isObj(o)) return; for (const [k, v] of Object.entries(o)) { if (/^(url|website)$/.test(k) && typeof v === 'string' && !/^[a-z][\w+.-]*:/i.test(v) && /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(v)) o[k] = 'https://' + v; else if (Array.isArray(v)) v.forEach(absolute); else absolute(v); } };
+    (m.certificates || []).forEach((c) => { if (c.date && !isFullDate(c.date)) { c.partialDate = c.date; delete c.date; } });
+    const absolute = (o) => { if (!U.isObj(o)) return; for (const [k, v] of Object.entries(o)) { if (needsScheme(k, v)) o[k] = 'https://' + v; else if (Array.isArray(v)) v.forEach(absolute); else absolute(v); } };
     absolute(m);
     const ordered = { $schema: m.$schema };
     for (const k of ['basics', ...ARRAYS, 'meta']) if (m[k] != null) ordered[k] = m[k];
@@ -284,5 +289,5 @@
     },
   };
 
-  PCV.model = { SECTION_ORDER, ARRAYS, defaults, empty, normalize, forExport, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']) };
+  PCV.model = { SECTION_ORDER, ARRAYS, defaults, empty, normalize, forExport, isFullDate, needsScheme, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']) };
 })();
