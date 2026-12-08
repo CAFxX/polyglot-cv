@@ -129,7 +129,7 @@ test('materialize strips private data', () => {
   const id = C.createCV(doc, { layout: 'kr-standard', locale: 'ko-KR', applyingTo: 'Acme' });
   const cv = doc.meta.polyglotcv.cvs.find((c) => c.id === id);
   eq(cv.title, 'Acme · 이력서 (Korea, standard)');
-  eq(Object.keys(cv), ['id', 'title', 'applyingTo', 'createdFrom', 'settings', 'primaryName', 'nameSplit', 'include', 'show', 'order', 'overrides', 'application']);
+  eq(Object.keys(cv), ['id', 'title', 'applyingTo', 'createdFrom', 'settings', 'primaryName', 'nameSplit', 'include', 'show', 'order', 'overrides', 'application', 'reviewed']);
   eq(cv.include.disability, false, 'sensitive data off by default');
   const hiddenWork = doc.work[1];
   cv.show[hiddenWork.id] = false;
@@ -268,6 +268,170 @@ test('load reads polyglotcv:v2 and ignores v1', () => {
   C.save(doc, mem(store));
   eq(C.load(mem(store)), doc, 'v2 read back');
   eq(C.load(mem({ 'polyglotcv:v2': '{broken' })).basics.name, PCV.model.sample('en').basics.name, 'broken data → sample');
+});
+
+/* ---------- Task 3: overrides, staleness, selection, new items ---------- */
+test('overrides apply in materialize and go stale when the master changes (Review Focus 1)', () => {
+  const C = PCV.cvs;
+  const doc = C.migrate(PCV.model.sample('en'));
+  const id = C.createCV(doc, { layout: 'default', locale: 'en', applyingTo: 'Acme' });
+  const cv = () => doc.meta.polyglotcv.cvs.find((c) => c.id === id);
+  const w = doc.work[0], hid = w._ids.highlights[1], item = `work[${w.id}].highlights[${hid}]`;
+  const summary0 = doc.basics.summary, bullet0 = w.highlights[1];
+  // paths address entries and list items by id
+  eq(C.readPath(doc, 'basics.summary'), summary0);
+  eq(C.readPath(doc, `work[${w.id}].position`), w.position);
+  eq(C.readPath(doc, item), bullet0);
+  eq(C.readPath(doc, 'work[w-nope].position'), undefined, 'unknown entry');
+  eq(C.readPath(doc, `work[${w.id}].highlights[h-nope]`), undefined, 'unknown item');
+  // tailoring changes the CV only
+  assert(C.setOverride(doc, id, 'basics.summary', 'Tailored summary.'), 'override set');
+  assert(C.setOverride(doc, id, item, 'Tailored bullet'), 'item override set');
+  assert(C.setOverride(doc, id, `work[${w.id}].position`, 'Lead engineer'), 'entry field override set');
+  assert(!C.setOverride(doc, id, 'work[w-nope].position', 'x'), 'unknown path refused');
+  assert(!C.setOverride(doc, 'cv-nope', 'basics.summary', 'x'), 'unknown CV refused');
+  assert(!C.setOverride(doc, id, `work[${w.id}]`, {}) && !C.setOverride(doc, id, `work[${w.id}].highlights`, []), 'whole entry or list refused');
+  eq(cv().overrides['basics.summary'], { value: 'Tailored summary.', masterAt: summary0 });
+  const out = C.materialize(doc, id);
+  eq(out.basics.summary, 'Tailored summary.');
+  eq(out.work[0].highlights[1], 'Tailored bullet');
+  eq(out.work[0].position, 'Lead engineer');
+  const master = C.materialize(doc, null);
+  eq([master.basics.summary, master.work[0].highlights[1], master.work[0].position], [summary0, bullet0, w.position], 'master unchanged');
+  eq(doc.basics.summary, summary0, 'doc master unchanged');
+  eq(C.staleOverrides(doc, id), []);
+  eq(C.reviewCount(doc, id), 0);
+  // the master is edited after tailoring → stale, counted for review, the CV still prints its own text
+  doc.basics.summary = 'Changed in the master.';
+  eq(C.staleOverrides(doc, id), [{ path: 'basics.summary', masterAt: summary0, masterNow: 'Changed in the master.', value: 'Tailored summary.' }]);
+  eq(C.reviewCount(doc, id), 1);
+  eq(C.materialize(doc, id).basics.summary, 'Tailored summary.');
+  // typing into the tailored field keeps the master value it was made against (still stale)
+  C.setOverride(doc, id, 'basics.summary', 'Tailored summary, edited.');
+  eq(C.staleOverrides(doc, id).map((s) => [s.path, s.masterAt, s.value]), [['basics.summary', summary0, 'Tailored summary, edited.']]);
+  // Keep mine: no longer stale, override kept
+  assert(C.resolveStale(doc, id, 'basics.summary', 'keep'));
+  eq(C.staleOverrides(doc, id), []);
+  eq(C.reviewCount(doc, id), 0);
+  eq(cv().overrides['basics.summary'], { value: 'Tailored summary, edited.', masterAt: 'Changed in the master.' });
+  eq(C.materialize(doc, id).basics.summary, 'Tailored summary, edited.');
+  // a bullet changed in the master goes stale too; Take master removes the override
+  doc.work[0].highlights[1] = 'Master bullet, rewritten';
+  eq(C.staleOverrides(doc, id).map((s) => s.path), [item]);
+  assert(C.resolveStale(doc, id, item, 'master'));
+  assert(!(item in cv().overrides), 'override removed');
+  eq(C.materialize(doc, id).work[0].highlights[1], 'Master bullet, rewritten');
+  eq(C.reviewCount(doc, id), 0);
+  // an emptied master field is stale against the value the override was made against
+  doc.basics.summary = '';
+  eq(C.staleOverrides(doc, id).map((s) => [s.masterAt, s.masterNow]), [['Changed in the master.', '']]);
+  // overriding a field the master leaves empty; clearOverride gives the master version back
+  delete doc.work[0].summary;
+  assert(C.setOverride(doc, id, `work[${w.id}].summary`, 'Only in this CV'));
+  eq(C.materialize(doc, id).work[0].summary, 'Only in this CV');
+  eq(C.staleOverrides(doc, id).length, 1, 'still empty in the master: not stale');
+  assert(C.clearOverride(doc, id, `work[${w.id}].summary`));
+  assert(!('summary' in C.materialize(doc, id).work[0]), 'master version (none) back');
+  assert(!C.clearOverride(doc, id, `work[${w.id}].summary`), 'nothing to clear');
+  // backup keeps the tailoring
+  eq(C.migrate(C.backup(doc)).meta.polyglotcv.cvs, doc.meta.polyglotcv.cvs);
+});
+
+test('show and order per CV', () => {
+  const C = PCV.cvs;
+  const doc = C.migrate(PCV.model.sample('en'));
+  const id = C.createCV(doc, { layout: 'default', locale: 'en' });
+  const [a, b, c] = doc.work, hs = a._ids.highlights;
+  assert(C.setOrder(doc, id, 'work', [c.id, a.id]));
+  eq(C.materialize(doc, id).work.map((x) => x.position), [c.position, a.position, b.position]);
+  assert(C.setOrder(doc, id, `work[${a.id}].highlights`, [hs[2], hs[0]]));
+  eq(C.materialize(doc, id).work[1].highlights, [a.highlights[2], a.highlights[0], a.highlights[1]]);
+  assert(C.setShown(doc, id, b.id, false));
+  assert(C.setShown(doc, id, hs[0], false));
+  const out = C.materialize(doc, id);
+  eq(out.work.map((x) => x.position), [c.position, a.position]);
+  eq(out.work[1].highlights, [a.highlights[2], a.highlights[1]]);
+  assert(C.setShown(doc, id, b.id, true));
+  C.setOrder(doc, id, 'work', null);
+  eq(C.materialize(doc, id).work.map((x) => x.position), [a.position, b.position, c.position], 'master order again');
+  eq(C.materialize(doc, null).work[0].highlights, a.highlights, 'master unchanged');
+  assert(!C.setShown(doc, 'cv-nope', a.id, false) && !C.setOrder(doc, 'cv-nope', 'work', []), 'unknown CV');
+});
+
+test('new master entries and bullets wait for a decision', () => {
+  const C = PCV.cvs;
+  const doc = C.migrate(PCV.model.sample('en'));
+  const id = C.createCV(doc, { layout: 'default', locale: 'en' });
+  eq(C.pendingNew(doc, id), [], 'nothing new at creation');
+  doc.work.push({ name: 'New Co', position: 'Engineer', highlights: ['First', 'Second'] });
+  doc.work[0].highlights.push('A new bullet');
+  C.ensureIds(doc);
+  const job = doc.work[3].id, bullet = doc.work[0]._ids.highlights[doc.work[0].highlights.length - 1];
+  eq(C.pendingNew(doc, id), [bullet, job], 'the new bullet and the new entry (not its bullets)');
+  eq(C.reviewCount(doc, id), 2);
+  // shown (flagged in the form via pendingNew) until decided
+  const out = C.materialize(doc, id);
+  assert(out.work.some((w) => w.name === 'New Co') && out.work[0].highlights.includes('A new bullet'), 'shown by default');
+  assert(!JSON.stringify(out).includes('pending'), 'no flag in the exported resume');
+  // a CV made after the entry existed has nothing to review; a duplicate inherits the review state
+  const later = C.createCV(doc, { layout: 'default', locale: 'en' });
+  eq(C.pendingNew(doc, later), []);
+  const dup = C.duplicateCV(doc, id);
+  eq(C.pendingNew(doc, dup), [bullet, job]);
+  // deciding removes them; No hides
+  C.setShown(doc, id, job, false);
+  eq(C.pendingNew(doc, id), [bullet]);
+  assert(!C.materialize(doc, id).work.some((w) => w.name === 'New Co'), 'No → hidden');
+  C.setShown(doc, id, bullet, true);
+  eq(C.pendingNew(doc, id), []);
+  eq(C.reviewCount(doc, id), 0);
+  // Yes on a new entry also settles its bullets; bullets added afterwards are new again
+  C.setShown(doc, dup, job, true);
+  eq(C.pendingNew(doc, dup), [bullet]);
+  doc.work[3].highlights.push('Third');
+  C.ensureIds(doc);
+  eq(C.pendingNew(doc, dup), [bullet, doc.work[3]._ids.highlights[2]]);
+  eq(C.pendingNew(doc, id), [], 'new bullets of a hidden entry are not asked about');
+  // sections the CV hides are not asked about
+  const cvRec = doc.meta.polyglotcv.cvs.find((c) => c.id === later);
+  cvRec.settings.hidden = ['projects'];
+  doc.projects.push({ name: 'New project' });
+  doc.skills.push({ name: 'New skill' });
+  C.ensureIds(doc);
+  eq(C.pendingNew(doc, later), [doc.work[3]._ids.highlights[2], doc.skills[doc.skills.length - 1].id], 'new skill asked, new project not');
+  // a CV stored without a review marker has nothing pending after reading
+  const raw = JSON.parse(JSON.stringify(doc));
+  delete raw.meta.polyglotcv.cvs.find((c) => c.id === later).reviewed;
+  const read = C.migrate(raw);
+  eq(C.pendingNew(read, later), []);
+});
+
+test('entries deleted from the master while a CV tailors them (Review Focus 2)', () => {
+  const C = PCV.cvs;
+  const doc = C.migrate(PCV.model.sample('en'));
+  const id = C.createCV(doc, { layout: 'default', locale: 'en' });
+  const [a, , b] = doc.work;
+  C.setOverride(doc, id, `work[${b.id}].position`, 'Gone position');
+  C.setOverride(doc, id, `work[${b.id}].highlights[${b._ids.highlights[0]}]`, 'Gone bullet');
+  C.setOverride(doc, id, `work[${a.id}].highlights[${a._ids.highlights[0]}]`, 'Removed bullet override');
+  C.setOrder(doc, id, 'work', [b.id, a.id]);
+  C.setOrder(doc, id, `work[${b.id}].highlights`, b._ids.highlights.slice().reverse());
+  C.setOrder(doc, id, `work[${a.id}].highlights`, [a._ids.highlights[0], a._ids.highlights[2]]);
+  C.setShown(doc, id, b.id, true);
+  doc.basics.summary = 'Edited too'; // unrelated: no override → nothing to review
+  // delete the entry and one bullet (with its id) from the master
+  doc.work.splice(2, 1);
+  a.highlights.splice(0, 1); a._ids.highlights.splice(0, 1);
+  let out;
+  try { out = C.materialize(doc, id); } catch (e) { assert(false, 'materialize threw: ' + e.message); }
+  eq(out.work.map((w) => w.position), doc.work.map((w) => w.position), 'remaining entries, master order');
+  eq(out.work[0].highlights, [a.highlights[1], a.highlights[0]], 'dangling order ids ignored');
+  const text = JSON.stringify(out);
+  assert(!text.includes('Gone') && !text.includes('Removed bullet override'), 'dangling overrides ignored');
+  eq(C.staleOverrides(doc, id), [], 'dangling overrides are not stale');
+  eq(C.pendingNew(doc, id), []);
+  eq(C.reviewCount(doc, id), 0);
+  eq(C.readPath(doc, `work[${b.id}].position`), undefined);
 });
 
 const browser = await chromium.launch();

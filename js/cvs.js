@@ -2,12 +2,23 @@
  *
  * A *doc* is a JSON Resume (the master) whose meta.polyglotcv holds the master's settings plus:
  *   cvs[]   derived CVs: { id, title, applyingTo, createdFrom, settings, primaryName, nameSplit, include, show, order,
- *           overrides, application } (see createCV)
+ *           overrides, application, reviewed } (see createCV)
  *   i18n    master text in other languages (Task 4)
  * Ids (internal; never exported): every entry of PCV.model.ARRAYS sections and of basics.profiles has `id`; each list of
  * strings (highlights, keywords, courses, roles) keeps its strings and gets a parallel id list in
  * `entry._ids[listName]`, one id per string, in the same order.
  * materialize(doc, cvId) turns the master or a CV into a plain JSON Resume for layouts, formats and exports.
+ *
+ * Tailoring a CV (all keyed by id, so reordering the master never misdirects them; ids no longer in the master are
+ * ignored everywhere, never an error):
+ *   paths      "basics.summary", "work[w-abc].summary", "work[w-abc].highlights[h-xyz]": objects by key, array entries
+ *              and list items by id (basics.profiles entries too).
+ *   overrides  { path: { value, masterAt } } — masterAt is the master value the override was made against; the
+ *              override is stale (to review) while the master value differs from it.
+ *   show       { entryId|itemId: bool } — false hides; no key = shown.
+ *   order      { section | "work[w-abc].highlights": [ids] } — listed ids first, the rest after in master order.
+ *   reviewed   [ids] of master entries and items the CV has already seen (all of them when it was created, plus the ones
+ *              decided since). Others are new ("New — show here?"): shown until decided, listed by pendingNew.
  */
 (function () {
   'use strict';
@@ -112,6 +123,7 @@
       include: Object.assign(offSwitches(), U.isObj(from.include) ? from.include : {}),
       show: U.isObj(from.show) ? from.show : {}, order: U.isObj(from.order) ? from.order : {},
       overrides: U.isObj(from.overrides) ? from.overrides : {}, application: U.isObj(from.application) ? from.application : {},
+      reviewed: Array.isArray(from.reviewed) ? from.reviewed : null, // null: filled in by the caller, which has the doc
     };
     for (const k of Object.keys(from)) if (!(k in r)) r[k] = from[k]; // fields added by later versions survive
     return r;
@@ -123,7 +135,8 @@
     const loc = locale || (doc.meta && doc.meta.polyglotcv && doc.meta.polyglotcv.locale) || 'en';
     const to = String(applyingTo || '').trim();
     const id = newCvId(doc);
-    cvList(doc).push(cvRecord({ id, title: String(title || '').trim() || defaultTitle(lay, loc, to), applyingTo: to, createdFrom: 'master', settings: { layout: lay, locale: loc } }));
+    cvList(doc).push(cvRecord({ id, title: String(title || '').trim() || defaultTitle(lay, loc, to), applyingTo: to, createdFrom: 'master',
+      settings: { layout: lay, locale: loc }, reviewed: allIds(doc) }));
     return id;
   }
   function duplicateCV(doc, cvId) {
@@ -147,6 +160,174 @@
     list.splice(i, 1);
     return true;
   }
+
+  /* ---------- tailoring: paths, overrides, show/order, new items ---------- */
+  /** "work[w-abc].highlights[h-xyz]" → [{ key: 'work', id: 'w-abc' }, …]; null when malformed. */
+  function parsePath(path) {
+    if (typeof path !== 'string' || !path) return null;
+    const segs = [];
+    for (const part of path.split('.')) {
+      const m = /^([^.[\]]+)(?:\[([^[\]]+)\])?$/.exec(part);
+      if (!m) return null;
+      segs.push({ key: m[1], id: m[2] });
+    }
+    return segs;
+  }
+  /** Where a path points in `root`: { obj, key } (obj[key] is the value), or null when an entry/item it names is gone.
+   * With `create`, missing plain objects on the way are made (to write an override into a field the master leaves empty). */
+  function locate(root, path, create) {
+    const segs = parsePath(path);
+    if (!segs) return null;
+    let cur = root;
+    for (let i = 0; i < segs.length; i++) {
+      const { key, id } = segs[i], last = i === segs.length - 1;
+      if (!U.isObj(cur)) return null;
+      if (id === undefined) {
+        if (last) return { obj: cur, key };
+        if (cur[key] === undefined && create) cur[key] = {};
+        cur = cur[key];
+        continue;
+      }
+      const list = cur[key];
+      if (!Array.isArray(list)) return null;
+      const at = list.findIndex((x) => U.isObj(x) && x.id === id);
+      if (at >= 0) { if (last) return { obj: list, key: at }; cur = list[at]; continue; }
+      const ids = U.isObj(cur._ids) && cur._ids[key]; // a list of strings: ids in the parallel list
+      const k = Array.isArray(ids) ? ids.indexOf(id) : -1;
+      return last && k >= 0 && typeof list[k] === 'string' ? { obj: list, key: k } : null;
+    }
+    return null;
+  }
+  /** locate(), limited to what an override may replace: a field or one list item — never a whole entry or a whole list of
+   * items (their ids would no longer match). */
+  function fieldAt(root, path, create) {
+    const at = locate(root, path, create);
+    if (!at) return null;
+    const v = at.obj[at.key];
+    if (Array.isArray(at.obj) ? U.isObj(v) : LISTS.includes(at.key) && Array.isArray(v)) return null;
+    return at;
+  }
+  const copyOf = (v) => (v === undefined ? undefined : U.deepCopy(v));
+  const orNull = (v) => (v === undefined ? null : v);
+  const empty = (v) => v == null || v === '';
+  const sameValue = (a, b) => (empty(a) && empty(b)) || same(a, b);
+  /** The master value at `path` (in language `lang` when the master holds that text), or undefined. */
+  function readPath(doc, path, lang) {
+    const i18n = lang && doc.meta && U.isObj(doc.meta.polyglotcv) && doc.meta.polyglotcv.i18n;
+    if (U.isObj(i18n) && U.isObj(i18n[lang]) && typeof i18n[lang][path] === 'string') return i18n[lang][path];
+    const at = locate(doc, path);
+    return at ? copyOf(at.obj[at.key]) : undefined;
+  }
+  /** Language of the master text a CV starts from (Task 4: the CV's language); null = the master's own text. */
+  const textLang = () => null;
+  const masterNow = (doc, cv, path) => orNull(readPath(doc, path, textLang(doc, cv)));
+
+  /** Tailors one field or list item for this CV. A new override remembers the master value it is made against; editing an
+   * existing one keeps that value, so a master change since stays visible for review. False for an unknown CV or path. */
+  function setOverride(doc, cvId, path, value) {
+    const cv = findCV(doc, cvId);
+    if (!cv || !fieldAt(doc, path)) return false;
+    cv.overrides = U.isObj(cv.overrides) ? cv.overrides : {};
+    const old = cv.overrides[path];
+    cv.overrides[path] = { value: copyOf(value), masterAt: U.isObj(old) && 'masterAt' in old ? old.masterAt : masterNow(doc, cv, path) };
+    return true;
+  }
+  /** "Use master version". */
+  function clearOverride(doc, cvId, path) {
+    const cv = findCV(doc, cvId);
+    if (!cv || !U.isObj(cv.overrides) || !(path in cv.overrides)) return false;
+    delete cv.overrides[path];
+    return true;
+  }
+  /** Overrides whose master value changed since they were made (overrides of entries gone from the master are skipped). */
+  function staleOverrides(doc, cvId) {
+    const cv = findCV(doc, cvId);
+    if (!cv || !U.isObj(cv.overrides)) return [];
+    const out = [];
+    for (const [path, o] of Object.entries(cv.overrides)) {
+      if (!U.isObj(o) || !fieldAt(doc, path)) continue;
+      const now = masterNow(doc, cv, path);
+      if (!sameValue(o.masterAt, now)) out.push({ path, masterAt: orNull(o.masterAt), masterNow: now, value: o.value });
+    }
+    return out;
+  }
+  /** "Keep mine" (the override now counts as made against the current master value) or "Take master" (removed). */
+  function resolveStale(doc, cvId, path, choice) {
+    const cv = findCV(doc, cvId);
+    const o = cv && U.isObj(cv.overrides) && cv.overrides[path];
+    if (!U.isObj(o)) return false;
+    if (choice === 'master') return clearOverride(doc, cvId, path);
+    if (choice !== 'keep') return false;
+    o.masterAt = masterNow(doc, cv, path);
+    return true;
+  }
+  /** Applies a CV's overrides to a copy of the master (step 2 of materialize); dangling paths are ignored. */
+  function applyOverrides(m, cv) {
+    for (const [path, o] of Object.entries(cv.overrides)) {
+      if (!U.isObj(o) || !('value' in o)) continue;
+      const at = fieldAt(m, path, true);
+      if (at) at.obj[at.key] = copyOf(o.value);
+    }
+  }
+
+  /** Every entry id and list item id of the master. */
+  function allIds(doc) {
+    const out = [];
+    entries(doc).forEach(([, list]) => list.forEach((e) => {
+      if (e.id) out.push(e.id);
+      if (U.isObj(e._ids)) LISTS.forEach((n) => { if (Array.isArray(e._ids[n])) out.push(...e._ids[n]); });
+    }));
+    return out;
+  }
+  /** Entry or list item to show (true) or hide (false) in this CV; also settles it as reviewed. Deciding on a new entry
+   * settles its items too (they came with it). */
+  function setShown(doc, cvId, id, shown) {
+    const cv = findCV(doc, cvId);
+    if (!cv || typeof id !== 'string' || !id) return false;
+    cv.show = U.isObj(cv.show) ? cv.show : {};
+    cv.show[id] = !!shown;
+    const seen = new Set(Array.isArray(cv.reviewed) ? cv.reviewed : []);
+    const add = [];
+    if (!seen.has(id)) {
+      add.push(id);
+      const entry = entries(doc).flatMap(([, l]) => l).find((e) => e.id === id);
+      if (entry && U.isObj(entry._ids)) LISTS.forEach((n) => (entry._ids[n] || []).forEach((x) => { if (!seen.has(x)) add.push(x); }));
+    }
+    cv.reviewed = [...seen, ...add];
+    return true;
+  }
+  /** Order of a section's entries (key: section name, e.g. "work" or "profiles") or of an entry's list items (key:
+   * "work[w-abc].highlights"); null or [] goes back to the master order. */
+  function setOrder(doc, cvId, key, ids) {
+    const cv = findCV(doc, cvId);
+    if (!cv || typeof key !== 'string' || !key) return false;
+    cv.order = U.isObj(cv.order) ? cv.order : {};
+    const list = Array.isArray(ids) ? ids.filter((x) => typeof x === 'string' && x) : [];
+    if (list.length) cv.order[key] = list; else delete cv.order[key];
+    return true;
+  }
+  /** Master entries and items the CV has not seen yet and has no show decision for, in master order. A new entry is
+   * listed alone (its items come with it); items of hidden entries and anything in a section the CV hides are not asked. */
+  function pendingNew(doc, cvId) {
+    const cv = findCV(doc, cvId);
+    if (!cv) return [];
+    const seen = new Set(Array.isArray(cv.reviewed) ? cv.reviewed : []);
+    const show = U.isObj(cv.show) ? cv.show : {};
+    const hiddenSecs = (U.isObj(cv.settings) && Array.isArray(cv.settings.hidden)) ? cv.settings.hidden : [];
+    const isNew = (id) => typeof id === 'string' && !seen.has(id) && !(id in show);
+    const out = [];
+    entries(doc).forEach(([sec, list]) => {
+      if (hiddenSecs.includes(sec)) return;
+      list.forEach((e) => {
+        if (isNew(e.id)) { out.push(e.id); return; }
+        if (show[e.id] === false || !U.isObj(e._ids)) return;
+        LISTS.forEach((n) => (Array.isArray(e._ids[n]) ? e._ids[n] : []).forEach((id) => { if (isNew(id)) out.push(id); }));
+      });
+    });
+    return out;
+  }
+  /** The switcher's "n to review": stale overrides + new entries/items awaiting a decision. */
+  const reviewCount = (doc, cvId) => staleOverrides(doc, cvId).length + pendingNew(doc, cvId).length;
 
   /* ---------- materialisation ---------- */
   /** Applies `order[key] = [ids]`: listed ids first (unknown ids ignored), the rest after in master order. */
@@ -220,10 +401,10 @@
     const m = M.normalize(doc);
     const ms = m.meta.polyglotcv;
     // 1. master text in the CV's language — Task 4
-    // 2. overrides — Task 3
     if (cv) {
       const rec = cvRecord(U.deepCopy(cv));
-      select(m, rec); // 3. show / order
+      applyOverrides(m, rec); // 2. overrides
+      select(m, rec); // 3. show / order (new entries not yet decided are shown: no show key)
       application(m, rec); // 4. application fields
       // 5. primaryName / nameSplit — Task 5
       m.meta.polyglotcv = settingsOf(rec); // 6. settings
@@ -260,7 +441,9 @@
         seen.add(r.id);
         return r;
       });
-      return ensureIds(m);
+      ensureIds(m);
+      s.cvs.forEach((r) => { if (!r.reviewed) r.reviewed = allIds(m); }); // no marker: nothing counts as new
+      return m;
     }
     // a single resume: it becomes the master; its presentation settings, when not the defaults, become one CV
     const master = Object.assign(M.defaults(), { locale: s.locale || 'en' });
@@ -328,5 +511,6 @@
   }
 
   PCV.cvs = { SCHEMA_VERSION, STORAGE_KEY, SENSITIVE, APPLICATION_KEYS, ensureIds, migrate, createCV, duplicateCV, renameCV, deleteCV,
+    readPath, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, pendingNew, reviewCount,
     materialize, backup, isBackup, load, save };
 })();

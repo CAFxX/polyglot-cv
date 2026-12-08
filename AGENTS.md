@@ -12,7 +12,7 @@ into `dist/polyglot-cv.html`.
 ## Layout of the code
 - `js/core.js` utilities (dates, XML, ZIP, `PCV.VERSION`); `js/model.js` the canonical model (JSON Resume 1.0.0 +
   optional extensions, documented in its header) and samples; `js/cvs.js` the document model (master CV + derived
-  CVs in `meta.polyglotcv.cvs`, internal ids, `materialize` → plain JSON Resume, import migration, backup); `js/i18n.js` section labels; `js/codes.js` ISO codes,
+  CVs in `meta.polyglotcv.cvs`, internal ids, tailoring: overrides/staleness/show/order/new-item review, `materialize` → plain JSON Resume, import migration, backup); `js/i18n.js` section labels; `js/codes.js` ISO codes,
   phones (libphonenumber), CEFR.
 - `js/formats/<id>.js` one file per format: `PCV.formats[id] = { id, label, filename, pdfName?, mime, export(model),
   import(text, json), detect(text, json), warnings?(model) }`. Import-only formats set `importOnly: true`.
