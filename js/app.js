@@ -202,7 +202,7 @@
     if (!pdfDirty && pdfUrl) return;
     pdfBusy = true; $('#pdf-status').textContent = 'Typesetting…';
     try {
-      const { bytes, pages } = await makePDF();
+      const { bytes, pages } = await makePDF({ compress: 'fast' });
       if (pdfUrl) URL.revokeObjectURL(pdfUrl);
       pdfUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       $('#pdf-frame').src = pdfUrl + '#view=FitH';

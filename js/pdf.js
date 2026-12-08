@@ -424,8 +424,8 @@
         // file specification). PDF/A needs an appearance stream: an empty one keeps the text as the only visual.
         const ctx = this.doc.context, rect = [x, y - r.size * 0.22, x + r.width, y + r.size * 0.82];
         const ap = ctx.register(ctx.formXObject([], { BBox: [0, 0, r.width, r.size * 1.04], Resources: {} }));
-        page.node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'FileAttachment', Rect: rect, F: 4, FS: r.attach.ref, Name: 'Paperclip',
-          Contents: PDFHexString.fromText(r.attach.description), T: PDFHexString.fromText(r.attach.standard), AP: { N: ap } })));
+        // No Contents/T: viewers such as Chrome's show those as a sticky-note popup over the page.
+        page.node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'FileAttachment', Rect: rect, F: 4, FS: r.attach.ref, Name: 'Paperclip', AP: { N: ap } })));
       }
       if (r.link) {
         const ctx = this.doc.context;
@@ -524,7 +524,15 @@
   }
   const embed = async (doc, bytes) => { const f = padGlyphs(await doc.embedFont(bytes, { subset: true })); freshCodePoints(f.embedder.font); return f; };
 
+  /** opts.compress: 'max' (exports: Zopfli), 'fast' (preview: the browser's native zlib, in parallel), or default. */
   async function build(model, opts = {}) {
+    if (opts.compress !== 'fast' || !window.CompressionStream) return buildDoc(model, opts);
+    // Fast mode: pdf-lib's JavaScript deflate is bypassed while building; native zlib compresses before saving.
+    const C = PDFLib.PDFContext.prototype, flate = C.flateStream;
+    C.flateStream = function (contents, dict) { return this.stream(typeof contents === 'string' ? U.enc(contents) : contents, dict || {}); };
+    try { return await buildDoc(model, opts); } finally { C.flateStream = flate; }
+  }
+  async function buildDoc(model, opts = {}) {
     const { PDFDocument, AFRelationship, PDFName, PDFString, ReadingDirection } = PDFLib;
     const m = U.clean(U.deepCopy(model));
     const s = M.settings(model), L = PCV.i18n.labels(model), locale = s.locale || 'en', dir = M.direction(model);
@@ -698,7 +706,10 @@
       await window.zopfli.ready;
       await compressMax(doc);
       bytes = await saveMax(doc);
-    } else bytes = await doc.save({ useObjectStreams: true });
+    } else {
+      if (opts.compress === 'fast' && window.CompressionStream) await compressFast(doc);
+      bytes = await doc.save({ useObjectStreams: true });
+    }
     return { bytes, warnings, pages: pages.length };
   }
 
@@ -730,6 +741,25 @@
       doc.context.assign(ref, PDFRawStream.of(dict, z));
     }
   }
+  const nativeDeflate = async (bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  async function compressFast(doc) {
+    const { PDFContentStream, PDFRawStream, PDFName } = PDFLib;
+    const FILTER = PDFName.of('Filter'), FLATE = PDFName.of('FlateDecode');
+    await doc.flush();
+    const jobs = [];
+    for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+      let data = null;
+      if (obj instanceof PDFContentStream) data = obj.getUnencodedContents();
+      else if (obj instanceof PDFRawStream && !obj.dict.get(FILTER) && obj.dict.get(PDFName.of('Type')) !== PDFName.of('Metadata')) data = obj.contents;
+      if (!data || data.length < 512) continue;
+      jobs.push(nativeDeflate(data).then((z) => {
+        if (z.length >= data.length) return;
+        const dict = obj.dict.clone(doc.context); dict.set(FILTER, FLATE);
+        doc.context.assign(ref, PDFRawStream.of(dict, z));
+      }));
+    }
+    await Promise.all(jobs);
+  }
   /** Object streams and the cross-reference stream are built inside save(): swap their encoder while saving. */
   async function saveMax(doc) {
     const { PDFObjectStream, PDFCrossRefStream, Cache } = PDFLib;
@@ -744,11 +774,11 @@
   function attachmentsFor(model) {
     const F = PCV.formats;
     return [
-      ['jsonresume', 'JSON Resume', 'JSON Resume 1.0.0 — canonical data (https://jsonresume.org/schema)'],
-      ['europass', 'Europass', 'Europass CV — Candidate XML, under the name the Europass editor uses in its own PDFs (https://europa.eu/europass)'],
-      ['hropen', 'HR Open', 'HR Open Standards 4.3 Recruiting Candidate (JSON)'],
+      ['jsonresume', 'JSON Resume', 'JSON Resume 1.0.0'],
+      ['europass', 'Europass', 'Europass CV (XML)'],
+      ['hropen', 'HR Open', 'HR Open Standards 4.3 candidate (JSON)'],
       ['jsonld', 'schema.org', 'schema.org Person (JSON-LD)'],
-      ['hresume', 'hResume', 'hResume / h-resume microformats (HTML)'],
+      ['hresume', 'hResume', 'hResume (HTML with microformats)'],
     ].map(([id, standard, description]) => ({ id, name: F[id].pdfName || F[id].filename, standard, mime: F[id].mime, description, relationship: id === 'jsonresume' ? 'Source' : 'Alternative', data: F[id].export(model) }));
   }
 

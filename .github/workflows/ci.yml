@@ -21,7 +21,17 @@ jobs:
       EUROPASS_XSD: ${{ github.workspace }}/tests/validators/europass-xsd
       VNU_JAR: ${{ github.workspace }}/node_modules/vnu-jar/build/dist/vnu.jar
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout cannot fetch SHA-256 repositories (this one is), so check out with plain git.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='%H %s'
 
       - uses: actions/setup-node@v4
         with:
