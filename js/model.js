@@ -134,23 +134,32 @@
     return [loc.city, loc.region, country].filter(Boolean).join(U.listSep(locale));
   }
 
+  // Every sample is fictitious: people, organisations, qualifications and addresses are invented; web and e-mail
+  // addresses use reserved names (RFC 2606 / RFC 6761: example.com/.org/.net and the .example TLD). Phone numbers come
+  // only from ranges regulators reserve for fiction, and are left out where the country has none:
+  //   UK  07700 900000–900999 (mobile) — Ofcom, "Telephone numbers for use in TV and radio drama programmes"
+  //       https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama
+  //   DE  (0)30 23125 000–999 (Berlin) — Bundesnetzagentur, "Rufnummern für Medienproduktionen (Drama Numbers)"
+  //       https://www.bundesnetzagentur.de/DE/Fachthemen/Telekommunikation/Nummerierung/DramaNumbers/artikel.html
+  //   US  NPA 555-0100–0199 — NANPA, "555 Line Numbers" https://nanpa.com/numbering/555-line-numbers
   const SAMPLES = {
     en: {
       basics: {
         name: 'Nguyễn Minh Khai', givenName: 'Minh Khai', familyName: 'Nguyễn', pronouns: 'she/her',
-        label: 'Structural Engineer', email: 'minhkhai@example.org', phone: '+31 6 1234 5678', url: 'https://minhkhai.example.org',
+        // national form on purpose: Europass / HR Open take the country code from location (GB)
+        label: 'Structural Engineer', email: 'minhkhai@example.org', phone: '07700 900123', url: 'https://minhkhai.example',
         summary: 'Chartered structural engineer with twelve years of experience designing bridges and public buildings across three continents. I specialise in timber–concrete composite systems and in retrofitting ageing infrastructure for a changing climate.\n\nComfortable leading multidisciplinary teams, mentoring juniors, and explaining engineering trade-offs to non-specialists.',
-        location: { address: 'Westersingel 12-III', postalCode: '3014 GN', city: 'Rotterdam', countryCode: 'NL' },
-        profiles: [{ network: 'LinkedIn', username: 'minhkhai', url: 'https://www.linkedin.com/in/minhkhai' }, { network: 'ORCID', username: '0000-0002-1825-0097', url: 'https://orcid.org/0000-0002-1825-0097' }],
+        location: { address: '12 Example Wharf', city: 'Bristol', countryCode: 'GB' },
+        profiles: [{ network: 'Fediverse', username: '@minhkhai@social.example', url: 'https://social.example/@minhkhai' }, { network: 'Research profile', username: 'minhkhai', url: 'https://research.example.org/minhkhai' }],
       },
       work: [
-        { name: 'Delta Bridgeworks B.V.', position: 'Lead Structural Engineer', location: 'Rotterdam, Netherlands', url: 'https://example.com', startDate: '2020-03', summary: 'Lead engineer for movable and fixed bridges in the Rotterdam port area.', highlights: ['Led design of a 140 m bascule bridge delivered 4 months ahead of schedule', 'Introduced parametric design workflow, reducing iteration time by 60%', 'Mentor to six graduate engineers'], occupationCode: '2142' },
+        { name: 'Example Bridgeworks Ltd', position: 'Lead Structural Engineer', location: 'Bristol, United Kingdom', url: 'https://example.com', startDate: '2020-03', summary: 'Lead engineer for movable and fixed bridges along the Bristol harbourside.', highlights: ['Led design of a 140 m bascule bridge delivered 4 months ahead of schedule', 'Introduced parametric design workflow, reducing iteration time by 60%', 'Mentor to six graduate engineers'], occupationCode: '2142' },
         { position: 'Career break — family care', startDate: '2018-09', endDate: '2020-02', summary: 'Full-time carer for a family member. Completed a part-time course in timber engineering.' },
-        { name: 'Công ty Tư vấn Xây dựng Sài Gòn', position: 'Structural Engineer', location: 'Ho Chi Minh City, Viet Nam', startDate: '2012-07', endDate: '2018-08', highlights: ['Designed foundations for 20+ mid-rise residential buildings on soft clay', 'Delivered seismic assessments for 12 schools'] },
+        { name: 'Công ty Tư vấn Xây dựng Ví Dụ', position: 'Structural Engineer', location: 'Ho Chi Minh City, Viet Nam', startDate: '2012-07', endDate: '2018-08', highlights: ['Designed foundations for 20+ mid-rise residential buildings on soft clay', 'Delivered seismic assessments for 12 schools'] },
       ],
       education: [
-        { institution: 'Delft University of Technology', area: 'Structural Engineering', studyType: 'MSc', startDate: '2010', endDate: '2012', score: 'Cum laude', courses: ['Bridge Design', 'Timber Structures'] },
-        { institution: 'Ho Chi Minh City University of Technology', area: 'Civil Engineering', studyType: 'BEng', startDate: '2005', endDate: '2010' },
+        { institution: 'Example University of Technology', location: 'Delft, Netherlands', area: 'Structural Engineering', studyType: 'MSc', startDate: '2010', endDate: '2012', score: 'Cum laude', courses: ['Bridge Design', 'Timber Structures'] },
+        { institution: 'Ví Dụ Polytechnic University', location: 'Ho Chi Minh City, Viet Nam', area: 'Civil Engineering', studyType: 'BEng', startDate: '2005', endDate: '2010' },
       ],
       skills: [
         { name: 'Structural analysis', level: 'Expert', keywords: ['FEM', 'SCIA Engineer', 'Eurocodes'] },
@@ -161,32 +170,32 @@
         { language: 'English', code: 'en', fluency: 'Proficient', cefr: { listening: 'C2', reading: 'C2', spokenInteraction: 'C1', spokenProduction: 'C1', writing: 'C1' } },
         { language: 'Dutch', code: 'nl', fluency: 'Independent', cefr: { listening: 'B2', reading: 'B2', spokenInteraction: 'B1', spokenProduction: 'B1', writing: 'B1' } },
       ],
-      certificates: [{ name: 'Chartered Engineer (CEng)', issuer: 'Institution of Structural Engineers', date: '2016-05' }],
-      publications: [{ name: 'Timber–concrete composite decks for short-span bridges', publisher: 'Structural Engineering International', releaseDate: '2022', url: 'https://doi.org/10.0000/example' }],
+      certificates: [{ name: 'Chartered Bridge Engineer', issuer: 'Example Institution of Bridge Engineers', date: '2016-05' }],
+      publications: [{ name: 'Timber–concrete composite decks for short-span bridges', publisher: 'Example Journal of Bridge Structures', releaseDate: '2022', url: 'https://journal.example.org/2022/timber-concrete-decks' }],
       projects: [{ name: 'Open bridge-inspection dataset', description: 'Volunteer-maintained dataset of 3,000 annotated inspection photos.', roles: ['Maintainer'], startDate: '2021', url: 'https://example.org/bridges' }],
-      awards: [{ title: 'Young Engineer of the Year', awarder: 'Bouwend Nederland', date: '2023' }],
+      awards: [{ title: 'Young Engineer of the Year', awarder: 'Example Society of Civil Engineers', date: '2023' }],
       volunteer: [],
       interests: [{ name: 'Urban cycling', keywords: ['bike-infrastructure advocacy'] }],
-      references: [{ name: 'Ingrid Bakker, Technical Director, Delta Bridgeworks', reference: 'Khai combines rigorous analysis with a rare talent for explaining it to clients.' }],
+      references: [{ name: 'Ingrid Bakker, Technical Director, Example Bridgeworks', reference: 'Khai combines rigorous analysis with a rare talent for explaining it to clients.' }],
       meta: { polyglotcv: { locale: 'en-GB' } },
     },
     ar: {
       basics: {
-        name: 'ليلى حداد', altName: 'Layla Haddad', label: 'مهندسة برمجيات', email: 'layla@example.org', phone: '+962 7 9000 0000',
+        name: 'ليلى حداد', altName: 'Layla Haddad', label: 'مهندسة برمجيات', email: 'layla@example.org', // no phone: Jordan has no published fictitious range
         summary: 'مهندسة برمجيات بخبرة ثماني سنوات في تطوير تطبيقات الويب متعددة اللغات وأنظمة الدفع الإلكتروني.',
         location: { city: 'عمّان', countryCode: 'JO' }, profiles: [],
       },
-      work: [{ name: 'شركة نجمة للتقنية', position: 'مهندسة برمجيات أولى', startDate: '2019-01', highlights: ['قيادة فريق من خمسة مطورين', 'دعم اللغة العربية والكتابة من اليمين إلى اليسار في المنتج'] }],
-      education: [{ institution: 'الجامعة الأردنية', area: 'علم الحاسوب', studyType: 'بكالوريوس', startDate: '2011', endDate: '2015' }],
+      work: [{ name: 'شركة المثال للتقنية', position: 'مهندسة برمجيات أولى', startDate: '2019-01', highlights: ['قيادة فريق من خمسة مطورين', 'دعم اللغة العربية والكتابة من اليمين إلى اليسار في المنتج'] }],
+      education: [{ institution: 'جامعة المثال', area: 'علم الحاسوب', studyType: 'بكالوريوس', startDate: '2011', endDate: '2015' }],
       skills: [{ name: 'تطوير الويب', keywords: ['TypeScript', 'React', 'Node.js'] }],
       languages: [{ language: 'العربية', code: 'ar', native: true }, { language: 'الإنجليزية', code: 'en', cefr: { listening: 'C1', reading: 'C1', spokenInteraction: 'B2', spokenProduction: 'B2', writing: 'C1' } }],
       meta: { polyglotcv: { locale: 'ar-JO' } },
     },
     ja: {
       basics: {
-        name: '佐藤 花子', nameReading: 'さとう はなこ', altName: 'Hanako Sato', givenName: '花子', familyName: '佐藤', label: 'データサイエンティスト', email: 'hanako@example.jp', phone: '+81 90-1234-5678',
+        name: '佐藤 花子', nameReading: 'さとう はなこ', altName: 'Hanako Sato', givenName: '花子', familyName: '佐藤', label: 'データサイエンティスト', email: 'hanako@example.com', // no phone: Japan has no published fictitious range
         summary: '製造業向けの需要予測と品質管理モデルの開発に七年間従事。統計モデリングと機械学習の両方に精通しています。',
-        location: { address: '東京都千代田区丸の内1-1-1', addressReading: 'とうきょうと ちよだく まるのうち', postalCode: '100-0005', countryCode: 'JP' }, profiles: [],
+        location: { address: '東京都架空区見本町1-2-3', addressReading: 'とうきょうと かくうく みほんちょう', postalCode: '000-0000', countryCode: 'JP' }, profiles: [],
         application: {
           motivation: '貴社の製造業向けデータ活用事業に強い関心を持ち、志望いたしました。需要予測と品質管理の分野で培った統計モデリングの経験を活かし、現場の課題解決に貢献したいと考えております。',
           selfPR: '数値で語ることを大切にしています。前職では品質データの可視化を通じて不良率を半減させました。',
@@ -198,20 +207,20 @@
         { name: '株式会社テスト工業', department: '品質保証部', position: '品質管理エンジニア', employmentType: '正社員', startDate: '2014-04', endDate: '2016-03', endNote: '一身上の都合により退社', summary: '製造ラインの品質データ分析を担当。' },
       ],
       education: [
-        { institution: '東京都立日比谷高等学校', startDate: '2007-04', endDate: '2010-03' },
-        { institution: '京都大学', area: '工学部 情報学科', startDate: '2010-04', endDate: '2014-03' },
-        { institution: '京都大学大学院', area: '情報学研究科', studyType: '修士課程', startDate: '2016-04', endDate: '2018-03' },
+        { institution: '架空区立見本高等学校', startDate: '2007-04', endDate: '2010-03' },
+        { institution: '見本大学', area: '工学部 情報学科', startDate: '2010-04', endDate: '2014-03' },
+        { institution: '見本大学大学院', area: '情報学研究科', studyType: '修士課程', startDate: '2016-04', endDate: '2018-03' },
       ],
       skills: [{ name: '機械学習', keywords: ['Python', 'PyTorch', 'ベイズ統計'] }],
       languages: [{ language: '日本語', code: 'ja', native: true }, { language: '英語', code: 'en', cefr: { listening: 'B2', reading: 'C1', spokenInteraction: 'B2', spokenProduction: 'B1', writing: 'B2' } }],
-      certificates: [{ name: '基本情報技術者試験 合格', issuer: 'IPA', date: '2013-10' }, { name: 'TOEIC Listening & Reading Test 865点 取得', date: '2019-06' }],
+      certificates: [{ name: '見本情報処理技術者試験 合格', issuer: '見本情報処理推進協会', date: '2013-10' }, { name: '見本英語コミュニケーションテスト 865点 取得', date: '2019-06' }],
       meta: { polyglotcv: { locale: 'ja-JP', layout: 'jp-rirekisho' } },
     },
     ko: {
       basics: {
-        name: '김지우', altName: 'Kim Jiwoo', label: '백엔드 개발자', email: 'jiwoo.kim@example.kr', phone: '+82 10-1234-5678',
+        name: '남궁하린', altName: 'Namgung Harin', label: '백엔드 개발자', email: 'harin.namgung@example.com', // no phone: Korea has no published fictitious range
         summary: '결제 시스템과 대용량 트래픽 처리 경험을 갖춘 8년 차 백엔드 개발자입니다. 안정성과 관측 가능성을 중시하며, 팀의 코드 리뷰 문화를 이끌어 왔습니다.',
-        location: { address: '서울특별시 마포구 월드컵북로 396', postalCode: '03925', countryCode: 'KR' }, profiles: [],
+        location: { address: '서울특별시 가상구 예시로 123', postalCode: '00000', countryCode: 'KR' }, profiles: [],
         application: {
           position: '백엔드 개발 (결제 플랫폼)', applicantType: 'experienced',
           motivation: '안정적인 결제 경험이 곧 신뢰라고 믿습니다. 대용량 결제 승인 시스템을 운영한 경험을 살려 귀사 결제 플랫폼의 가용성과 확장성을 높이는 데 기여하고 싶습니다.',
@@ -219,14 +228,14 @@
         },
       },
       work: [
-        { name: '주식회사 한빛페이', department: '결제플랫폼팀', position: '선임 개발자', startDate: '2021-03', summary: '결제 승인 API 설계 및 운영', highlights: ['초당 처리량 3배 향상', '장애 대응 프로세스 수립'] },
-        { name: '누리소프트', position: '개발자', startDate: '2017-01', endDate: '2021-02', highlights: ['사내 배포 자동화 도구 개발'] },
+        { name: '주식회사 가나다페이', department: '결제플랫폼팀', position: '선임 개발자', startDate: '2021-03', summary: '결제 승인 API 설계 및 운영', highlights: ['초당 처리량 3배 향상', '장애 대응 프로세스 수립'] },
+        { name: '라마바소프트', position: '개발자', startDate: '2017-01', endDate: '2021-02', highlights: ['사내 배포 자동화 도구 개발'] },
       ],
       education: [
-        { institution: '한국대학교', area: '컴퓨터공학', studyType: '학사', level: 'bachelor', startDate: '2011-03', endDate: '2017-02', status: 'completed' },
-        { institution: '한국데이터산업진흥원', area: '빅데이터 분석 실무 과정', level: 'nonFormal', startDate: '2019-03', endDate: '2019-05', credits: '120시간', summary: 'Spark 기반 대용량 데이터 처리' },
+        { institution: '가나다대학교', area: '컴퓨터공학', studyType: '학사', level: 'bachelor', startDate: '2011-03', endDate: '2017-02', status: 'completed' },
+        { institution: '가나다데이터교육원', area: '빅데이터 분석 실무 과정', level: 'nonFormal', startDate: '2019-03', endDate: '2019-05', credits: '120시간', summary: 'Spark 기반 대용량 데이터 처리' },
       ],
-      certificates: [{ name: '정보처리기사', issuer: '한국산업인력공단', number: '16201012345A', date: '2016-08-19' }, { name: 'SQL 개발자 (SQLD)', issuer: '한국데이터산업진흥원', number: 'SQLD-034512', date: '2018-04' }],
+      certificates: [{ name: '가나다 정보처리 기사', issuer: '가나다자격평가원', number: '16201012345A', date: '2016-08-19' }, { name: '가나다 데이터베이스 실무자', issuer: '가나다데이터교육원', number: 'DB-034512', date: '2018-04' }],
       skills: [{ name: '백엔드', keywords: ['Java', 'Kotlin', 'Spring', 'PostgreSQL'] }],
       languages: [{ language: '한국어', code: 'ko', native: true }, { language: '영어', code: 'en', cefr: { listening: 'B2', reading: 'C1', spokenInteraction: 'B2', spokenProduction: 'B2', writing: 'B2' } }],
       projects: [{ name: '오픈소스 결제 SDK', startDate: '2022-05', roles: ['메인테이너'], description: 'Kotlin 결제 SDK 개발 및 유지보수' }],
@@ -234,40 +243,40 @@
     },
     de: {
       basics: {
-        name: 'Jonas Weber', label: 'Wirtschaftsinformatiker', email: 'jonas.weber@example.de', phone: '+49 151 23456789', nationalities: ['DE'],
-        location: { address: 'Lindenstraße 14', postalCode: '50674', city: 'Köln', countryCode: 'DE' }, profiles: [],
+        name: 'Jonas Weber', label: 'Wirtschaftsinformatiker', email: 'jonas.weber@example.com', phone: '+49 30 23125 456', nationalities: ['DE'],
+        location: { address: 'Fiktivweg 7', postalCode: '00000', city: 'Berlin', countryCode: 'DE' }, profiles: [],
       },
       work: [
-        { name: 'Rheinland Logistik GmbH', position: 'IT-Projektleiter', location: 'Köln', startDate: '2021-04', highlights: ['Einführung eines Lagerverwaltungssystems an sechs Standorten', 'Leitung eines Teams von acht Personen'] },
+        { name: 'Beispiel Logistik GmbH', position: 'IT-Projektleiter', location: 'Berlin', startDate: '2021-04', highlights: ['Einführung eines Lagerverwaltungssystems an sechs Standorten', 'Leitung eines Teams von acht Personen'] },
         { position: 'Elternzeit', startDate: '2020-06', endDate: '2021-03' },
-        { name: 'Datenwerk AG', position: 'Junior Consultant SAP', location: 'Düsseldorf', startDate: '2017-10', endDate: '2020-05', highlights: ['Beratung von Mittelstandskunden bei der Migration auf S/4HANA'] },
+        { name: 'Beispieldaten AG', position: 'Junior Consultant SAP', location: 'Düsseldorf', startDate: '2017-10', endDate: '2020-05', highlights: ['Beratung von Mittelstandskunden bei der Migration auf S/4HANA'] },
       ],
       education: [
-        { institution: 'Universität zu Köln', area: 'Wirtschaftsinformatik', studyType: 'B.Sc.', startDate: '2013-10', endDate: '2017-09', score: '1,7' },
-        { institution: 'Gymnasium Kreuzgasse, Köln', studyType: 'Abitur', endDate: '2013-06', score: '2,1' },
+        { institution: 'Beispiel-Universität Köln', area: 'Wirtschaftsinformatik', studyType: 'B.Sc.', startDate: '2013-10', endDate: '2017-09', score: '1,7' },
+        { institution: 'Beispiel-Gymnasium, Köln', studyType: 'Abitur', endDate: '2013-06', score: '2,1' },
       ],
-      certificates: [{ name: 'PRINCE2 Foundation', issuer: 'PeopleCert', date: '2019-02' }],
+      certificates: [{ name: 'Zertifikat Projektmanagement (Grundstufe)', issuer: 'Beispiel-Akademie für Projektmanagement', date: '2019-02' }],
       skills: [{ name: 'EDV', keywords: ['SAP S/4HANA', 'SQL', 'Python'] }, { name: 'Führerschein', keywords: ['Klasse B'] }],
       languages: [{ language: 'Deutsch', code: 'de', native: true }, { language: 'Englisch', code: 'en', cefr: { listening: 'C1', reading: 'C1', spokenInteraction: 'C1', spokenProduction: 'C1', writing: 'B2' } }],
-      volunteer: [{ organization: 'Tafel Köln e. V.', position: 'Ehrenamtlicher Fahrer', startDate: '2015' }],
+      volunteer: [{ organization: 'Lebensmittelhilfe Beispielstadt e. V.', position: 'Ehrenamtlicher Fahrer', startDate: '2015' }],
       interests: [{ name: 'Rennradfahren' }, { name: 'Fotografie' }],
-      meta: { polyglotcv: { locale: 'de-DE', layout: 'de-lebenslauf', signaturePlace: 'Köln' } },
+      meta: { polyglotcv: { locale: 'de-DE', layout: 'de-lebenslauf', signaturePlace: 'Berlin' } },
     },
     us: {
       basics: {
         name: 'María José Rodríguez', label: 'IT Specialist', email: 'mj.rodriguez@example.com', phone: '+1 202 555 0143',
         summary: 'IT specialist with 12 years of experience in information security, cloud migration and help-desk operations for federal and state agencies.',
-        location: { address: '1200 Example Ave NW, Apt 5', city: 'Washington', region: 'DC', postalCode: '20005', countryCode: 'US' }, profiles: [],
+        location: { address: '1200 Example Ave NW, Apt 5', city: 'Washington', region: 'DC', postalCode: '00000', countryCode: 'US' }, profiles: [],
         application: { position: 'IT Specialist (INFOSEC), GS-2210-13', announcementNumber: 'ABC-26-12345-MP', citizenship: 'U.S. Citizen', veteransPreference: '5-point (TP)' },
       },
       work: [
         { name: 'U.S. Department of Example', department: 'Office of the CIO', position: 'IT Specialist (INFOSEC)', payGrade: 'GS-2210-12', location: 'Washington, DC', startDate: '2020-06', hoursPerWeek: 40, salary: '$117,962 per year', supervisor: { name: 'Alex Chen', phone: '(202) 555-0100', mayContact: 'yes' },
           summary: "Lead security engineer for the agency's cloud authorization program.", highlights: ['Led FedRAMP Moderate authorization for 14 cloud services, cutting the average time to an ATO from 11 to 6 months.', "Wrote the agency's continuous-monitoring playbook, adopted by 3 bureaus."] },
-        { name: 'State of Maryland, Department of Information Technology', position: 'Systems Administrator', location: 'Annapolis, MD', startDate: '2016-02', endDate: '2020-05', hoursPerWeek: 40, highlights: ['Migrated 220 servers to a hybrid cloud with no unplanned downtime.', 'Automated patching, raising compliance from 71% to 98%.'] },
-        { name: 'Bright Path Tutoring', position: 'Computer Lab Assistant', employmentType: 'Part-time', location: 'Silver Spring, MD', startDate: '2012-09', endDate: '2016-01', hoursPerWeek: 20, supervisor: { name: 'Dana Lee', mayContact: 'no' }, highlights: ['Supported 300 students a week on Windows and macOS.'] },
+        { name: 'Example County Department of Information Technology', position: 'Systems Administrator', location: 'Annapolis, MD', startDate: '2016-02', endDate: '2020-05', hoursPerWeek: 40, highlights: ['Migrated 220 servers to a hybrid cloud with no unplanned downtime.', 'Automated patching, raising compliance from 71% to 98%.'] },
+        { name: 'Example Learning Center', position: 'Computer Lab Assistant', employmentType: 'Part-time', location: 'Silver Spring, MD', startDate: '2012-09', endDate: '2016-01', hoursPerWeek: 20, supervisor: { name: 'Dana Lee', mayContact: 'no' }, highlights: ['Supported 300 students a week on Windows and macOS.'] },
       ],
-      education: [{ institution: 'University of Maryland Global Campus', location: 'Adelphi, MD', studyType: 'Bachelor of Science', area: 'Cybersecurity Management and Policy', endDate: '2015-12', score: '3.8/4.0', credits: '120 semester hours' }],
-      certificates: [{ name: 'CISSP', issuer: 'ISC2', number: '123456', date: '2019-03' }, { name: 'AWS Certified Solutions Architect – Associate', issuer: 'Amazon Web Services', date: '2022-08' }],
+      education: [{ institution: 'Example State University', location: 'Adelphi, MD', studyType: 'Bachelor of Science', area: 'Cybersecurity Management and Policy', endDate: '2015-12', score: '3.8/4.0', credits: '120 semester hours' }],
+      certificates: [{ name: 'Certified Example Security Professional (CESP)', issuer: 'Example Security Certification Council', number: '123456', date: '2019-03' }, { name: 'Example Cloud Solutions Architect – Associate', issuer: 'Example Cloud Institute', date: '2022-08' }],
       skills: [{ name: 'Security', keywords: ['NIST SP 800-53', 'FedRAMP', 'Splunk', 'Zero Trust'] }, { name: 'Cloud', keywords: ['AWS', 'Azure', 'Terraform'] }],
       languages: [{ language: 'English', code: 'en', native: true }, { language: 'Spanish', code: 'es', native: true }],
       awards: [{ title: 'Special Act Award', awarder: 'U.S. Department of Example', date: '2023-09' }],

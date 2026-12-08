@@ -34,10 +34,10 @@
     '382 383 385 386 387 389 420 421 423 500 501 502 503 504 505 506 507 508 509 590 591 592 593 594 595 596 597 598 599 670 672 673 674 675 676 677 678 679 680 681 682 ' +
     '683 685 686 687 688 689 690 691 692 800 808 850 852 853 855 856 870 878 880 881 882 883 886 888 960 961 962 963 964 965 966 967 968 970 971 972 973 974 975 976 977 ' +
     '979 992 993 994 995 996 998').split(' '));
-  /** "+31 6 1234 5678" → { cc: '31', number: '612345678' }; null when not in international form. */
+  /** "+44 7700 900123" → { cc: '44', number: '7700900123' }; null when not in international form. */
   const regionOf = (locale) => { try { return new Intl.Locale(locale).maximize().region; } catch (e) { return undefined; } };
   /** Split a phone number into country calling code + national significant number, as Europass and HR Open need.
-   *  Numbers written in national form ("06 1234 5678", "(020) 7946 0018") are interpreted for the person's country
+   *  Numbers written in national form ("07700 900123", "(020) 7946 0018") are interpreted for the person's country
    *  (location), else the region of the resume locale, using libphonenumber metadata (trunk prefixes, lengths).
    *  Returns null when the number cannot be placed with confidence. */
   function splitPhone(p, opts = {}) {

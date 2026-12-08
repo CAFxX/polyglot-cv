@@ -79,8 +79,12 @@ for (const sample of ['en', 'ar', 'ja', 'ko', 'de', 'us']) {
     check(res.rt[id].source.length > 0 && same((x) => id === 'europass' && (x.basics.givenName || x.basics.familyName) ? [x.basics.givenName, x.basics.familyName] : x.basics.name) && same((x) => x.basics.email || '') && same((x) => x.work.map((w) => [w.position, w.name || '', w.startDate, w.endDate || ''])) && same((x) => x.education.map((e) => [e.institution, e.startDate])),
       `${id}: name/email/work/education survive round-trip (detected as ${res.rt[id].source})`);
     check(same((x) => x.languages.map((l) => [l.native || false, JSON.stringify(l.cefr || {})])), `${id}: languages (native + CEFR) survive`);
+    // A number in national form (07700 900123) is kept as written, or comes back in international form
+    // (+44 7700 900123 from Europass): then the national significant number must survive with a calling code.
     const digits = (x) => (x.basics.phone || '').replace(/\D/g, '');
-    check(same(digits), `${id}: phone survives (${res.orig.basics.phone || '—'} → ${b.basics.phone || '—'})`);
+    const national = !/^\s*(\+|00)/.test(a.basics.phone || '');
+    const phoneOk = same(digits) || (national && !!digits(a) && /^\+/.test(b.basics.phone || '') && digits(b).endsWith(digits(a).replace(/^0/, '')));
+    check(phoneOk, `${id}: phone survives (${a.basics.phone || '—'} → ${b.basics.phone || '—'})`);
     const counts = (x) => ['projects', 'awards', 'interests', 'references', 'certificates', 'publications', 'volunteer', 'skills'].map((k) => k + ':' + (x[k] || []).length).join(' ');
     check(same(counts), `${id}: every section survives (${counts(b)})`);
     check(same((x) => [(x.awards || []).map((a) => a.title), (x.projects || []).map((p) => p.name), (x.interests || []).map((i) => i.name), (x.references || []).map((r) => r.name)]), `${id}: awards/projects/interests/references content survives`);
@@ -94,7 +98,7 @@ const torture = await page.evaluate(async () => {
   const empty = await PCV.pdf.build(PCV.model.empty());
   const m = PCV.model.normalize({
     basics: { name: 'Aroha', label: 'सॉफ़्टवेयर इंजीनियर · מהנדסת תוכנה', summary: 'ภาษาไทยไม่มีการเว้นวรรคระหว่างคำซึ่งต้องตัดบรรทัดอย่างถูกต้องตามพจนานุกรม และ한국어도 지원합니다. Ελληνικά επίσης. 🙂\n\nhttps://example.org/a/very/long/path/that/does/not/contain/any/spaces/at/all/and/must/still/wrap/somewhere/safely/index.html', location: { countryCode: 'NZ' } },
-    work: [{ position: 'Kaitiaki (guardian) of a community garden' }, { position: 'ⴰⵙⵍⵎⴰⴷ ⵏ ⵜⵎⴰⵣⵉⵖⵜ', name: 'Tifinagh: no bold weight exists, so bold is synthetic' }, { name: 'שלום בע״מ', position: 'מפתחת', startDate: '2015' }, { position: 'Freelance', startDate: '2001-02-03', endDate: '2001-02-03' }],
+    work: [{ position: 'Kaitiaki (guardian) of a community garden' }, { position: 'ⴰⵙⵍⵎⴰⴷ ⵏ ⵜⵎⴰⵣⵉⵖⵜ', name: 'Tifinagh: no bold weight exists, so bold is synthetic' }, { name: 'דוגמה בע״מ', position: 'מפתחת', startDate: '2015' }, { position: 'Freelance', startDate: '2001-02-03', endDate: '2001-02-03' }],
     education: [{ area: 'Self-taught' }],
     languages: [{ language: 'te reo Māori', code: 'mi', native: true }, { language: 'English', code: 'en', native: true }, { language: 'NZ Sign Language', code: 'nzs' }],
     meta: { polyglotcv: { locale: 'mi-NZ' } },
@@ -123,16 +127,16 @@ const LAYOUT_CASES = [
   ['jp-rirekisho-ja', 'jp-rirekisho', 'ja', null, ['履歴書', '日現在', 'ふりがな', 'さとうはなこ', '氏名', '※性別', '現住所', '連絡先', '学歴・職歴（各別にまとめて書く）', '学歴', '職歴', '入学', '卒業', '修了', '入社', '一身上の都合により退社', '現在に至る', '以上', '免許・資格', '志望の動機、特技、好きな学科、アピールポイントなど', '本人希望記入欄', '※「性別」欄：記載は任意です。'], ['Hanako', 'pronouns'], 2],
   ['jp-rirekisho-era', 'jp-rirekisho', 'ja', { meta: { polyglotcv: { calendar: 'japanese', documentDate: '2026-12-08' } }, basics: { gender: '女性', birthDate: '1992-06-15' } }, ['令和8年12月8日現在', '平成4年6月15日生', '（満34歳）', '女性', '平成19', '令和元'], [], 2],
   ['jp-rirekisho-overflow', 'jp-rirekisho', 'ja', { overflow: 12 }, ['学歴・職歴（続き）', '株式会社第12', '以上'], [], 3],
-  ['jp-rirekisho-rtl', 'jp-rirekisho', 'ar', null, ['履歴書', 'ليلى حداد', 'شركة نجمة للتقنية'], [], 2],
+  ['jp-rirekisho-rtl', 'jp-rirekisho', 'ar', null, ['履歴書', 'ليلى حداد', 'شركة المثال للتقنية'], [], 2],
   ['jp-shokumu-ja', 'jp-shokumu', 'ja', null, ['職務経歴書', '佐藤 花子', '■職務要約', '■職務経歴', '期間', '業務内容', '株式会社テスト工業（正社員）', '（2年0ヶ月）', '【実績】', '退職理由：一身上の都合により退社', '■活かせる能力', '■語学力', '■資格・免許', '■自己PR', '以上', '株式会社サンプル'], ['■略歴', 'さとう', '性別'], 1],
   ['jp-shokumu-career', 'jp-shokumu', 'ja', { meta: { polyglotcv: { jpOrder: 'career', calendar: 'japanese', documentDate: '2026-12-08' } }, basics: { application: { position: 'データサイエンティスト' } }, work: [{ name: '株式会社サンプル', category: 'データ分析', startDate: '2018-04', description: '製造業向けソフトウェアの開発（従業員120人）' }, { name: '株式会社テスト工業', category: '品質管理', startDate: '2014-04', endDate: '2016-03' }] }, ['■応募職種', '■略歴', '平成26年4月～平成28年3月', '【データ分析】', '【品質管理】', '事業内容：製造業向けソフトウェアの開発（従業員120人）', '（8年9ヶ月）'], [], null],
-  ['kr-standard-ko', 'kr-standard', 'ko', { basics: { birthDate: '1993-02-01', gender: '여성', nationalities: ['KR'] } }, ['응시원서[이력서 포함]', '구분', '신입( ), 경력(○)', '지원직무', '접수번호', '지원자 성명', '(한글) 김지우', '(영문) Kim Jiwoo', '(현거주지)', '연락처', '(휴대전화) +82 10-1234-5678', '전자우편', '경력사항', '회사명', '업무(직무내용)', '직급', '근무기간(연, 월)', '자격명', '자격증번호', '발급기관', '취득일자', '학력사항', '학력(■표시)', '졸업 여부(■표시)', '■ 대학교', '컴퓨터공학', '■ 졸업', '훈련/교육명', '훈련/교육내용', '교육시간(학점)', '120시간', '보훈번호', '장애종별', '장애인 등록번호', '□ 기본 사항', '1. 주요 경력사항', '주요업무실적', '(50개월)', '2. 자격증 보유 현황', '자격종목', '합격년월일', '2016.8.19.', '3. 직업훈련 및 기타 교육', '□ 필요시 추가사항', '4. 기타 실적, 능력 등', '자기소개서', '1. 우리 회사를 지원한 동기와 포부에 대해 기술하여 주십시오.', '안정적인 결제 경험이 곧 신뢰라고 믿습니다.'], ['1993', '여성', '생년월일', '성별', '사진', '한국대학교', '위 사항은', '(서명)', '4. 취업지원대상자 여부', '5. 저소득층 여부'], 3],
-  ['kr-standard-blind', 'kr-standard', 'ko', { meta: { polyglotcv: { blind: true } } }, ['응시원서[이력서 포함]', '훈련/교육명', '빅데이터 분석 실무', 'Spark 기반 대용량 데이터 처리'], ['학력사항', '한국대학교', '컴퓨터공학'], 3],
-  ['kr-standard-extras', 'kr-standard', 'ko', { basics: { application: { applicantType: 'new', veteranNumber: '12-345678', disability: { type: '지체', degree: '심하지 않은 장애', number: '1234-56' }, lowIncome: 'singleParent', collaboration: '팀 간 장애 대응 훈련을 함께 설계했습니다.' } }, publications: [{ name: '결제 시스템의 장애 격리', publisher: '한국정보과학회', releaseDate: '2023-06-15', summary: '서킷 브레이커 설계 사례' }], awards: [{ title: '사내 해커톤 대상', awarder: '주식회사 한빛페이', date: '2022-11' }] }, ['신입(○), 경력( )', '4. 취업지원대상자 여부', '12-345678', '5. 장애인 여부', '심하지 않은 장애', '1. 연구실적', '한국정보과학회', '2023.6.15.', '1-1. 연구실적별 주요내용', '3. 수상 실적', '사내 해커톤 대상', '5. 저소득층 여부', '｢한부모가족지원법｣ 상 보호대상자', '팀 간 장애 대응 훈련을 함께 설계했습니다.'], [], null],
+  ['kr-standard-ko', 'kr-standard', 'ko', { basics: { birthDate: '1993-02-01', gender: '여성', nationalities: ['KR'] } }, ['응시원서[이력서 포함]', '구분', '신입( ), 경력(○)', '지원직무', '접수번호', '지원자 성명', '(한글) 남궁하린', '(영문) Namgung Harin', '(현거주지)', '연락처', '(휴대전화)', '전자우편', '경력사항', '회사명', '업무(직무내용)', '직급', '근무기간(연, 월)', '자격명', '자격증번호', '발급기관', '취득일자', '학력사항', '학력(■표시)', '졸업 여부(■표시)', '■ 대학교', '컴퓨터공학', '■ 졸업', '훈련/교육명', '훈련/교육내용', '교육시간(학점)', '120시간', '보훈번호', '장애종별', '장애인 등록번호', '□ 기본 사항', '1. 주요 경력사항', '주요업무실적', '(50개월)', '2. 자격증 보유 현황', '자격종목', '합격년월일', '2016.8.19.', '3. 직업훈련 및 기타 교육', '□ 필요시 추가사항', '4. 기타 실적, 능력 등', '자기소개서', '1. 우리 회사를 지원한 동기와 포부에 대해 기술하여 주십시오.', '안정적인 결제 경험이 곧 신뢰라고 믿습니다.'], ['1993', '여성', '생년월일', '성별', '사진', '가나다대학교', '위 사항은', '(서명)', '4. 취업지원대상자 여부', '5. 저소득층 여부'], 3],
+  ['kr-standard-blind', 'kr-standard', 'ko', { meta: { polyglotcv: { blind: true } } }, ['응시원서[이력서 포함]', '훈련/교육명', '빅데이터 분석 실무', 'Spark 기반 대용량 데이터 처리'], ['학력사항', '가나다대학교', '컴퓨터공학'], 3],
+  ['kr-standard-extras', 'kr-standard', 'ko', { basics: { application: { applicantType: 'new', veteranNumber: '12-345678', disability: { type: '지체', degree: '심하지 않은 장애', number: '1234-56' }, lowIncome: 'singleParent', collaboration: '팀 간 장애 대응 훈련을 함께 설계했습니다.' } }, publications: [{ name: '결제 시스템의 장애 격리', publisher: '가나다정보학회', releaseDate: '2023-06-15', summary: '서킷 브레이커 설계 사례' }], awards: [{ title: '사내 해커톤 대상', awarder: '주식회사 가나다페이', date: '2022-11' }] }, ['신입(○), 경력( )', '4. 취업지원대상자 여부', '12-345678', '5. 장애인 여부', '심하지 않은 장애', '1. 연구실적', '가나다정보학회', '2023.6.15.', '1-1. 연구실적별 주요내용', '3. 수상 실적', '사내 해커톤 대상', '5. 저소득층 여부', '｢한부모가족지원법｣ 상 보호대상자', '팀 간 장애 대응 훈련을 함께 설계했습니다.'], [], null],
   ['us-federal-us', 'us-federal', 'us', { basics: { birthDate: '1985-04-02', gender: 'Female', pronouns: 'she/her', nationalities: ['US'] } }, ['María José Rodríguez', 'Work Experience', '06/2020 – Present', '40 hours per week', 'GS-2210-12', 'Supervisor: Alex Chen', 'may contact: Yes', 'Education', 'Credits: 120 semester hours', 'Certifications and Licenses', 'Citizenship: U.S. Citizen', 'Page 1 of'], ['1985', 'Female', 'she/her'], null],
   ['us-federal-long', 'us-federal', 'us', { long: true }, ['Work Experience'], [], null],
   ['us-federal-rtl', 'us-federal', 'ar', null, ['ليلى حداد', 'Work Experience'], [], 1],
-  ['de-lebenslauf-de', 'de-lebenslauf', 'de', { photo: true }, ['Lebenslauf', 'Persönliche Daten', 'Anschrift', 'Berufserfahrung', 'seit 04/2021', '10/2017 – 05/2020', 'Ausbildung', 'Note: 1,7', 'Sprachen', 'Muttersprache', 'Ort, Datum', 'Köln,', 'Unterschrift'], [], null],
+  ['de-lebenslauf-de', 'de-lebenslauf', 'de', { photo: true }, ['Lebenslauf', 'Persönliche Daten', 'Anschrift', 'Berufserfahrung', 'seit 04/2021', '10/2017 – 05/2020', 'Ausbildung', 'Note: 1,7', 'Sprachen', 'Muttersprache', 'Ort, Datum', 'Berlin,', 'Unterschrift'], [], null],
   ['de-lebenslauf-nosig', 'de-lebenslauf', 'de', { meta: { polyglotcv: { signature: false } } }, ['Lebenslauf'], ['Ort, Datum', 'Unterschrift'], null],
 ];
 for (const [file, layout, sample, patch, want, unwanted, pages] of LAYOUT_CASES) {
@@ -173,12 +177,14 @@ for (const [file, layout, sample, patch, want, unwanted, pages] of LAYOUT_CASES)
 }
 
 // LinkedIn "Get a copy of your data" export (synthetic, with the real headers)
+// (The Twitter handle contains a dot, which X does not allow, so the https://x.com/… URL the importer builds
+// cannot point at a real account.)
 const li = await page.evaluate(async () => {
   const { PCV } = window;
   const files = [
-    ['Profile.csv', 'First Name,Last Name,Maiden Name,Address,Birth Date,Headline,Summary,Industry,Zip Code,Geo Location,Twitter Handles,Websites,Instant Messengers\nAmaka,Okafor,,,Mar 4,Data engineer,"Builds pipelines, ""at scale"".",Software,,"Lagos, Nigeria",[amaka],"[PERSONAL:https://amaka.example.org,PORTFOLIO:https://x.example.org/a,b]",\n'],
-    ['Positions.csv', 'Company Name,Title,Description,Location,Started On,Finished On\nAcme &amp; Co,Engineer,"- Built X\n- Ran Y",Lagos,Feb 2021,\nOld Corp,Intern,Did things,,2019,Dec 2020\n'],
-    ['Education.csv', 'School Name,Start Date,End Date,Notes,Degree Name,Activities\nUniversity of Lagos,2015,2019,,BSc,Chess club\n'],
+    ['Profile.csv', 'First Name,Last Name,Maiden Name,Address,Birth Date,Headline,Summary,Industry,Zip Code,Geo Location,Twitter Handles,Websites,Instant Messengers\nAmaka,Okafor,,,Mar 4,Data engineer,"Builds pipelines, ""at scale"".",Software,,"Lagos, Nigeria",[amaka.example],"[PERSONAL:https://amaka.example.org,PORTFOLIO:https://x.example.org/a,b]",\n'],
+    ['Positions.csv', 'Company Name,Title,Description,Location,Started On,Finished On\nExample &amp; Co,Engineer,"- Built X\n- Ran Y",Lagos,Feb 2021,\nOld Example Corp,Intern,Did things,,2019,Dec 2020\n'],
+    ['Education.csv', 'School Name,Start Date,End Date,Notes,Degree Name,Activities\nLagoon Example University,2015,2019,,BSc,Chess club\n'],
     ['Languages.csv', 'Name,Proficiency\nIgbo,Native or bilingual proficiency\nFrench,Limited working proficiency\n'],
     ['Certifications.csv', 'Name,Url,Authority,Started On,Finished On,License Number\nCloud Cert,https://c.example,CloudOrg,Jan 2022,,ABC-1\n'],
     ['Email Addresses.csv', 'Email Address,Confirmed,Primary,Updated On\nold@example.org,Yes,No,1/1/20\namaka@example.org,Yes,Yes,1/1/24\n'],
@@ -191,7 +197,7 @@ const li = await page.evaluate(async () => {
 });
 console.log('\n== LinkedIn import', JSON.stringify(li));
 check(li.source === 'LinkedIn data export' && li.name === 'Amaka Okafor' && li.given === 'Amaka' && li.email === 'amaka@example.org' && li.url === 'https://amaka.example.org' && li.summary === 'Builds pipelines, "at scale".', 'LinkedIn export: profile, primary email, website, quoted CSV');
-check(JSON.stringify(li.work) === JSON.stringify([['Acme & Co', '2021-02', '', 2], ['Old Corp', '2019', '2020-12', 0]]) && li.edu === '2019' && li.native.join() === 'Igbo' && li.cert === 'CloudOrg|2022-01' && li.pub === '2023-03-05' && li.profiles === 2, 'LinkedIn export: positions, dates, languages, certifications (mapped by header), publications');
+check(JSON.stringify(li.work) === JSON.stringify([['Example & Co', '2021-02', '', 2], ['Old Example Corp', '2019', '2020-12', 0]]) && li.edu === '2019' && li.native.join() === 'Igbo' && li.cert === 'CloudOrg|2022-01' && li.pub === '2023-03-05' && li.profiles === 2, 'LinkedIn export: positions, dates, languages, certifications (mapped by header), publications');
 
 // WebMCP tools for agents
 const mcp = await page.evaluate(async () => {
@@ -223,7 +229,7 @@ const mf = await page.evaluate(() => {
   return { name: m.basics.name, work: m.work.length, edu: m.education.length, skills: m.skills.length, email: m.basics.email, city: m.basics.location.city };
 });
 console.log('\n== microformats-only import', mf);
-check(mf.name === 'Nguyễn Minh Khai' && mf.work === 3 && mf.edu === 2 && mf.email && mf.city === 'Rotterdam', 'h-resume microformats parsed without embedded JSON');
+check(mf.name === 'Nguyễn Minh Khai' && mf.work === 3 && mf.edu === 2 && mf.email && mf.city === 'Bristol', 'h-resume microformats parsed without embedded JSON');
 
 // Validation of every generated file. In the browser (js/validate.js) always; with the reference validators when
 // configured (each optional, like PDFA_CHECK):
