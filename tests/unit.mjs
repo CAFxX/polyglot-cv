@@ -454,14 +454,14 @@ test('master text in several languages: setText, getText, materialize', () => {
   const summary0 = doc.basics.summary;
   // setText stores the text under the language subtag; getText falls back to the master text
   assert(C.setText(doc, 'basics.summary', 'ja', '橋梁設計の構造技術者。'), 'set ja summary');
-  eq(doc.meta.polyglotcv.i18n, { ja: { 'basics.summary': { text: '橋梁設計の構造技術者。', from: summary0 } } }, 'remembers the master text it was made from');
+  eq(doc.meta.polyglotcv.i18n, { 'ja-jpan': { 'basics.summary': { text: '橋梁設計の構造技術者。', from: summary0 } } }, 'remembers the master text it was made from');
   eq(C.getText(doc, 'basics.summary', 'ja'), { text: '橋梁設計の構造技術者。', translated: true, stale: false });
-  eq(C.getText(doc, 'basics.summary', 'ja-JP'), { text: '橋梁設計の構造技術者。', translated: true, stale: false }, 'locale → language subtag');
+  eq(C.getText(doc, 'basics.summary', 'ja-JP'), { text: '橋梁設計の構造技術者。', translated: true, stale: false }, 'locale → language + script');
   eq(C.getText(doc, 'basics.summary', 'de'), { text: summary0, translated: false, stale: false }, 'no German: master text');
   eq(C.getText(doc, 'basics.summary', 'en'), { text: summary0, translated: true, stale: false }, 'primary language: the master text');
   assert(C.setText(doc, item, 'ja-JP', 'パラメトリック設計を導入'), 'set ja bullet');
   assert(C.setText(doc, `work[${w.id}].position`, 'ja', '主任構造技術者'), 'set ja position');
-  eq(Object.keys(doc.meta.polyglotcv.i18n), ['ja'], 'stored by language subtag');
+  eq(Object.keys(doc.meta.polyglotcv.i18n), ['ja-jpan'], 'stored by language + script');
   // the ja CV materialises the Japanese text; the master and an en CV the English text
   const out = C.materialize(doc, ja);
   eq([out.basics.summary, out.work[0].highlights[1], out.work[0].position], ['橋梁設計の構造技術者。', 'パラメトリック設計を導入', '主任構造技術者']);
@@ -487,10 +487,10 @@ test('master text in several languages: setText, getText, materialize', () => {
     assert(!C.setText(doc, p, 'ja', 'x'), 'refused: ' + p);
   eq(JSON.stringify(doc.meta.polyglotcv.i18n), before, 'nothing stored');
   // a stored translation of a non-translatable field (e.g. from an imported file) is ignored
-  doc.meta.polyglotcv.i18n.ja['basics.name'] = '偽名';
+  doc.meta.polyglotcv.i18n['ja-jpan']['basics.name'] = '偽名';
   eq(C.materialize(doc, ja).basics.name, doc.basics.name, 'names are never translated');
   eq(C.getText(doc, 'basics.name', 'ja'), { text: doc.basics.name, translated: false, stale: false });
-  delete doc.meta.polyglotcv.i18n.ja['basics.name'];
+  delete doc.meta.polyglotcv.i18n['ja-jpan']['basics.name'];
   // a translation of a field the master leaves empty
   delete doc.work[0].summary;
   assert(C.setText(doc, `work[${w.id}].summary`, 'ja', '港湾の橋梁'));
@@ -499,11 +499,11 @@ test('master text in several languages: setText, getText, materialize', () => {
   // empty text removes the translation
   assert(C.setText(doc, `work[${w.id}].summary`, 'ja', ''));
   eq(C.getText(doc, `work[${w.id}].summary`, 'ja'), { text: '', translated: false, stale: false });
-  assert(!(`work[${w.id}].summary` in doc.meta.polyglotcv.i18n.ja), 'entry removed');
+  assert(!(`work[${w.id}].summary` in doc.meta.polyglotcv.i18n['ja-jpan']), 'entry removed');
   // the primary language edits the master itself
   assert(C.setText(doc, 'basics.label', 'en', 'Bridge engineer'));
   eq(doc.basics.label, 'Bridge engineer');
-  assert(!('en' in doc.meta.polyglotcv.i18n), 'no i18n for the primary language');
+  eq(Object.keys(doc.meta.polyglotcv.i18n), ['ja-jpan'], 'no i18n for the primary language');
   // overrides apply on top of the CV's language text
   C.setOverride(doc, ja, 'basics.summary', 'この応募向けの要約');
   eq(C.materialize(doc, ja).basics.summary, 'この応募向けの要約');
@@ -559,7 +559,7 @@ test('a CV in a language with no translations yet (Review Focus 5)', async () =>
   C.setText(doc, `education[${doc.education[0].id}].area`, 'ja', '構造工学');
   const back = C.migrate(JSON.parse(C.backup(doc)));
   eq(back, doc, 'backup round-trips with i18n');
-  eq(back.meta.polyglotcv.i18n.ja['basics.summary'].text, '要約');
+  eq(back.meta.polyglotcv.i18n['ja-jpan']['basics.summary'].text, '要約');
   eq(C.materialize(back, ja).education[0].area, '構造工学');
   const exported = PCV.formats.jsonresume.export(C.materialize(back, ja));
   assert(!exported.includes('i18n') && exported.includes('構造工学'), 'CV export has the ja text, no i18n');
@@ -607,7 +607,7 @@ test('translations go stale when the master text changes', () => {
   eq(C.staleOverrides(doc, ja).length, 1);
   eq(C.reviewCount(doc, ja), 2, 'stale override + stale translation');
   // a plain-string entry (no record of its master text) is accepted and never reported
-  doc.meta.polyglotcv.i18n.ja[`work[${w.id}].position`] = '主任';
+  doc.meta.polyglotcv.i18n['ja-jpan'][`work[${w.id}].position`] = '主任';
   eq(C.getText(doc, `work[${w.id}].position`, 'ja'), { text: '主任', translated: true, stale: false });
   eq(C.materialize(doc, ja).work[0].position, '主任');
   assert(!C.staleTranslations(doc, 'ja').some((s) => s.path.endsWith('.position')), 'plain string not reported');
@@ -620,6 +620,62 @@ test('translations go stale when the master text changes', () => {
   eq(C.staleTranslations(back, 'ja'), C.staleTranslations(doc, 'ja'));
   const out = JSON.stringify(C.materialize(back, ja));
   assert(!out.includes('"from"') && !out.includes('"i18n"') && !out.includes('Again.'), 'no translation records in the export');
+});
+
+test('translations are keyed by language and script', () => {
+  const C = PCV.cvs;
+  const keys = (d) => Object.keys(d.meta.polyglotcv.i18n || {});
+  // Chinese: Simplified and Traditional are different texts
+  const doc = C.migrate(PCV.model.sample('en'));
+  doc.meta.polyglotcv.locale = 'zh-Hans';
+  doc.basics.summary = '结构工程师。';
+  const hans = C.createCV(doc, { layout: 'default', locale: 'zh-CN' });
+  const hant = C.createCV(doc, { layout: 'default', locale: 'zh-Hant' });
+  const tw = C.createCV(doc, { layout: 'default', locale: 'zh-TW' });
+  for (const t of ['zh', 'zh-CN', 'zh-Hans', 'zh-SG']) eq(C.untranslated(doc, t), [], t + ' is the master script');
+  assert(C.untranslated(doc, 'zh-Hant').includes('basics.summary'), 'zh-Hant CV of a zh-Hans master is untranslated');
+  eq(C.untranslated(doc, 'zh-TW'), C.untranslated(doc, 'zh-Hant'));
+  eq(C.materialize(doc, hant).basics.summary, '结构工程师。', 'falls back to the master text until translated');
+  assert(C.setText(doc, 'basics.summary', 'zh-TW', '結構工程師。'));
+  eq(keys(doc), ['zh-hant']);
+  eq([C.materialize(doc, hant).basics.summary, C.materialize(doc, tw).basics.summary], ['結構工程師。', '結構工程師。'], 'its own text');
+  eq(C.materialize(doc, hans).basics.summary, '结构工程师。', 'the Simplified CV prints the master text');
+  eq(C.getText(doc, 'basics.summary', 'zh-Hant'), { text: '結構工程師。', translated: true, stale: false });
+  eq(C.getText(doc, 'basics.summary', 'zh-CN'), { text: '结构工程师。', translated: true, stale: false });
+  assert(!C.untranslated(doc, 'zh-HK').includes('basics.summary'), 'zh-HK is Traditional too');
+  C.setText(doc, 'basics.summary', 'zh-SG', '结构工程师，十二年经验。');
+  eq(doc.basics.summary, '结构工程师，十二年经验。', 'a Simplified tag edits the master');
+  eq(keys(doc), ['zh-hant']);
+  eq(C.staleTranslations(doc, 'zh-Hant').map((s) => s.path), ['basics.summary'], 'and the Traditional text is now stale');
+  eq(C.reviewCount(doc, tw), 1);
+  eq(C.reviewCount(doc, hans), 0);
+  // English: a regional CV of an English master needs no translation
+  const en = C.migrate(PCV.model.sample('en'));
+  en.meta.polyglotcv.locale = 'en';
+  const gb = C.createCV(en, { layout: 'default', locale: 'en-GB' });
+  for (const t of ['en', 'en-GB', 'en-US', 'en-Latn-IN']) eq(C.untranslated(en, t), [], t);
+  assert(C.setText(en, 'basics.label', 'en-GB', 'Bridge engineer'));
+  eq(en.basics.label, 'Bridge engineer', 'en-GB edits the master');
+  eq(keys(en), []);
+  eq(C.materialize(en, gb).basics.summary, en.basics.summary);
+  // Serbian: Cyrillic is the likely script; Latin is another text
+  en.meta.polyglotcv.locale = 'sr';
+  eq(C.untranslated(en, 'sr-RS'), []);
+  eq(C.untranslated(en, 'sr-Cyrl'), []);
+  assert(C.untranslated(en, 'sr-Latn').length > 0, 'sr-Latn needs a translation');
+  // a map stored under a bare language tag (hand-written file) is read, and written to, as that language + script
+  const d3 = C.migrate(PCV.model.sample('en'));
+  d3.meta.polyglotcv.i18n = { ja: { 'basics.summary': '要約' } };
+  const ja = C.createCV(d3, { layout: 'default', locale: 'ja-JP' });
+  eq(C.materialize(d3, ja).basics.summary, '要約');
+  assert(!C.untranslated(d3, 'ja').includes('basics.summary'));
+  C.setText(d3, 'basics.label', 'ja-JP', '構造技術者');
+  eq(keys(d3), ['ja'], 'no second map for the same language');
+  eq(C.materialize(d3, ja).basics.label, '構造技術者');
+  eq(C.migrate(JSON.parse(C.backup(d3))), d3, 'backup round-trips');
+  // anything that is not a tag Intl understands falls back to the bare lowercased language
+  const bad = C.createCV(d3, { layout: 'default', locale: 'ja_JP' });
+  eq(C.materialize(d3, bad).basics.summary, '要約', 'ja_JP read as ja');
 });
 
 const browser = await chromium.launch();
