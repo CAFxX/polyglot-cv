@@ -780,6 +780,14 @@
     finally { PDFObjectStream.withContextAndObjects = os; PDFCrossRefStream.create = xs; }
   }
 
+  /** Embedded copies are minified (the downloadable files stay readable): JSON re-serialised without spaces; XML and
+   *  HTML lose only indentation between tags (text content, including Europass's escaped rich text, is untouched). */
+  function minify(mime, text) {
+    if (/json/.test(mime)) { try { return JSON.stringify(JSON.parse(text)); } catch (e) { return text; } }
+    if (/html/.test(mime)) text = text.replace(/(<script type="application\/(?:ld\+)?json"[^>]*>)([\s\S]*?)(<\/script>)/g, (all, a, json, b) => { try { return a + JSON.stringify(JSON.parse(json)).replace(/</g, '\\u003c') + b; } catch (e) { return all; } });
+    if (/xml|html/.test(mime)) return text.replace(/>\s*\n\s*</g, '><').replace(/^\s+|\s+$/g, '');
+    return text;
+  }
   function attachmentsFor(model) {
     const F = PCV.formats;
     return [
@@ -788,7 +796,7 @@
       ['hropen', 'HR Open', 'HR Open Standards 4.3 candidate (JSON)'],
       ['jsonld', 'schema.org', 'schema.org Person (JSON-LD)'],
       ['hresume', 'hResume', 'hResume (HTML with microformats)'],
-    ].map(([id, standard, description]) => ({ id, name: F[id].pdfName || F[id].filename, standard, mime: F[id].mime, description, relationship: id === 'jsonresume' ? 'Source' : 'Alternative', data: F[id].export(model) }));
+    ].map(([id, standard, description]) => ({ id, name: F[id].pdfName || F[id].filename, standard, mime: F[id].mime, description, relationship: id === 'jsonresume' ? 'Source' : 'Alternative', data: minify(F[id].mime, F[id].export(model)) }));
   }
 
   function addXMP(doc, { title, author, description, locale, date, keywords, keywordText }) {

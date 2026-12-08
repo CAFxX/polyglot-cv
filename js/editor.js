@@ -279,6 +279,8 @@
   function render(root, model, onChange) {
     currentLayout = (model.meta && model.meta.polyglotcv && model.meta.polyglotcv.layout) || 'default';
     const scroll = root.scrollTop;
+    // Remember which groups are open: adding or moving an item re-renders the whole form.
+    const wasOpen = new Map([...root.querySelectorAll(':scope > details.group')].map((d) => [d.querySelector('summary').firstChild.textContent, d.open]));
     root.innerHTML = '';
     const b = model.basics;
     b.location = b.location || {};
@@ -302,6 +304,7 @@
     // drop transient UI flags
     PCV.model.ARRAYS.forEach((k) => (model[k] || []).forEach((it) => delete it.__open));
     (b.profiles || []).forEach((it) => delete it.__open);
+    root.querySelectorAll(':scope > details.group').forEach((d) => { const k = d.querySelector('summary').firstChild.textContent; if (wasOpen.has(k)) d.open = wasOpen.get(k); });
     root.scrollTop = scroll;
   }
 
