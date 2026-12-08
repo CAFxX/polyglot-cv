@@ -3,7 +3,10 @@
  * A *doc* is a JSON Resume (the master) whose meta.polyglotcv holds the master's settings plus:
  *   cvs[]   derived CVs: { id, title, applyingTo, createdFrom, settings, primaryName, nameSplit, include, show, order,
  *           overrides, application, reviewed } (see createCV)
- *   i18n    master text in other languages (Task 4)
+ *   i18n    master text in other languages: { lang: { path: text } }, lang = a language subtag ("ja"), path as below. The
+ *           master's own text is in its primary language (the language subtag of meta.polyglotcv.locale); a CV whose
+ *           settings.locale has another language prints that language's text where there is one, the master text
+ *           elsewhere (untranslated lists what is still missing). Only translatable fields (see TEMP_TRANSLATABLE).
  * Ids (internal; never exported): every entry of PCV.model.ARRAYS sections and of basics.profiles has `id`; each list of
  * strings (highlights, keywords, courses, roles) keeps its strings and gets a parallel id list in
  * `entry._ids[listName]`, one id per string, in the same order.
@@ -61,6 +64,11 @@
     certificates: { number: [DE, KR, USF] },
   };
 
+  /* TEMPORARY until Task 6 (PCV.fields translatable: true): the fields that may carry text in several languages. Names of
+   * people and organisations, dates, codes and URLs are never translatable. */
+  const TEMP_TRANSLATABLE = { basics: ['label', 'summary'], entry: ['position', 'area', 'studyType', 'summary', 'description'],
+    items: ['highlights'] };
+
   /* ---------- ids ---------- */
   const B36 = '0123456789abcdefghijklmnopqrstuvwxyz';
   function rand8() {
@@ -101,9 +109,13 @@
   }
 
   /* ---------- CV records ---------- */
-  const cvList = (doc) => {
+  /** doc.meta.polyglotcv, made when missing. */
+  const docMeta = (doc) => {
     doc.meta = U.isObj(doc.meta) ? doc.meta : {};
-    const s = (doc.meta.polyglotcv = U.isObj(doc.meta.polyglotcv) ? doc.meta.polyglotcv : M.defaults());
+    return (doc.meta.polyglotcv = U.isObj(doc.meta.polyglotcv) ? doc.meta.polyglotcv : M.defaults());
+  };
+  const cvList = (doc) => {
+    const s = docMeta(doc);
     if (!Array.isArray(s.cvs)) s.cvs = [];
     return s.cvs;
   };
@@ -215,15 +227,19 @@
   const orNull = (v) => (v === undefined ? null : v);
   const empty = (v) => v == null || v === '';
   const sameValue = (a, b) => (empty(a) && empty(b)) || same(a, b);
-  /** The master value at `path` (in language `lang` when the master holds that text), or undefined. */
+  /** The master value at `path` (its text in language `lang` when the master holds a translation), or undefined. */
   function readPath(doc, path, lang) {
-    const i18n = lang && doc.meta && U.isObj(doc.meta.polyglotcv) && doc.meta.polyglotcv.i18n;
-    if (U.isObj(i18n) && U.isObj(i18n[lang]) && typeof i18n[lang][path] === 'string') return i18n[lang][path];
     const at = locate(doc, path);
-    return at ? copyOf(at.obj[at.key]) : undefined;
+    if (!at) return undefined;
+    const t = translation(doc, path, lang);
+    return t !== undefined ? t : copyOf(at.obj[at.key]);
   }
-  /** Language of the master text a CV starts from (Task 4: the CV's language); null = the master's own text. */
-  const textLang = () => null;
+  /** Language of the master text a CV starts from: its own language when that is not the master's; null = the master's own
+   * text. */
+  const textLang = (doc, cv) => {
+    const l = langOf(cv && U.isObj(cv.settings) && cv.settings.locale);
+    return l && l !== primaryLang(doc) ? l : null;
+  };
   const masterNow = (doc, cv, path) => orNull(readPath(doc, path, textLang(doc, cv)));
 
   /** Tailors one field or list item for this CV. A new override remembers the master value it is made against; editing an
@@ -271,6 +287,83 @@
       if (!U.isObj(o) || !('value' in o)) continue;
       const at = fieldAt(m, path, true);
       if (at) at.obj[at.key] = copyOf(o.value);
+    }
+  }
+
+  /* ---------- translations ---------- */
+  /** Language subtag of a locale ("ja-JP" → "ja"); '' when there is none. */
+  const langOf = (locale) => (typeof locale === 'string' ? locale.trim().split(/[-_]/)[0].toLowerCase() : '');
+  /** The master's primary language (of meta.polyglotcv.locale). */
+  const primaryLang = (doc) => langOf((doc.meta && U.isObj(doc.meta.polyglotcv) && doc.meta.polyglotcv.locale) || M.defaults().locale);
+  /** "basics.summary", "work[w-abc].position", "work[w-abc].highlights[h-xyz]"… — a field that may have text per language. */
+  function translatable(path) {
+    const segs = parsePath(path);
+    if (!segs || segs.length !== 2) return false;
+    const [a, b] = segs;
+    if (a.key === 'basics') return a.id === undefined && b.id === undefined && TEMP_TRANSLATABLE.basics.includes(b.key);
+    if (!M.ARRAYS.includes(a.key) || a.id === undefined) return false;
+    return b.id === undefined ? TEMP_TRANSLATABLE.entry.includes(b.key) : TEMP_TRANSLATABLE.items.includes(b.key);
+  }
+  const i18nOf = (doc) => (doc.meta && U.isObj(doc.meta.polyglotcv) && U.isObj(doc.meta.polyglotcv.i18n) ? doc.meta.polyglotcv.i18n : {});
+  /** The stored text of `path` in `lang` (not the primary language), or undefined. Stored text of fields that are not
+   * translatable (e.g. from an imported file) is ignored. */
+  function translation(doc, path, lang) {
+    const l = langOf(lang), map = i18nOf(doc)[l];
+    if (!l || l === primaryLang(doc) || !U.isObj(map) || !translatable(path)) return undefined;
+    return typeof map[path] === 'string' ? map[path] : undefined;
+  }
+  /** The text of `path` in `lang` (a locale or language subtag): { text, translated }. In the primary language the master
+   * text (translated: true); in another language its stored text, else the master text with translated: false. */
+  function getText(doc, path, lang) {
+    const v = readPath(doc, path, lang);
+    const translated = langOf(lang) === primaryLang(doc) || (v !== undefined && translation(doc, path, lang) !== undefined);
+    return { text: typeof v === 'string' ? v : '', translated };
+  }
+  /** Stores the text of a translatable `path` in `lang`; in the primary language it edits the master itself. Empty text
+   * removes a translation (the field is untranslated again). False when the path is not translatable or not in the master. */
+  function setText(doc, path, lang, text) {
+    const l = langOf(lang);
+    const at = l && translatable(path) ? locate(doc, path) : null;
+    if (!at) return false;
+    const value = text == null ? '' : String(text);
+    if (l === primaryLang(doc)) { at.obj[at.key] = value; return true; }
+    const s = docMeta(doc);
+    s.i18n = U.isObj(s.i18n) ? s.i18n : {};
+    const map = (s.i18n[l] = U.isObj(s.i18n[l]) ? s.i18n[l] : {});
+    if (value) map[path] = value; else delete map[path];
+    if (!Object.keys(map).length) delete s.i18n[l];
+    if (!Object.keys(s.i18n).length) delete s.i18n;
+    return true;
+  }
+  /** Every translatable path of the master with its master value, in master order. */
+  function translatablePaths(doc) {
+    const out = [], b = U.isObj(doc.basics) ? doc.basics : {};
+    TEMP_TRANSLATABLE.basics.forEach((k) => out.push(['basics.' + k, b[k]]));
+    M.ARRAYS.forEach((sec) => (Array.isArray(doc[sec]) ? doc[sec] : []).forEach((e) => {
+      if (!U.isObj(e) || !e.id) return;
+      TEMP_TRANSLATABLE.entry.forEach((f) => out.push([`${sec}[${e.id}].${f}`, e[f]]));
+      TEMP_TRANSLATABLE.items.forEach((n) => {
+        const ids = U.isObj(e._ids) && e._ids[n];
+        if (Array.isArray(e[n]) && Array.isArray(ids)) e[n].forEach((t, i) => { if (ids[i]) out.push([`${sec}[${e.id}].${n}[${ids[i]}]`, t]); });
+      });
+    }));
+    return out;
+  }
+  /** Translatable paths whose master text is not empty and has no text in `lang` yet; [] for the primary language. */
+  function untranslated(doc, lang) {
+    const l = langOf(lang);
+    if (!l || l === primaryLang(doc)) return [];
+    return translatablePaths(doc).filter(([p, v]) => typeof v === 'string' && v.trim() && translation(doc, p, l) === undefined).map(([p]) => p);
+  }
+  /** The master text in language `lang` where there is some (step 1 of materialize); translations of entries or items no
+   * longer in the master are ignored. */
+  function applyLanguage(m, doc, lang) {
+    const map = i18nOf(doc)[lang];
+    if (!U.isObj(map)) return;
+    for (const [path, text] of Object.entries(map)) {
+      if (typeof text !== 'string' || !translatable(path)) continue;
+      const at = fieldAt(m, path, true);
+      if (at) at.obj[at.key] = text;
     }
   }
 
@@ -404,8 +497,9 @@
     if (cvId != null && !cv) throw new Error('Unknown CV: ' + cvId);
     const m = M.normalize(doc);
     const ms = m.meta.polyglotcv;
-    // 1. master text in the CV's language — Task 4
     if (cv) {
+      const lang = textLang(doc, cv);
+      if (lang) applyLanguage(m, doc, lang); // 1. master text in the CV's language
       const rec = cvRecord(U.deepCopy(cv));
       applyOverrides(m, rec); // 2. overrides
       select(m, rec); // 3. show / order (new entries not yet decided are shown: no show key)
@@ -515,6 +609,6 @@
   }
 
   PCV.cvs = { SCHEMA_VERSION, STORAGE_KEY, SENSITIVE, APPLICATION_KEYS, ensureIds, migrate, createCV, duplicateCV, renameCV, deleteCV,
-    readPath, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, pendingNew, reviewCount,
+    readPath, setText, getText, untranslated, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, pendingNew, reviewCount,
     materialize, backup, isBackup, load, save };
 })();
