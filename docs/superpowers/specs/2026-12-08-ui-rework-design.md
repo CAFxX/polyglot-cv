@@ -72,8 +72,8 @@ label, scope, which layouts print it, print position, translatable or not).
   the CV's language → overrides → selection/order → application text → layout data; everything the CV does not print
   (hidden entries, sensitive fields not included, other CVs, unused ◇ data) is stripped. Formats, layouts and
   validators keep working on a plain JSON Resume.
-- **Migration** *[call]*: an existing saved resume becomes the master; if its layout/settings differ from the default,
-  they also become one derived CV.
+- **Migration**: none — the owner decided old saved browser data is not migrated (it is ignored). Imported files are
+  converted as described under Import.
 
 ## Editing model — owner picked "typing goes to the master by default"
 - A persistent bar shows what is being edited: "Editing: Master CV" or "Editing: Acme · 履歴書 (ja)".
