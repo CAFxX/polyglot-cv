@@ -31,6 +31,9 @@ into `dist/polyglot-cv.html`.
   the output stays PDF/A-3u valid (embedded fonts, ToUnicode, no `.notdef`).
 
 ## Tests
+Unit tests (pure data-layer modules, no fonts, offline): `node tests/unit.mjs`. Add cases with `test(name, fn)`; `fn` runs in the page with `PCV`, `assert`, `eq`.
+
+End-to-end:
 ```bash
 node tests/e2e.mjs <outDir> <path to node_modules/@expo-google-fonts>
 ```

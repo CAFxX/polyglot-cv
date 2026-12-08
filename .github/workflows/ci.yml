@@ -63,6 +63,9 @@ jobs:
       - name: Build single-file app
         run: node tools/build-single.mjs
 
+      - name: Unit tests
+        run: node tests/unit.mjs
+
       - name: Tests (source) with every reference validator
         run: node tests/e2e.mjs test-out/source
 
