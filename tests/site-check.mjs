@@ -1,0 +1,51 @@
+// Checks a built site (tools/build-site.mjs) before it is deployed: served over HTTP with every other host blocked,
+// the app must build PDFs in many scripts and every layout without warnings, and must not try to contact any
+// third-party server (fonts come only from its own mirror).
+// Usage: node tests/site-check.mjs [siteDir]
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFileSync, existsSync, statSync } from 'node:fs';
+import { join, resolve, extname } from 'node:path';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const dir = resolve(process.argv[2] || 'site');
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.ttf': 'font/ttf', '.txt': 'text/plain', '.md': 'text/markdown' };
+const server = createServer((req, res) => {
+  let p = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (p.endsWith('/')) p += 'index.html';
+  const f = join(dir, p);
+  if (!f.startsWith(dir) || !existsSync(f) || !statSync(f).isFile()) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'content-type': types[extname(f)] || 'application/octet-stream' }); res.end(readFileSync(f));
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const origin = `http://127.0.0.1:${server.address().port}`;
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext();
+await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+const external = [], errors = [];
+await ctx.route((u) => !u.href.startsWith(origin), (r) => { external.push(r.request().url()); return r.abort(); });
+const page = await ctx.newPage();
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(origin + '/'); await page.waitForFunction(() => window.PCV && window.PCV.app);
+
+const result = await page.evaluate(async () => {
+  const { PCV } = window, out = [];
+  const many = PCV.model.sample('en');
+  many.basics.summary = 'हिन्दी · ไทย · עברית · العربية · 한국어 · 中文 · 日本語 · ⴰⵎⴰⵣⵉⵖ · ქართული · ᎣᏏᏲ · 🙂 ∑ ♫';
+  const cases = [['en', 'default'], ['ar', 'default'], ['ja', 'jp-rirekisho'], ['ja', 'jp-shokumu'], ['ko', 'kr-standard'], ['us', 'us-federal'], ['de', 'de-lebenslauf']];
+  for (const [k, layout] of cases) { const r = await PCV.pdf.build(PCV.model.sample(k), { layout }); out.push([k + '/' + layout, r.pages, r.warnings]); }
+  const r = await PCV.pdf.build(many, { layout: 'default' }); out.push(['many scripts', r.pages, r.warnings]);
+  return { out, sameOriginOnly: PCV.pdf.sameOriginOnly };
+});
+await browser.close(); server.close();
+
+let failed = !result.sameOriginOnly;
+console.log(result.sameOriginOnly ? 'ok   fonts restricted to the same origin' : 'FAIL the build is not marked same-origin');
+for (const [name, pages, warnings] of result.out) {
+  const ok = pages > 0 && warnings.length === 0; failed ||= !ok;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${pages} page(s)${warnings.length ? ' — ' + warnings.join(' | ') : ''}`);
+}
+if (external.length) { failed = true; console.log('FAIL third-party requests:\n  ' + [...new Set(external)].join('\n  ')); }
+else console.log('ok   no third-party requests');
+if (errors.length) { failed = true; console.log('FAIL page errors: ' + errors.join(' | ')); }
+process.exit(failed ? 1 : 0);

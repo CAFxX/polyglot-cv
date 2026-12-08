@@ -74,6 +74,10 @@
     /** Same-origin font mirror tried first (built into the deployed site by tools/build-site.mjs as
      *  fonts/mirror/<key>/<path>); absent from file:// and dev servers, where the CDN mirrors are used. */
     fontBase: /^https?:$/.test(location.protocol) ? new URL('fonts/mirror/', location.href).href : null,
+    /** The deployed site ships every font (tools/build-site.mjs adds <meta name="pcv-fonts" content="same-origin">):
+     *  then fonts come only from its own origin and no third-party server is ever contacted. Elsewhere (file://, dev
+     *  servers, deployments without the mirror) the public CDN mirrors are used. */
+    sameOriginOnly: !!document.querySelector('meta[name="pcv-fonts"][content="same-origin"]'),
   };
   /** Path of a source in the same-origin mirror: plain characters only (static hosts may redirect paths with "@",
    *  "[" or "%" escapes). tools/build-site.mjs writes the files under the same names. */
@@ -82,6 +86,7 @@
   function mirrors(src) {
     const k = src[0], p = src.slice(2), out = [];
     if (api.fontBase) out.push(api.fontBase + mirrorPath(src));
+    if (api.sameOriginOnly) return out;
     if (k === 'e') out.push('https://cdn.jsdelivr.net/npm/@expo-google-fonts/' + p, 'https://unpkg.com/@expo-google-fonts/' + p);
     else if (FT.pins[k]) {
       const [repo, sha] = FT.pins[k].split('@');

@@ -106,6 +106,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm
       - uses: actions/cache@v4
         with:
           path: .cache/fonts
@@ -116,6 +117,11 @@ jobs:
           node tools/build-agent-files.mjs
           node tools/build-single.mjs
           node tools/build-site.mjs portablecv.atarimae.dev
+      - name: Check the built site (same-origin fonts only, every layout and script)
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          node tests/site-check.mjs site
       - name: Deploy to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:

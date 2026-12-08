@@ -23,6 +23,9 @@ mkdirSync(site, { recursive: true }); mkdirSync(cache, { recursive: true });
 /* App and agent files */
 let html = readFileSync(join(root, 'dist', 'polyglot-cv.html'), 'utf8');
 html = html.replace('<link rel="describedby"', '<link rel="ard" href="/.well-known/ard.json" type="application/json">\n<link rel="describedby"');
+// Fonts only from this origin (the mirror below): the deployed app never contacts a CDN.
+html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="pcv-fonts" content="same-origin">');
+if (!html.includes('name="pcv-fonts"')) throw new Error('could not mark the build as same-origin fonts');
 writeFileSync(join(site, 'index.html'), html);
 cpSync(join(root, 'dist', 'polyglot-cv.html'), join(site, 'polyglot-cv.html'));
 for (const f of ['llms.txt', 'llms-full.txt', 'agents', 'schemas', 'skills', 'AGENTS.md', 'icons', 'manifest.webmanifest']) cpSync(join(root, f), join(site, f), { recursive: true });
