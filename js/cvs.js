@@ -1,0 +1,307 @@
+/* Document model: one master CV with derived CVs. Pure data layer (no DOM). Classic script; needs core.js and model.js.
+ *
+ * A *doc* is a JSON Resume (the master) whose meta.polyglotcv holds the master's settings plus:
+ *   cvs[]   derived CVs: { id, title, applyingTo, createdFrom, settings, primaryName, nameSplit, include, show, order,
+ *           overrides, application } (see createCV)
+ *   i18n    master text in other languages (Task 4)
+ * Ids (internal; never exported): every entry of PCV.model.ARRAYS sections and of basics.profiles has `id`; each list of
+ * strings (highlights, keywords, courses, roles) keeps its strings and gets a parallel id list in
+ * `entry._ids[listName]`, one id per string, in the same order.
+ * materialize(doc, cvId) turns the master or a CV into a plain JSON Resume for layouts, formats and exports.
+ */
+(function () {
+  'use strict';
+  const PCV = window.PCV, U = PCV.util, M = PCV.model;
+
+  const SCHEMA_VERSION = 2;
+  const STORAGE_KEY = 'polyglotcv:v2';
+  const LISTS = ['highlights', 'keywords', 'courses', 'roles'];
+  const PREFIX = { work: 'w', volunteer: 'v', education: 'e', awards: 'a', certificates: 'c', publications: 'p', skills: 's',
+    languages: 'l', interests: 'i', references: 'r', projects: 'j', profiles: 'pf', highlights: 'h', keywords: 'k', courses: 'co', roles: 'ro' };
+  /** basics.application keys that belong to one application (CV scope); the others there are master data. */
+  const APPLICATION_KEYS = ['position', 'announcementNumber', 'motivation', 'selfPR', 'requests', 'applicantType', 'expertise',
+    'resourcefulness', 'challenge', 'collaboration'];
+  /** Sensitive disclosures in basics.application: master data, printed by a CV only when its include switch is on. */
+  const SENSITIVE = ['veteranNumber', 'disability', 'lowIncome', 'veteransPreference'];
+  /** Every key a CV's settings may hold (copied into meta.polyglotcv when it is materialised), with its default. */
+  const SETTING_DEFAULTS = () => Object.assign(M.defaults(), { layout: 'default', showPhoto: true, addressDetail: 'full', labels: {},
+    documentDate: '', calendar: 'gregorian', jpOrder: 'chronological', blind: false, signature: true, signaturePlace: '' });
+  const SETTING_KEYS = Object.keys(SETTING_DEFAULTS());
+  /** meta.polyglotcv keys of a doc that are not settings. */
+  const DOC_KEYS = ['cvs', 'i18n', 'backup'];
+
+  /* TEMPORARY until Task 6 (PCV.fields.usedBy): ◇ fields and the layouts that print them, copied from USED_BY and the
+   * `layouts:` options in js/editor.js. Left out on purpose because the design does not mark them ◇ (they are ordinary
+   * fields): work.description (printed by Default and 職務経歴書), education.status, education.location. */
+  const JPR = 'jp-rirekisho', JPS = 'jp-shokumu', KR = 'kr-standard', USF = 'us-federal', DE = 'de-lebenslauf';
+  const TEMP_USED_BY = {
+    basics: {
+      nameReading: [JPR], gender: [JPR], 'location.addressReading': [JPR], contactAddress: [JPR],
+      'application.position': [JPS, KR, USF], 'application.announcementNumber': [USF], 'application.motivation': [JPR, KR],
+      'application.requests': [JPR], 'application.selfPR': [JPR, JPS], 'application.citizenship': [USF],
+      'application.veteransPreference': [USF], 'application.federalStatus': [USF], 'application.applicantType': [KR],
+      'application.veteranNumber': [KR], 'application.disability': [KR], 'application.lowIncome': [KR],
+      'application.expertise': [KR], 'application.resourcefulness': [KR], 'application.challenge': [KR], 'application.collaboration': [KR],
+    },
+    work: { department: [DE, JPR, JPS, KR, USF], employmentType: [JPS, USF], hoursPerWeek: [USF], payGrade: [USF], salary: [USF],
+      supervisor: [USF], startNote: [JPR], endNote: [JPR, JPS], category: [JPS] },
+    education: { level: [KR], credits: [KR, USF] },
+    certificates: { number: [DE, KR, USF] },
+  };
+
+  /* ---------- ids ---------- */
+  const B36 = '0123456789abcdefghijklmnopqrstuvwxyz';
+  function rand8() {
+    const r = new Uint8Array(8);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(r); else for (let i = 0; i < 8; i++) r[i] = Math.random() * 256;
+    return Array.from(r, (b) => B36[b % 36]).join('');
+  }
+  const entries = (doc) => [...M.ARRAYS.map((k) => [k, doc[k]]), ['profiles', doc.basics && doc.basics.profiles]]
+    .filter(([, a]) => Array.isArray(a)).map(([k, a]) => [k, a.filter(U.isObj)]);
+
+  /** Gives every entry and every list item an id; keeps existing unique ids (idempotent). Mutates and returns doc. */
+  function ensureIds(doc) {
+    if (!U.isObj(doc)) return doc;
+    const all = entries(doc);
+    const taken = new Set(), used = new Set();
+    const valid = (id) => typeof id === 'string' && id !== '';
+    all.forEach(([, list]) => list.forEach((e) => {
+      if (valid(e.id)) taken.add(e.id);
+      if (U.isObj(e._ids)) Object.values(e._ids).forEach((l) => Array.isArray(l) && l.forEach((id) => valid(id) && taken.add(id)));
+    }));
+    const claim = (id, kind) => {
+      if (valid(id) && !used.has(id)) { used.add(id); return id; }
+      let n; do n = PREFIX[kind] + '-' + rand8(); while (taken.has(n) || used.has(n));
+      used.add(n); return n;
+    };
+    all.forEach(([sec, list]) => list.forEach((e) => {
+      e.id = claim(e.id, sec);
+      const ids = U.isObj(e._ids) ? e._ids : {};
+      for (const name of LISTS) {
+        if (!Array.isArray(e[name])) { delete ids[name]; continue; }
+        const old = Array.isArray(ids[name]) ? ids[name] : [];
+        ids[name] = e[name].map((_, i) => claim(old[i], name));
+      }
+      for (const k of Object.keys(ids)) if (!LISTS.includes(k)) delete ids[k];
+      if (Object.keys(ids).length) e._ids = ids; else delete e._ids;
+    }));
+    return doc;
+  }
+
+  /* ---------- CV records ---------- */
+  const cvList = (doc) => {
+    doc.meta = U.isObj(doc.meta) ? doc.meta : {};
+    const s = (doc.meta.polyglotcv = U.isObj(doc.meta.polyglotcv) ? doc.meta.polyglotcv : M.defaults());
+    if (!Array.isArray(s.cvs)) s.cvs = [];
+    return s.cvs;
+  };
+  const findCV = (doc, cvId) => (cvId == null ? null : cvList(doc).find((c) => c.id === cvId) || null);
+  const newCvId = (doc) => { let id; do id = 'cv-' + rand8(); while (findCV(doc, id)); return id; };
+  const layoutLabel = (id) => (PCV.layouts && PCV.layouts[id] && PCV.layouts[id].label) || id;
+  const defaultTitle = (layout, locale, applyingTo) =>
+    applyingTo ? `${applyingTo} · ${layoutLabel(layout)}` : `${layoutLabel(layout)} (${locale})`;
+  const offSwitches = () => Object.fromEntries(SENSITIVE.map((k) => [k, false]));
+
+  /** A CV record with every key, in the spec's order; values from `from` where present. */
+  function cvRecord(from) {
+    const r = {
+      id: from.id, title: from.title, applyingTo: from.applyingTo || '', createdFrom: from.createdFrom || 'master',
+      settings: Object.assign(SETTING_DEFAULTS(), U.isObj(from.settings) ? from.settings : {}),
+      primaryName: from.primaryName || 'name', nameSplit: U.isObj(from.nameSplit) ? from.nameSplit : {},
+      include: Object.assign(offSwitches(), U.isObj(from.include) ? from.include : {}),
+      show: U.isObj(from.show) ? from.show : {}, order: U.isObj(from.order) ? from.order : {},
+      overrides: U.isObj(from.overrides) ? from.overrides : {}, application: U.isObj(from.application) ? from.application : {},
+    };
+    for (const k of Object.keys(from)) if (!(k in r)) r[k] = from[k]; // fields added by later versions survive
+    return r;
+  }
+
+  /** New derived CV (record shape: the design's "Derived CV"); returns its id. */
+  function createCV(doc, { layout, locale, applyingTo, title } = {}) {
+    const lay = layout || 'default';
+    const loc = locale || (doc.meta && doc.meta.polyglotcv && doc.meta.polyglotcv.locale) || 'en';
+    const to = String(applyingTo || '').trim();
+    const id = newCvId(doc);
+    cvList(doc).push(cvRecord({ id, title: String(title || '').trim() || defaultTitle(lay, loc, to), applyingTo: to, createdFrom: 'master', settings: { layout: lay, locale: loc } }));
+    return id;
+  }
+  function duplicateCV(doc, cvId) {
+    const src = findCV(doc, cvId);
+    if (!src) return null;
+    const copy = U.deepCopy(src);
+    copy.id = newCvId(doc); copy.title = src.title + ' (copy)'; copy.createdFrom = src.id;
+    const list = cvList(doc);
+    list.splice(list.indexOf(src) + 1, 0, copy);
+    return copy.id;
+  }
+  function renameCV(doc, cvId, title) {
+    const cv = findCV(doc, cvId);
+    if (!cv) return false;
+    cv.title = String(title || '').trim() || defaultTitle(cv.settings.layout, cv.settings.locale, cv.applyingTo);
+    return true;
+  }
+  function deleteCV(doc, cvId) {
+    const list = cvList(doc), i = list.findIndex((c) => c.id === cvId);
+    if (i < 0) return false;
+    list.splice(i, 1);
+    return true;
+  }
+
+  /* ---------- materialisation ---------- */
+  /** Applies `order[key] = [ids]`: listed ids first (unknown ids ignored), the rest after in master order. */
+  function ordered(items, idOf, ids) {
+    if (!Array.isArray(ids)) return items;
+    const byId = new Map(items.map((x, i) => [idOf(x, i), x]));
+    const first = [];
+    for (const id of ids) if (byId.has(id) && !first.includes(byId.get(id))) first.push(byId.get(id));
+    return first.concat(items.filter((x) => !first.includes(x)));
+  }
+  /** show/order on entries (order key: section name) and on list items (order key: "work[w-abc].highlights"). */
+  function select(m, cv) {
+    const shown = (id) => !(id && cv.show[id] === false);
+    const pick = (sec, list) => ordered(list.filter((e) => !U.isObj(e) || shown(e.id)), (e) => e && e.id, cv.order[sec]).map((e) => {
+      if (!U.isObj(e) || !U.isObj(e._ids)) return e;
+      for (const name of LISTS) {
+        const ids = e._ids[name];
+        if (!Array.isArray(e[name]) || !Array.isArray(ids)) continue;
+        const pairs = ordered(e[name].map((text, i) => ({ text, id: ids[i] })).filter((p) => shown(p.id)), (p) => p.id, cv.order[`${sec}[${e.id}].${name}`]);
+        e[name] = pairs.map((p) => p.text); e._ids[name] = pairs.map((p) => p.id);
+      }
+      return e;
+    });
+    M.ARRAYS.forEach((k) => { if (Array.isArray(m[k])) m[k] = pick(k, m[k]); });
+    if (Array.isArray(m.basics.profiles)) m.basics.profiles = pick('profiles', m.basics.profiles);
+    // sections hidden in this CV are not printed, so their content is not exported either
+    for (const k of cv.settings.hidden || []) { if (k === 'summary') delete m.basics.summary; else if (Array.isArray(m[k])) m[k] = []; }
+  }
+  /** Master data of basics.application (personal details, sensitive disclosures) + this CV's application text. */
+  function application(m, cv) {
+    const app = Object.assign({}, U.isObj(m.basics.application) ? m.basics.application : {});
+    APPLICATION_KEYS.forEach((k) => delete app[k]);
+    Object.assign(app, U.deepCopy(cv.application));
+    SENSITIVE.forEach((k) => { if (cv.include[k] !== true) delete app[k]; });
+    if (Object.keys(app).length) m.basics.application = app; else delete m.basics.application;
+  }
+  /** Settings into meta.polyglotcv; labels are stored with the headings, as the layouts read them. */
+  function settingsOf(cv) {
+    const s = Object.assign(SETTING_DEFAULTS(), U.deepCopy(cv.settings));
+    s.headings = Object.assign({}, s.labels, s.headings);
+    delete s.labels;
+    return s;
+  }
+  const delPath = (o, path) => {
+    const ks = path.split('.'), last = ks.pop();
+    const p = ks.reduce((x, k) => (U.isObj(x) ? x[k] : undefined), o);
+    if (U.isObj(p)) delete p[last];
+  };
+  /** ◇ fields the layout does not print. */
+  function stripUnused(m, layout) {
+    const lay = PCV.layouts && !PCV.layouts[layout] ? 'default' : layout;
+    for (const [scope, fields] of Object.entries(TEMP_USED_BY)) {
+      const targets = scope === 'basics' ? [m.basics] : (m[scope] || []).filter(U.isObj);
+      for (const [path, layouts] of Object.entries(fields)) if (!layouts.includes(lay)) targets.forEach((t) => delPath(t, path));
+    }
+    if (U.isObj(m.basics.application) && !Object.keys(m.basics.application).length) delete m.basics.application;
+  }
+  function stripIds(m) {
+    entries(m).forEach(([, list]) => list.forEach((e) => { delete e.id; delete e._ids; }));
+  }
+
+  /** Plain JSON Resume of the master (cvId null) or of one CV. Never changes the doc. */
+  function materialize(doc, cvId) {
+    const cv = findCV(doc, cvId);
+    if (cvId != null && !cv) throw new Error('Unknown CV: ' + cvId);
+    const m = M.normalize(doc);
+    const ms = m.meta.polyglotcv;
+    // 1. master text in the CV's language — Task 4
+    // 2. overrides — Task 3
+    if (cv) {
+      const rec = cvRecord(U.deepCopy(cv));
+      select(m, rec); // 3. show / order
+      application(m, rec); // 4. application fields
+      // 5. primaryName / nameSplit — Task 5
+      m.meta.polyglotcv = settingsOf(rec); // 6. settings
+      stripUnused(m, m.meta.polyglotcv.layout);
+    } else DOC_KEYS.forEach((k) => delete ms[k]);
+    stripIds(m);
+    return m;
+  }
+
+  /* ---------- migration, backup, storage ---------- */
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  /** Any JSON Resume (from anywhere, an app-made export of one CV, a backup or the stored doc) → doc. Never drops data. */
+  function migrate(anything) {
+    let x = anything;
+    if (typeof x === 'string') { try { x = JSON.parse(x); } catch (e) { x = null; } }
+    x = U.isObj(x) ? U.deepCopy(x) : {};
+    (Array.isArray(x.certificates) ? x.certificates : []).forEach((c) => { if (U.isObj(c) && c.partialDate && !c.date) renameKey(c, 'partialDate', 'date'); });
+    const m = M.normalize(x);
+    const s = m.meta.polyglotcv;
+    if (isBackup(m) || Array.isArray(s.cvs)) { // a doc: keep its CVs and translations
+      delete s.backup;
+      const seen = new Set();
+      s.cvs = (Array.isArray(s.cvs) ? s.cvs : []).filter(U.isObj).map((c) => {
+        const r = cvRecord(c);
+        if (typeof r.id !== 'string' || !r.id || seen.has(r.id)) r.id = newCvId(m);
+        if (!r.title) r.title = defaultTitle(r.settings.layout, r.settings.locale, r.applyingTo);
+        seen.add(r.id);
+        return r;
+      });
+      return ensureIds(m);
+    }
+    // a single resume: it becomes the master; its presentation settings, when not the defaults, become one CV
+    const master = Object.assign(M.defaults(), { locale: s.locale || 'en' });
+    for (const [k, v] of Object.entries(s)) if (!SETTING_KEYS.includes(k)) master[k] = v; // unknown keys are kept
+    master.cvs = [];
+    m.meta.polyglotcv = master;
+    ensureIds(m);
+    const def = SETTING_DEFAULTS();
+    const differs = SETTING_KEYS.some((k) => k !== 'locale' && s[k] != null && !same(s[k], def[k]));
+    if (differs) {
+      const id = createCV(m, { layout: s.layout || 'default', locale: master.locale });
+      const cv = findCV(m, id);
+      SETTING_KEYS.forEach((k) => { if (s[k] != null) cv.settings[k] = U.deepCopy(s[k]); });
+      cv.createdFrom = 'import';
+      const app = U.isObj(m.basics.application) ? m.basics.application : {};
+      APPLICATION_KEYS.forEach((k) => { if (!U.isBlank(app[k])) cv.application[k] = U.deepCopy(app[k]); }); // copied; the master keeps it
+      SENSITIVE.forEach((k) => { if (!U.isBlank(app[k])) cv.include[k] = true; }); // the old file printed it
+    }
+    return m;
+  }
+
+  /** Renames key `from` to `to` keeping its position (so a backup reads back key for key). */
+  const renameKey = (o, from, to) => { const kv = Object.entries(o); kv.forEach(([k]) => delete o[k]); kv.forEach(([k, v]) => { o[k === from ? to : k] = v; }); };
+  /** The whole doc (all CVs, translations) as pretty JSON, marked as a backup. Valid JSON Resume 1.0.0 like every export
+   * (same fixes as PCV.model.forExport, both read back by migrate): a date known only to the year or month travels in
+   * certificates[].partialDate, and scheme-less web addresses get https://. */
+  function backup(doc) {
+    const copy = U.deepCopy(doc);
+    (copy.certificates || []).forEach((c) => { if (U.isObj(c) && c.date && !c.partialDate && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) renameKey(c, 'date', 'partialDate'); });
+    const absolute = (o) => { if (!U.isObj(o)) return; for (const [k, v] of Object.entries(o)) { if (/^(url|website)$/.test(k) && typeof v === 'string' && !/^[a-z][\w+.-]*:/i.test(v) && /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(v)) o[k] = 'https://' + v; else if (Array.isArray(v)) v.forEach(absolute); else absolute(v); } };
+    M.ARRAYS.concat('basics').forEach((k) => (Array.isArray(copy[k]) ? copy[k].forEach(absolute) : absolute(copy[k])));
+    copy.meta = U.isObj(copy.meta) ? copy.meta : {};
+    copy.meta.polyglotcv = Object.assign({}, copy.meta.polyglotcv, { backup: SCHEMA_VERSION });
+    return JSON.stringify(copy, null, 2) + '\n';
+  }
+  function isBackup(json) {
+    let o = json;
+    if (typeof o === 'string') { try { o = JSON.parse(o); } catch (e) { return false; } }
+    return U.isObj(o) && U.isObj(o.meta) && U.isObj(o.meta.polyglotcv) && typeof o.meta.polyglotcv.backup === 'number';
+  }
+
+  const store = (s) => s || (typeof localStorage !== 'undefined' ? localStorage : null);
+  /** Stored doc (polyglotcv:v2), else the English sample. Old polyglotcv:v1 data is ignored (owner decision). */
+  function load(storage) {
+    try {
+      const raw = store(storage) && store(storage).getItem(STORAGE_KEY);
+      if (raw) return migrate(JSON.parse(raw));
+    } catch (e) { /* unreadable: start from the sample */ }
+    return migrate(M.sample('en'));
+  }
+  function save(doc, storage) {
+    store(storage).setItem(STORAGE_KEY, JSON.stringify(doc));
+  }
+
+  PCV.cvs = { SCHEMA_VERSION, STORAGE_KEY, SENSITIVE, APPLICATION_KEYS, ensureIds, migrate, createCV, duplicateCV, renameCV, deleteCV,
+    materialize, backup, isBackup, load, save };
+})();

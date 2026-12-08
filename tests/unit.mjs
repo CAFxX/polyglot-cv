@@ -12,6 +12,185 @@ const test = (name, fn) => tests.push({ name, fn: fn.toString() });
 
 test('model sample loads', () => eq(PCV.model.sample('en').basics.name.length > 0, true));
 
+/* ---------- Task 2: document model (js/cvs.js) ---------- */
+// Shared in-page helpers are defined inside each test (test bodies are serialised one by one).
+test('ids are stable', () => {
+  const C = PCV.cvs;
+  eq(C.SCHEMA_VERSION, 2);
+  const doc = C.migrate(PCV.model.sample('en'));
+  const snap = () => JSON.stringify(doc);
+  const before = snap();
+  C.ensureIds(doc);
+  eq(snap(), before, 'second ensureIds changes nothing');
+  const all = [];
+  PCV.model.ARRAYS.forEach((k) => doc[k].forEach((e) => { assert(typeof e.id === 'string' && e.id, k + ' entry has an id'); all.push(e.id); }));
+  doc.basics.profiles.forEach((p) => { assert(p.id, 'profile has an id'); all.push(p.id); });
+  const w = doc.work[0];
+  eq(w._ids.highlights.length, w.highlights.length, 'one id per highlight');
+  doc.skills.forEach((s) => eq(s._ids.keywords.length, s.keywords.length, 'one id per keyword'));
+  doc.education.forEach((e) => { if (e.courses) eq(e._ids.courses.length, e.courses.length, 'one id per course'); });
+  doc.projects.forEach((p) => { if (p.roles) eq(p._ids.roles.length, p.roles.length, 'one id per role'); });
+  PCV.model.ARRAYS.forEach((k) => doc[k].forEach((e) => Object.values(e._ids || {}).forEach((l) => all.push(...l))));
+  eq(new Set(all).size, all.length, 'ids are unique');
+  const old = w._ids.highlights.slice();
+  w.highlights.push('A new highlight');
+  C.ensureIds(doc);
+  eq(w._ids.highlights.slice(0, old.length), old, 'old ids kept');
+  eq(w._ids.highlights.length, old.length + 1, 'one id added');
+  assert(!old.includes(w._ids.highlights[old.length]), 'new id is new');
+  // duplicate ids (e.g. a copied entry) are made unique, the first keeps its id
+  doc.work.push(Object.assign({}, doc.work[0], { _ids: { highlights: w._ids.highlights.slice() } }));
+  C.ensureIds(doc);
+  eq(doc.work[0].id, w.id);
+  assert(doc.work[3].id !== w.id, 'copied entry gets its own id');
+  assert(doc.work[3]._ids.highlights.every((id) => !w._ids.highlights.includes(id)), 'copied items get their own ids');
+});
+
+test('migration keeps everything', async () => {
+  const C = PCV.cvs;
+  const strings = (v, out = []) => { if (typeof v === 'string') { if (v.trim()) out.push(v); } else if (v && typeof v === 'object') Object.values(v).forEach((x) => strings(x, out)); return out; };
+  const legacy = PCV.model.sample('ja');
+  eq(legacy.meta.polyglotcv.layout, 'jp-rirekisho');
+  const doc = C.migrate(PCV.util.deepCopy(legacy));
+  const cvs = doc.meta.polyglotcv.cvs;
+  eq(cvs.length, 1, 'one CV');
+  eq(cvs[0].settings.layout, 'jp-rirekisho');
+  eq(cvs[0].settings.locale, 'ja-JP');
+  eq(doc.meta.polyglotcv.locale, 'ja-JP', 'master keeps the locale');
+  assert(!doc.meta.polyglotcv.layout || doc.meta.polyglotcv.layout === 'default', 'master settings reset');
+  const cvOut = JSON.stringify(C.materialize(doc, cvs[0].id));
+  const masterOut = JSON.stringify(C.materialize(doc, null));
+  // ◇ fields the 履歴書 doesn't print (work[].employmentType) are left out of the CV; the master still has them.
+  const UNUSED = ['正社員'];
+  for (const s of strings(legacy)) {
+    const j = JSON.stringify(s).slice(1, -1);
+    if (UNUSED.includes(s)) { assert(!cvOut.includes(j), 'unused ◇ value left out of the CV: ' + s); assert(masterOut.includes(j), 'master keeps ' + s); }
+    else assert(cvOut.includes(j), 'CV keeps ' + s);
+    assert(JSON.stringify(doc).includes(j), 'doc keeps ' + s);
+  }
+  eq(cvs[0].title, '履歴書 (Japan) (ja-JP)', 'default title');
+  // every export validates
+  const r = await PCV.validate('jsonresume', PCV.formats.jsonresume.export(C.materialize(doc, cvs[0].id)));
+  assert(r.ok, 'CV export validates: ' + (r.errors || []).join('; '));
+  // default settings → no CV
+  eq(C.migrate(PCV.model.sample('en')).meta.polyglotcv.cvs.length, 0, 'en sample: no CV');
+  // sensitive data the old file printed stays printed in its CV
+  const us = C.migrate(PCV.model.sample('us'));
+  const ucv = us.meta.polyglotcv.cvs[0];
+  eq(ucv.include.veteransPreference, true);
+  eq(ucv.settings.paper, 'Letter');
+  assert(JSON.stringify(C.materialize(us, ucv.id)).includes('5-point (TP)'), 'veterans preference kept');
+});
+
+test('import of a plain JSON Resume keeps every field (Review Focus 3)', async () => {
+  const C = PCV.cvs;
+  const plain = { basics: { name: 'Ada Example', email: 'ada@example.org', customThing: 'kept', location: { city: 'Somewhere' } },
+    work: [{ name: 'Example Co', position: 'Engineer', highlights: ['One', 'Two'], extra: { deep: 'value' } }],
+    skills: [{ name: 'Things', keywords: ['a', 'b'] }], meta: { canonical: 'https://example.org/ada.json' } };
+  const doc = C.migrate(JSON.parse(JSON.stringify(plain)));
+  eq(doc.meta.polyglotcv.cvs.length, 0);
+  assert(doc.work[0].id && doc.work[0]._ids.highlights.length === 2, 'ids given');
+  const out = C.materialize(doc, null);
+  eq(out.basics.customThing, 'kept'); eq(out.work[0].extra, { deep: 'value' }); eq(out.work[0].highlights, ['One', 'Two']);
+  eq(out.meta.canonical, 'https://example.org/ada.json');
+  assert(!JSON.stringify(out).includes('"_ids"') && !('id' in out.work[0]), 'no ids in the output');
+  const r = await PCV.validate('jsonresume', PCV.formats.jsonresume.export(out));
+  assert(r.ok, 'master export validates: ' + (r.errors || []).join('; '));
+});
+
+test('materialize strips private data', () => {
+  const C = PCV.cvs;
+  const keys = (v, out = new Set()) => { if (Array.isArray(v)) v.forEach((x) => keys(x, out)); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { out.add(k); keys(x, out); } return out; };
+  const doc = C.migrate(PCV.model.sample('ko'));
+  doc.basics.application.disability = { type: 'DISTYPE', degree: 'DISDEG', number: 'DISNUM' };
+  doc.meta.polyglotcv.i18n = { en: { 'basics.summary': 'Backend developer' } };
+  const id = C.createCV(doc, { layout: 'kr-standard', locale: 'ko-KR', applyingTo: 'Acme' });
+  const cv = doc.meta.polyglotcv.cvs.find((c) => c.id === id);
+  eq(cv.title, 'Acme · 이력서 (Korea, standard)');
+  eq(Object.keys(cv), ['id', 'title', 'applyingTo', 'createdFrom', 'settings', 'primaryName', 'nameSplit', 'include', 'show', 'order', 'overrides', 'application']);
+  eq(cv.include.disability, false, 'sensitive data off by default');
+  const hiddenWork = doc.work[1];
+  cv.show[hiddenWork.id] = false;
+  cv.show[doc.work[0]._ids.highlights[0]] = false; // hide one bullet
+  const out = C.materialize(doc, id);
+  const text = JSON.stringify(out), k = keys(out);
+  eq(out.work.length, doc.work.length - 1, 'hidden entry left out');
+  assert(!text.includes(hiddenWork.name), 'hidden entry name absent');
+  assert(!text.includes(doc.work[0].highlights[0]) && text.includes(doc.work[0].highlights[1]), 'hidden bullet left out, other kept');
+  assert(!k.has('disability') && !text.includes('DISTYPE'), 'no disability');
+  for (const x of ['cvs', 'i18n', 'id', '_ids', 'backup']) assert(!k.has(x), 'no ' + x + ' key');
+  eq(out.meta.polyglotcv.layout, 'kr-standard', 'CV settings in meta.polyglotcv');
+  // included → printed; master unchanged
+  cv.include.disability = true;
+  assert(JSON.stringify(C.materialize(doc, id)).includes('DISTYPE'), 'included disability present');
+  eq(doc.work.length, 2, 'master untouched');
+  // ◇ fields the CV's layout doesn't print are left out: a default-layout CV has no Korean-form data
+  const d2 = C.createCV(doc, { layout: 'default', locale: 'ko-KR', applyingTo: '' });
+  eq(doc.meta.polyglotcv.cvs.find((c) => c.id === d2).title, 'Default (ko-KR)'.replace('Default', PCV.layouts.default.label));
+  doc.meta.polyglotcv.cvs.find((c) => c.id === d2).include.disability = true;
+  const o2 = C.materialize(doc, d2);
+  assert(!JSON.stringify(o2).includes('DISTYPE') && !(o2.education || []).some((e) => 'level' in e), 'unused ◇ data left out');
+  // order: listed ids first, the rest after in master order; unknown ids ignored
+  cv.order.work = ['nope', doc.work[1].id, doc.work[0].id];
+  cv.show[hiddenWork.id] = true;
+  eq(C.materialize(doc, id).work.map((w) => w.name), [doc.work[1].name, doc.work[0].name]);
+  // the master view keeps everything
+  assert(JSON.stringify(C.materialize(doc, null)).includes('DISTYPE'), 'master keeps sensitive data');
+});
+
+test('CV records: duplicate, rename, delete', () => {
+  const C = PCV.cvs;
+  const doc = C.migrate(PCV.model.sample('en'));
+  const a = C.createCV(doc, { layout: 'de-lebenslauf', locale: 'de-DE', applyingTo: 'Beispiel GmbH' });
+  const cv = () => doc.meta.polyglotcv.cvs;
+  eq(cv()[0].settings.locale, 'de-DE'); eq(cv()[0].createdFrom, 'master');
+  cv()[0].show.x = false;
+  const b = C.duplicateCV(doc, a);
+  assert(b && b !== a, 'new id');
+  eq(cv().map((c) => c.id), [a, b]);
+  eq(cv()[1].show, { x: false }, 'copied tailoring');
+  eq(cv()[1].createdFrom, a);
+  cv()[1].show.x = true;
+  eq(cv()[0].show.x, false, 'deep copy');
+  C.renameCV(doc, b, 'Second try');
+  eq(cv()[1].title, 'Second try');
+  C.deleteCV(doc, a);
+  eq(cv().map((c) => c.id), [b]);
+  eq(doc.work.length, 3, 'master untouched');
+  let threw = false; try { C.materialize(doc, 'cv-unknown'); } catch (e) { threw = true; }
+  assert(threw, 'unknown CV is an error, never the master');
+});
+
+test('backup round-trips', async () => {
+  const C = PCV.cvs;
+  const doc = C.migrate(PCV.model.sample('ja'));
+  C.createCV(doc, { layout: 'jp-shokumu', locale: 'ja-JP', applyingTo: '株式会社エー' });
+  doc.meta.polyglotcv.i18n = { en: { 'basics.summary': 'Seven years of demand forecasting.' } };
+  const json = C.backup(doc);
+  assert(C.isBackup(json) && C.isBackup(JSON.parse(json)), 'is a backup');
+  assert(!C.isBackup(JSON.stringify(PCV.model.sample('en'))) && !C.isBackup('not json'), 'plain resume is not a backup');
+  eq(JSON.parse(json).meta.polyglotcv.backup, 2);
+  assert(json.includes('\n  '), 'pretty');
+  eq(C.migrate(JSON.parse(json)), doc);
+  assert(!('backup' in doc.meta.polyglotcv), 'backup() leaves the doc alone');
+  const r = await PCV.validate('jsonresume', json);
+  assert(r.ok, 'backup is valid JSON Resume: ' + (r.errors || []).join('; '));
+});
+
+test('load reads polyglotcv:v2 and ignores v1', () => {
+  const C = PCV.cvs;
+  eq(C.STORAGE_KEY, 'polyglotcv:v2');
+  const mem = (o) => ({ getItem: (k) => (k in o ? o[k] : null), setItem: (k, v) => { o[k] = v; } });
+  const store = { 'polyglotcv:v1': JSON.stringify(PCV.model.sample('de')) };
+  const fresh = C.load(mem(store));
+  eq(fresh.basics.name, PCV.model.sample('en').basics.name, 'v1 ignored: en sample');
+  eq(fresh.meta.polyglotcv.cvs.length, 0);
+  const doc = C.migrate(PCV.model.sample('ko'));
+  C.save(doc, mem(store));
+  eq(C.load(mem(store)), doc, 'v2 read back');
+  eq(C.load(mem({ 'polyglotcv:v2': '{broken' })).basics.name, PCV.model.sample('en').basics.name, 'broken data → sample');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {
