@@ -1,0 +1,259 @@
+/* Canonical data model = JSON Resume v1.0.0 (https://jsonresume.org/schema) plus a few optional,
+ * clearly-named extension properties. JSON Resume forbids extra keys at the root but allows them inside basics, inside
+ * every item and inside meta, so all extensions live there. Every one is optional, free text unless stated, never
+ * derived from another field (no name splitting, no generated readings, no inferred gender, no reformatted addresses).
+ *
+ *  basics.givenName / basics.familyName  Optional structured name parts. NEVER derived by splitting `name`;
+ *                                         only used by formats that want them (Europass, HR Open, vCard).
+ *  basics.altName                         Name in another script / transliteration, as the person writes it.
+ *  basics.nameReading                     Reading of the name as the person writes it (furigana for the 履歴書).
+ *  basics.pronouns                        Free text.
+ *  basics.gender                          Free text, no list, no default. Printed only by the Japanese 履歴書, whose
+ *                                         性別 field is itself optional; never by the other layouts.
+ *  basics.birthDate, basics.nationalities  Optional; many countries discourage them on CVs — leave blank.
+ *  basics.location.address               Free-form, multi-line; no field is required, no format assumed.
+ *  basics.location.addressReading        Reading of the address (ふりがな).
+ *  basics.contactAddress                  { postalCode, address, addressReading, phone, email }: a second address
+ *                                         (the 履歴書's 連絡先), only when it differs from the main one.
+ *  basics.application                     Per-application data: { position, announcementNumber, motivation, requests,
+ *                                         selfPR, citizenship, veteransPreference, federalStatus }.
+ *  work[].occupationCode                  Optional ISCO-08 code or ESCO occupation URI.
+ *  work[].department, .employmentType     Free text (e.g. "Full-time", "正社員").
+ *  work[].hoursPerWeek                    Number (US federal resumes require it).
+ *  work[].payGrade, .salary               Free text, e.g. "GS-2210-12", "$98,000 per year".
+ *  work[].supervisor                      { name, phone, mayContact: "yes" | "no" }.
+ *  work[].startNote, .endNote             Text of the 入社 / 退社 rows in the 履歴書 (e.g. "入職", "一身上の都合により退社").
+ *                                         Without them the rows say 入社 / 退社; a reason is never made up.
+ *  education[].status                     "completed" | "expected" | "withdrawn" | "enrolled".
+ *  education[].location, .credits         Free text (e.g. "Adelphi, MD", "120 semester hours").
+ *  certificates[].number                  Licence or certificate number.
+ *  certificates[].partialDate             In exported files only: a date known only to the year or month (JSON Resume
+ *                                         1.0.0 requires certificates[].date to be a full date); read back on import.
+ *  languages[].code                       BCP 47 / ISO 639 language code.
+ *  languages[].native                     true for a mother tongue (people may have several).
+ *  languages[].cefr                       { listening, reading, spokenInteraction, spokenProduction, writing } A1…C2.
+ *  meta.polyglotcv                        Presentation settings: locale, direction, paper, accent, headings, order, hidden,
+ *                                         showPhoto, layout (PDF layout id), documentDate (ISO date printed as the
+ *                                         form's date; default today), calendar ("gregorian" | "japanese" era years),
+ *                                         jpOrder ("reverse" | "chronological", 職務経歴書), blind (Korean blind hiring:
+ *                                         no school names), signature (false hides the German Ort/Datum/Unterschrift
+ *                                         line), signaturePlace.
+ */
+(function () {
+  'use strict';
+  const PCV = window.PCV;
+  const U = PCV.util;
+
+  const SECTION_ORDER = ['summary', 'work', 'education', 'projects', 'skills', 'languages', 'certificates', 'awards',
+    'publications', 'volunteer', 'interests', 'references'];
+  const ARRAYS = ['work', 'volunteer', 'education', 'awards', 'certificates', 'publications', 'skills', 'languages',
+    'interests', 'references', 'projects'];
+
+  function defaults() {
+    return { locale: 'en', direction: 'auto', paper: 'A4', accent: '#1f5f6b', headings: {}, order: SECTION_ORDER.slice(), hidden: [] };
+  }
+  function empty() {
+    const m = { basics: { name: '', label: '', email: '', phone: '', url: '', summary: '', location: {}, profiles: [] } };
+    ARRAYS.forEach((k) => (m[k] = []));
+    m.meta = { version: 'v1.0.0', polyglotcv: defaults() };
+    return m;
+  }
+
+  /** Bring any JSON Resume-ish object into the shape the editor expects (without dropping unknown keys). */
+  function normalize(input) {
+    const m = U.deepCopy(input || {});
+    m.basics = U.isObj(m.basics) ? m.basics : {};
+    m.basics.location = U.isObj(m.basics.location) ? m.basics.location : {};
+    m.basics.profiles = Array.isArray(m.basics.profiles) ? m.basics.profiles : [];
+    if (typeof m.basics.nationalities === 'string') m.basics.nationalities = U.lines(m.basics.nationalities.replace(/,/g, '\n'));
+    ARRAYS.forEach((k) => { if (!Array.isArray(m[k])) m[k] = []; });
+    m.certificates.forEach((c) => { if (U.isObj(c) && c.partialDate) { if (!c.date) c.date = c.partialDate; delete c.partialDate; } });
+    const listy = { work: ['highlights'], volunteer: ['highlights'], education: ['courses'], skills: ['keywords'], interests: ['keywords'], projects: ['highlights', 'keywords', 'roles'] };
+    for (const [sec, fields] of Object.entries(listy)) {
+      m[sec].forEach((it) => fields.forEach((f) => { if (typeof it[f] === 'string') it[f] = U.lines(it[f]); }));
+    }
+    m.meta = U.isObj(m.meta) ? m.meta : {};
+    const s = Object.assign(defaults(), U.isObj(m.meta.polyglotcv) ? m.meta.polyglotcv : {});
+    // keep any newly introduced section in the order list
+    SECTION_ORDER.forEach((k) => { if (!s.order.includes(k)) s.order.push(k); });
+    s.order = s.order.filter((k) => SECTION_ORDER.includes(k));
+    m.meta.polyglotcv = s;
+    return m;
+  }
+
+  /** Export-ready JSON Resume: drop empties, stamp metadata. */
+  function forExport(model) {
+    const m = U.clean(U.deepCopy(model));
+    m.$schema = 'https://raw.githubusercontent.com/jsonresume/resume-schema/v1.0.0/schema.json';
+    m.meta = Object.assign({ version: 'v1.0.0' }, m.meta, { lastModified: new Date().toISOString().replace(/\.\d+Z$/, '') });
+    m.meta.polyglotcv = Object.assign({}, m.meta.polyglotcv, { generator: PCV.GENERATOR }); // which app version wrote the file
+    // JSON Resume 1.0.0 validates certificates[].date as a full date (YYYY-MM-DD) and every *url as an absolute URI.
+    // Keep the file valid without losing anything: a partial date travels in certificates[].partialDate (read back
+    // by normalize), and scheme-less web addresses get https://.
+    (m.certificates || []).forEach((c) => { if (c.date && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) { c.partialDate = c.date; delete c.date; } });
+    const absolute = (o) => { if (!U.isObj(o)) return; for (const [k, v] of Object.entries(o)) { if (/^(url|website)$/.test(k) && typeof v === 'string' && !/^[a-z][\w+.-]*:/i.test(v) && /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(v)) o[k] = 'https://' + v; else if (Array.isArray(v)) v.forEach(absolute); else absolute(v); } };
+    absolute(m);
+    const ordered = { $schema: m.$schema };
+    for (const k of ['basics', ...ARRAYS, 'meta']) if (m[k] != null) ordered[k] = m[k];
+    for (const k of Object.keys(m)) if (!(k in ordered)) ordered[k] = m[k];
+    return ordered;
+  }
+
+  const settings = (m) => (m.meta && m.meta.polyglotcv) || defaults();
+  const direction = (m) => U.dirOf(settings(m).locale, settings(m).direction);
+
+  /** Display name: as written. Structured parts are only a fallback when `name` is empty. */
+  function displayName(b) {
+    if (!b) return '';
+    if (b.name) return b.name;
+    return [b.givenName, b.familyName].filter(Boolean).join(' ');
+  }
+
+  /** Human-readable location — uses free-form address as entered; never reorders it into one country's format. */
+  function locationText(loc, locale, { withAddress = true } = {}) {
+    if (!loc) return '';
+    const country = loc.countryCode ? U.displayName('region', loc.countryCode, locale) : '';
+    if (withAddress && loc.address) {
+      const parts = U.lines(loc.address);
+      const tail = [loc.postalCode, loc.city, loc.region, country].filter((v) => v && !parts.some((p) => p.includes(v)));
+      return parts.concat(tail).join(U.listSep(locale));
+    }
+    return [loc.city, loc.region, country].filter(Boolean).join(U.listSep(locale));
+  }
+
+  const SAMPLES = {
+    en: {
+      basics: {
+        name: 'Nguyễn Minh Khai', givenName: 'Minh Khai', familyName: 'Nguyễn', pronouns: 'she/her',
+        label: 'Structural Engineer', email: 'minhkhai@example.org', phone: '+31 6 1234 5678', url: 'https://minhkhai.example.org',
+        summary: 'Chartered structural engineer with twelve years of experience designing bridges and public buildings across three continents. I specialise in timber–concrete composite systems and in retrofitting ageing infrastructure for a changing climate.\n\nComfortable leading multidisciplinary teams, mentoring juniors, and explaining engineering trade-offs to non-specialists.',
+        location: { address: 'Westersingel 12-III', postalCode: '3014 GN', city: 'Rotterdam', countryCode: 'NL' },
+        profiles: [{ network: 'LinkedIn', username: 'minhkhai', url: 'https://www.linkedin.com/in/minhkhai' }, { network: 'ORCID', username: '0000-0002-1825-0097', url: 'https://orcid.org/0000-0002-1825-0097' }],
+      },
+      work: [
+        { name: 'Delta Bridgeworks B.V.', position: 'Lead Structural Engineer', location: 'Rotterdam, Netherlands', url: 'https://example.com', startDate: '2020-03', summary: 'Lead engineer for movable and fixed bridges in the Rotterdam port area.', highlights: ['Led design of a 140 m bascule bridge delivered 4 months ahead of schedule', 'Introduced parametric design workflow, reducing iteration time by 60%', 'Mentor to six graduate engineers'], occupationCode: '2142' },
+        { position: 'Career break — family care', startDate: '2018-09', endDate: '2020-02', summary: 'Full-time carer for a family member. Completed a part-time course in timber engineering.' },
+        { name: 'Công ty Tư vấn Xây dựng Sài Gòn', position: 'Structural Engineer', location: 'Ho Chi Minh City, Viet Nam', startDate: '2012-07', endDate: '2018-08', highlights: ['Designed foundations for 20+ mid-rise residential buildings on soft clay', 'Delivered seismic assessments for 12 schools'] },
+      ],
+      education: [
+        { institution: 'Delft University of Technology', area: 'Structural Engineering', studyType: 'MSc', startDate: '2010', endDate: '2012', score: 'Cum laude', courses: ['Bridge Design', 'Timber Structures'] },
+        { institution: 'Ho Chi Minh City University of Technology', area: 'Civil Engineering', studyType: 'BEng', startDate: '2005', endDate: '2010' },
+      ],
+      skills: [
+        { name: 'Structural analysis', level: 'Expert', keywords: ['FEM', 'SCIA Engineer', 'Eurocodes'] },
+        { name: 'Computational design', keywords: ['Grasshopper', 'Python'] },
+      ],
+      languages: [
+        { language: 'Vietnamese', code: 'vi', fluency: 'Native speaker', native: true },
+        { language: 'English', code: 'en', fluency: 'Proficient', cefr: { listening: 'C2', reading: 'C2', spokenInteraction: 'C1', spokenProduction: 'C1', writing: 'C1' } },
+        { language: 'Dutch', code: 'nl', fluency: 'Independent', cefr: { listening: 'B2', reading: 'B2', spokenInteraction: 'B1', spokenProduction: 'B1', writing: 'B1' } },
+      ],
+      certificates: [{ name: 'Chartered Engineer (CEng)', issuer: 'Institution of Structural Engineers', date: '2016-05' }],
+      publications: [{ name: 'Timber–concrete composite decks for short-span bridges', publisher: 'Structural Engineering International', releaseDate: '2022', url: 'https://doi.org/10.0000/example' }],
+      projects: [{ name: 'Open bridge-inspection dataset', description: 'Volunteer-maintained dataset of 3,000 annotated inspection photos.', roles: ['Maintainer'], startDate: '2021', url: 'https://example.org/bridges' }],
+      awards: [{ title: 'Young Engineer of the Year', awarder: 'Bouwend Nederland', date: '2023' }],
+      volunteer: [],
+      interests: [{ name: 'Urban cycling', keywords: ['bike-infrastructure advocacy'] }],
+      references: [{ name: 'Ingrid Bakker, Technical Director, Delta Bridgeworks', reference: 'Khai combines rigorous analysis with a rare talent for explaining it to clients.' }],
+      meta: { polyglotcv: { locale: 'en-GB' } },
+    },
+    ar: {
+      basics: {
+        name: 'ليلى حداد', altName: 'Layla Haddad', label: 'مهندسة برمجيات', email: 'layla@example.org', phone: '+962 7 9000 0000',
+        summary: 'مهندسة برمجيات بخبرة ثماني سنوات في تطوير تطبيقات الويب متعددة اللغات وأنظمة الدفع الإلكتروني.',
+        location: { city: 'عمّان', countryCode: 'JO' }, profiles: [],
+      },
+      work: [{ name: 'شركة نجمة للتقنية', position: 'مهندسة برمجيات أولى', startDate: '2019-01', highlights: ['قيادة فريق من خمسة مطورين', 'دعم اللغة العربية والكتابة من اليمين إلى اليسار في المنتج'] }],
+      education: [{ institution: 'الجامعة الأردنية', area: 'علم الحاسوب', studyType: 'بكالوريوس', startDate: '2011', endDate: '2015' }],
+      skills: [{ name: 'تطوير الويب', keywords: ['TypeScript', 'React', 'Node.js'] }],
+      languages: [{ language: 'العربية', code: 'ar', native: true }, { language: 'الإنجليزية', code: 'en', cefr: { listening: 'C1', reading: 'C1', spokenInteraction: 'B2', spokenProduction: 'B2', writing: 'C1' } }],
+      meta: { polyglotcv: { locale: 'ar-JO' } },
+    },
+    ja: {
+      basics: {
+        name: '佐藤 花子', nameReading: 'さとう はなこ', altName: 'Hanako Sato', givenName: '花子', familyName: '佐藤', label: 'データサイエンティスト', email: 'hanako@example.jp', phone: '+81 90-1234-5678',
+        summary: '製造業向けの需要予測と品質管理モデルの開発に七年間従事。統計モデリングと機械学習の両方に精通しています。',
+        location: { address: '東京都千代田区丸の内1-1-1', addressReading: 'とうきょうと ちよだく まるのうち', postalCode: '100-0005', countryCode: 'JP' }, profiles: [],
+        application: {
+          motivation: '貴社の製造業向けデータ活用事業に強い関心を持ち、志望いたしました。需要予測と品質管理の分野で培った統計モデリングの経験を活かし、現場の課題解決に貢献したいと考えております。',
+          selfPR: '数値で語ることを大切にしています。前職では品質データの可視化を通じて不良率を半減させました。',
+          requests: '貴社の規定に従います。',
+        },
+      },
+      work: [
+        { name: '株式会社サンプル', department: 'データ分析部', position: '主任データサイエンティスト', employmentType: '正社員', startDate: '2018-04', highlights: ['需要予測モデルの精度を15%改善', '社内勉強会を主催'] },
+        { name: '株式会社テスト工業', department: '品質保証部', position: '品質管理エンジニア', employmentType: '正社員', startDate: '2014-04', endDate: '2016-03', endNote: '一身上の都合により退社', summary: '製造ラインの品質データ分析を担当。' },
+      ],
+      education: [
+        { institution: '東京都立日比谷高等学校', startDate: '2007-04', endDate: '2010-03' },
+        { institution: '京都大学', area: '工学部 情報学科', startDate: '2010-04', endDate: '2014-03' },
+        { institution: '京都大学大学院', area: '情報学研究科', studyType: '修士課程', startDate: '2016-04', endDate: '2018-03' },
+      ],
+      skills: [{ name: '機械学習', keywords: ['Python', 'PyTorch', 'ベイズ統計'] }],
+      languages: [{ language: '日本語', code: 'ja', native: true }, { language: '英語', code: 'en', cefr: { listening: 'B2', reading: 'C1', spokenInteraction: 'B2', spokenProduction: 'B1', writing: 'B2' } }],
+      certificates: [{ name: '基本情報技術者試験 合格', issuer: 'IPA', date: '2013-10' }, { name: 'TOEIC Listening & Reading Test 865点 取得', date: '2019-06' }],
+      meta: { polyglotcv: { locale: 'ja-JP', layout: 'jp-rirekisho' } },
+    },
+    ko: {
+      basics: {
+        name: '김지우', altName: 'Kim Jiwoo', label: '백엔드 개발자', email: 'jiwoo.kim@example.kr', phone: '+82 10-1234-5678',
+        summary: '결제 시스템과 대용량 트래픽 처리 경험을 갖춘 8년 차 백엔드 개발자입니다. 안정성과 관측 가능성을 중시하며, 팀의 코드 리뷰 문화를 이끌어 왔습니다.',
+        location: { address: '서울특별시 마포구 월드컵북로 396', postalCode: '03925', countryCode: 'KR' }, profiles: [],
+        application: { position: '백엔드 개발 (결제 플랫폼)' },
+      },
+      work: [
+        { name: '주식회사 한빛페이', department: '결제플랫폼팀', position: '선임 개발자', startDate: '2021-03', summary: '결제 승인 API 설계 및 운영', highlights: ['초당 처리량 3배 향상', '장애 대응 프로세스 수립'] },
+        { name: '누리소프트', position: '개발자', startDate: '2017-01', endDate: '2021-02', highlights: ['사내 배포 자동화 도구 개발'] },
+      ],
+      education: [{ institution: '한국대학교', area: '컴퓨터공학', studyType: '학사', startDate: '2011-03', endDate: '2017-02', status: 'completed' }],
+      certificates: [{ name: '정보처리기사', issuer: '한국산업인력공단', number: '16201012345A', date: '2016-08-19' }, { name: 'SQL 개발자 (SQLD)', issuer: '한국데이터산업진흥원', number: 'SQLD-034512', date: '2018-04' }],
+      skills: [{ name: '백엔드', keywords: ['Java', 'Kotlin', 'Spring', 'PostgreSQL'] }],
+      languages: [{ language: '한국어', code: 'ko', native: true }, { language: '영어', code: 'en', cefr: { listening: 'B2', reading: 'C1', spokenInteraction: 'B2', spokenProduction: 'B2', writing: 'B2' } }],
+      projects: [{ name: '오픈소스 결제 SDK', startDate: '2022-05', roles: ['메인테이너'], description: 'Kotlin 결제 SDK 개발 및 유지보수' }],
+      meta: { polyglotcv: { locale: 'ko-KR', layout: 'kr-standard' } },
+    },
+    de: {
+      basics: {
+        name: 'Jonas Weber', label: 'Wirtschaftsinformatiker', email: 'jonas.weber@example.de', phone: '+49 151 23456789', nationalities: ['DE'],
+        location: { address: 'Lindenstraße 14', postalCode: '50674', city: 'Köln', countryCode: 'DE' }, profiles: [],
+      },
+      work: [
+        { name: 'Rheinland Logistik GmbH', position: 'IT-Projektleiter', location: 'Köln', startDate: '2021-04', highlights: ['Einführung eines Lagerverwaltungssystems an sechs Standorten', 'Leitung eines Teams von acht Personen'] },
+        { position: 'Elternzeit', startDate: '2020-06', endDate: '2021-03' },
+        { name: 'Datenwerk AG', position: 'Junior Consultant SAP', location: 'Düsseldorf', startDate: '2017-10', endDate: '2020-05', highlights: ['Beratung von Mittelstandskunden bei der Migration auf S/4HANA'] },
+      ],
+      education: [
+        { institution: 'Universität zu Köln', area: 'Wirtschaftsinformatik', studyType: 'B.Sc.', startDate: '2013-10', endDate: '2017-09', score: '1,7' },
+        { institution: 'Gymnasium Kreuzgasse, Köln', studyType: 'Abitur', endDate: '2013-06', score: '2,1' },
+      ],
+      certificates: [{ name: 'PRINCE2 Foundation', issuer: 'PeopleCert', date: '2019-02' }],
+      skills: [{ name: 'EDV', keywords: ['SAP S/4HANA', 'SQL', 'Python'] }, { name: 'Führerschein', keywords: ['Klasse B'] }],
+      languages: [{ language: 'Deutsch', code: 'de', native: true }, { language: 'Englisch', code: 'en', cefr: { listening: 'C1', reading: 'C1', spokenInteraction: 'C1', spokenProduction: 'C1', writing: 'B2' } }],
+      volunteer: [{ organization: 'Tafel Köln e. V.', position: 'Ehrenamtlicher Fahrer', startDate: '2015' }],
+      interests: [{ name: 'Rennradfahren' }, { name: 'Fotografie' }],
+      meta: { polyglotcv: { locale: 'de-DE', layout: 'de-lebenslauf', signaturePlace: 'Köln' } },
+    },
+    us: {
+      basics: {
+        name: 'María José Rodríguez', label: 'IT Specialist', email: 'mj.rodriguez@example.com', phone: '+1 202 555 0143',
+        summary: 'IT specialist with 12 years of experience in information security, cloud migration and help-desk operations for federal and state agencies.',
+        location: { address: '1200 Example Ave NW, Apt 5', city: 'Washington', region: 'DC', postalCode: '20005', countryCode: 'US' }, profiles: [],
+        application: { position: 'IT Specialist (INFOSEC), GS-2210-13', announcementNumber: 'ABC-26-12345-MP', citizenship: 'U.S. Citizen', veteransPreference: '5-point (TP)' },
+      },
+      work: [
+        { name: 'U.S. Department of Example', department: 'Office of the CIO', position: 'IT Specialist (INFOSEC)', payGrade: 'GS-2210-12', location: 'Washington, DC', startDate: '2020-06', hoursPerWeek: 40, salary: '$117,962 per year', supervisor: { name: 'Alex Chen', phone: '(202) 555-0100', mayContact: 'yes' },
+          summary: "Lead security engineer for the agency's cloud authorization program.", highlights: ['Led FedRAMP Moderate authorization for 14 cloud services, cutting the average time to an ATO from 11 to 6 months.', "Wrote the agency's continuous-monitoring playbook, adopted by 3 bureaus."] },
+        { name: 'State of Maryland, Department of Information Technology', position: 'Systems Administrator', location: 'Annapolis, MD', startDate: '2016-02', endDate: '2020-05', hoursPerWeek: 40, highlights: ['Migrated 220 servers to a hybrid cloud with no unplanned downtime.', 'Automated patching, raising compliance from 71% to 98%.'] },
+        { name: 'Bright Path Tutoring', position: 'Computer Lab Assistant', employmentType: 'Part-time', location: 'Silver Spring, MD', startDate: '2012-09', endDate: '2016-01', hoursPerWeek: 20, supervisor: { name: 'Dana Lee', mayContact: 'no' }, highlights: ['Supported 300 students a week on Windows and macOS.'] },
+      ],
+      education: [{ institution: 'University of Maryland Global Campus', location: 'Adelphi, MD', studyType: 'Bachelor of Science', area: 'Cybersecurity Management and Policy', endDate: '2015-12', score: '3.8/4.0', credits: '120 semester hours' }],
+      certificates: [{ name: 'CISSP', issuer: 'ISC2', number: '123456', date: '2019-03' }, { name: 'AWS Certified Solutions Architect – Associate', issuer: 'Amazon Web Services', date: '2022-08' }],
+      skills: [{ name: 'Security', keywords: ['NIST SP 800-53', 'FedRAMP', 'Splunk', 'Zero Trust'] }, { name: 'Cloud', keywords: ['AWS', 'Azure', 'Terraform'] }],
+      languages: [{ language: 'English', code: 'en', native: true }, { language: 'Spanish', code: 'es', native: true }],
+      awards: [{ title: 'Special Act Award', awarder: 'U.S. Department of Example', date: '2023-09' }],
+      meta: { polyglotcv: { locale: 'en-US', paper: 'Letter', layout: 'us-federal' } },
+    },
+  };
+
+  PCV.model = { SECTION_ORDER, ARRAYS, defaults, empty, normalize, forExport, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']) };
+})();

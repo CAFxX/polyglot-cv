@@ -1,0 +1,44 @@
+# AGENTS.md — working on Polyglot CV
+
+Instructions for coding agents changing this repository. To *use* the app (as opposed to change it), read
+`llms.txt`, the Agent Skill in `skills/polyglot-cv/`, or call the in-page WebMCP tools (`agents/webmcp.md`).
+
+## What this is
+A static, backend-less web app: one resume in, many standard formats out (JSON Resume, Europass XML, HR Open 4.3,
+schema.org JSON-LD, hResume, PDF/A-3u with every format attached, national PDF layouts). Plain classic scripts,
+no modules, no bundler, so `index.html` also works from `file://`; `tools/build-single.mjs` inlines everything
+into `dist/polyglot-cv.html`.
+
+## Layout of the code
+- `js/core.js` utilities (dates, XML, ZIP, `PCV.VERSION`); `js/model.js` the canonical model (JSON Resume 1.0.0 +
+  optional extensions, documented in its header) and samples; `js/i18n.js` section labels; `js/codes.js` ISO codes,
+  phones (libphonenumber), CEFR.
+- `js/formats/<id>.js` one file per format: `PCV.formats[id] = { id, label, filename, pdfName?, mime, export(model),
+  import(text, json), detect(text, json), warnings?(model) }`. Import-only formats set `importOnly: true`.
+- `js/pdf.js` the PDF engine (fonts, shaping, bidi, line breaking, metadata, PDF/A-3u, attachments, Zopfli);
+  `js/layouts/<id>.js` page designs registered as `PCV.layouts[id] = { id, label, render(ctx), fontLocale?, texts? }`.
+- `js/font-table.js` (generated) which Noto font covers each Unicode script, with mirrors and SRI hashes.
+- `js/editor.js` the form, `js/app.js` the shell, `js/agent.js` WebMCP tools, `js/validate.js` validators.
+
+## Rules
+- Never encode falsehoods about people: never split or reorder a name in code (only explicit `givenName` /
+  `familyName` given by the person); every field optional; addresses free-form; dates may be partial; no gender
+  binary; no required birth date, photo, nationality or phone country.
+- JSON Resume forbids new root keys: put extensions inside `basics`, inside items, or in `meta.polyglotcv`.
+- When a target format cannot hold something, add a `warnings(model)` message instead of dropping it silently.
+- Exported files carry `PCV.GENERATOR`; keep round trips lossless where the format allows (tests check this).
+- Text in the PDF goes through `ctx.T` (fontkit shaping) — never pdf-lib `drawText` — so every script works and
+  the output stays PDF/A-3u valid (embedded fonts, ToUnicode, no `.notdef`).
+
+## Tests
+```bash
+node tests/e2e.mjs <outDir> <path to node_modules/@expo-google-fonts>
+```
+Headless Chromium via Playwright; CDN font requests are served from the local packages. Optional checks run
+when these are set: `PDFA_CHECK=<veraPDF wrapper>` (exit 0 = PDF/A-3u conformant) and the validator variables
+documented in README.md. Every change must keep `ALL PASSED`.
+
+## Generated files
+`js/fonts.js` (tools/build-fonts.mjs), `js/font-table.js` (tools/build-font-table.mjs), `js/vendor/zopfli.js`
+(tools/build-zopfli.mjs), `js/agent-docs.js` and `schemas/` (tools/build-agent-files.mjs), `dist/`
+(tools/build-single.mjs). Edit the sources, then regenerate.

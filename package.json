@@ -1,0 +1,15 @@
+{
+  "name": "polyglot-cv",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Write a resume once; export JSON Resume, Europass XML, HR Open, schema.org JSON-LD, hResume and PDF/A-3u. Static web app, no backend.",
+  "scripts": {
+    "build": "node tools/build-agent-files.mjs && node tools/build-single.mjs",
+    "test": "node tests/e2e.mjs test-out"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "resume-schema": "1.0.1",
+    "vnu-jar": "26.11.28"
+  }
+}

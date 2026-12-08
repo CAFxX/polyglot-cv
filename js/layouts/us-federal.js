@@ -1,0 +1,115 @@
+/* Federal resume (USA, USAJOBS / OPM). US Letter, one plain column (USAJOBS strips styling), 10 pt body text and 0.6 in margins,
+ * never smaller. Each job gives title (with series/grade), employer and location, MM/YYYY dates and hours per week, then
+ * optional salary and supervisor, then duties and accomplishments. Never printed: photo, birth date or age, gender, pronouns,
+ * nationalities (only a citizenship statement you write), and there is no SSN field. OPM limits federal resumes to two
+ * pages (from 27 September 2025): a longer result gets a warning, and the text is not shrunk to fit. */
+(function () {
+  'use strict';
+  const PCV = window.PCV;
+  const T_ = {
+    summary: 'Professional Summary', work: 'Work Experience', education: 'Education', certificates: 'Certifications and Licenses', languages: 'Languages',
+    skills: 'Skills', awards: 'Awards', volunteer: 'Volunteer Experience', publications: 'Publications', projects: 'Projects', references: 'References',
+    hours: 'hours per week', present: 'Present', salary: 'Salary', supervisor: 'Supervisor', mayContact: 'may contact', yes: 'Yes', no: 'No',
+    citizenship: 'Citizenship', veterans: "Veterans' preference", announcement: 'Announcement', position: 'Position', federalStatus: 'Federal status',
+    gpa: 'GPA', credits: 'Credits', number: 'No.', expected: 'Expected', native: 'Native', page: 'Page', of: 'of',
+  };
+  const texts = () => Object.values(T_);
+
+  async function render(ctx) {
+    const { T, m, b, s, warnings, INK, MUTED, st, M, U } = ctx;
+    const PW = 612, PH = 792, MX = 43.2, x0 = MX, x1 = PW - MX, W = x1 - x0;
+    const BODY = st('sans', 10, INK), BOLD = st('sansSemi', 10, INK), META = st('sans', 10, INK), HEAD = st('sansSemi', 12, INK), NAME = st('sansSemi', 14, INK);
+    const f = ctx.flow({ size: [PW, PH], top: 43.2, bottom: 54 });
+    const lay = (text, style, w, lead = 1.3) => ctx.textBox(null, text, { x0: 0, x1: w, top: 0 }, { style, lead, draw: false }).lines;
+    const auto = (l) => ctx.alignFor(l);
+    const textRows = (text, style, box = { x0, x1 }, lead) => (text ? lay(text, style, box.x1 - box.x0, lead).map((l) => ({ h: l.height, draw: (pg, top) => ctx.drawLines(pg, [l], top, box, auto(l)) })) : []);
+    const mmyyyy = (d) => { const p = U.parseDate(d); return !p ? String(d || '') : p.m ? `${String(p.m).padStart(2, '0')}/${p.y}` : String(p.y); };
+    const range = (a, e) => (a || e ? `${a ? mmyyyy(a) : ''} – ${e ? mmyyyy(e) : T_.present}` : '');
+    /** A line with text at the start and other text at the end (dates, hours). */
+    const split = (left, right, lstyle, rstyle = META) => {
+      const rl = right ? lay(right, rstyle, W * 0.45)[0] : null;
+      const ll = left ? lay(left, lstyle, W - (rl ? rl.width + 14 : 0)) : [];
+      const h = Math.max(ll.reduce((a, l) => a + l.height, 0), rl ? rl.height : 0);
+      return { h, keepNext: true, draw: (pg, top) => {
+        if (rl) ctx.drawLines(pg, [rl], top, { x0, x1 }, 'end');
+        ctx.drawLines(pg, ll, top, { x0, x1: x1 - (rl ? rl.width + 14 : 0) }, ll[0] ? auto(ll[0]) : 'start');
+      } };
+    };
+    const space = (h) => ({ h, draw() {} });
+    const bullets = (items) => (items || []).flatMap((it) => {
+      const ls = lay(it, BODY, W - 12);
+      return ls.map((l, i) => ({ h: l.height, draw: (pg, top) => { // right-to-left items: bullet on the right
+        const r = l.dir === 'rtl';
+        if (!i) ctx.textBox(pg, '•', r ? { x0: x1 - 10, x1: x1 - 2, top } : { x0: x0 + 2, x1: x0 + 12, top }, { style: BODY, lead: 1.3 });
+        ctx.drawLines(pg, [l], top, r ? { x0, x1: x1 - 12 } : { x0: x0 + 12, x1 }, r ? 'end' : 'start');
+      } }));
+    });
+    const heading = (t) => ({ h: 24, keepNext: true, draw: (pg, top) => {
+      ctx.textBox(pg, t, { x0, x1, top: top - 3 }, { style: HEAD, lead: 1.2 });
+      ctx.line(pg, x0, top - 19.5, x1, top - 19.5, { width: 0.6, color: INK });
+    } });
+    /** Section: heading + entries (each an array of rows); kept on one page when it fits. */
+    const section = (key, entries) => {
+      entries = entries.filter((e) => e.length);
+      if (!entries.length || (s.hidden || []).includes(key)) return;
+      const rows = [heading(T_[key])];
+      entries.forEach((e, i) => { if (i) rows.push(space(7)); rows.push(...e); });
+      f.gap(10); f.rows(rows);
+    };
+
+    /* Name and contact block */
+    f.newPage();
+    const loc = b.location || {};
+    const addr = [U.lines(loc.address).join(', '), [loc.city, loc.region, loc.postalCode].filter((v) => v && !String(loc.address || '').includes(v)).join(', '), loc.countryCode && loc.countryCode !== 'US' ? U.displayName('region', loc.countryCode, 'en') : ''].filter(Boolean).join(', ');
+    const contact = [addr, b.phone, b.email, b.url && ctx.bare(b.url)].filter(Boolean);
+    const app = b.application || {};
+    const status = [app.citizenship && `${T_.citizenship}: ${app.citizenship}`, app.veteransPreference && `${T_.veterans}: ${app.veteransPreference}`, app.federalStatus && `${T_.federalStatus}: ${app.federalStatus}`].filter(Boolean);
+    const job = [app.position && `${T_.position}: ${app.position}`, app.announcementNumber && `${T_.announcement}: ${app.announcementNumber}`].filter(Boolean);
+    f.rows([...textRows(M.displayName(b), NAME, { x0, x1 }, 1.25), ...textRows(contact.join('  |  '), BODY), ...textRows(status.join('  |  '), BODY), ...textRows(job.join('  |  '), BODY)]);
+
+    /* Work experience, newest first */
+    const cmp = (a, c) => { const p = U.parseDate(a), q = U.parseDate(c); if (!p || !q) return p ? -1 : q ? 1 : 0; return p.y - q.y || (p.m || 0) - (q.m || 0); };
+    const newest = (list, k1, k2) => (list || []).slice().sort((a, c) => cmp(c[k2] || '9999', a[k2] || '9999') || cmp(c[k1], a[k1]));
+    if (b.summary) section('summary', [textRows(b.summary, BODY)]);
+    const missing = [];
+    section('work', newest(m.work, 'startDate', 'endDate').map((w) => {
+      if (w.name && (w.hoursPerWeek == null || w.hoursPerWeek === '')) missing.push(w.position || w.name);
+      const title = [w.position || w.name, w.payGrade].filter(Boolean).join(', ');
+      const org = [w.position ? w.name : '', w.department, w.location].filter(Boolean).join(' — ');
+      const hours = w.hoursPerWeek != null && w.hoursPerWeek !== '' ? `${w.hoursPerWeek} ${T_.hours}` : '';
+      const sup = w.supervisor || {};
+      const meta = [w.employmentType, w.salary && `${T_.salary}: ${w.salary}`,
+        (sup.name || sup.phone) && `${T_.supervisor}: ${[sup.name, sup.phone].filter(Boolean).join(', ')}${sup.mayContact != null && sup.mayContact !== '' ? `; ${T_.mayContact}: ${sup.mayContact === true || sup.mayContact === 'yes' ? T_.yes : T_.no}` : ''}`].filter(Boolean).join('  |  ');
+      return [split(title, range(w.startDate, w.endDate), BOLD), ...(org || hours ? [split(org, hours, BODY)] : []), ...textRows(meta, BODY).map((r) => Object.assign(r, { keepNext: true })),
+        space(2), ...textRows(w.summary, BODY), ...bullets(w.highlights)];
+    }));
+    if (missing.length) warnings.push(`US federal resume: give the hours per week for ${missing.join(', ')} (USAJOBS asks for them for every job).`);
+
+    section('education', newest(m.education, 'startDate', 'endDate').map((e) => {
+      const deg = [e.studyType, e.area].filter(Boolean).join(', ') || e.institution || '';
+      const where = [deg === e.institution ? '' : e.institution, e.location].filter(Boolean).join(' — ');
+      const date = e.endDate ? (e.status === 'expected' ? `${T_.expected} ` : '') + mmyyyy(e.endDate) : '';
+      const extra = [e.score && `${T_.gpa}: ${e.score}`, e.credits && `${T_.credits}: ${e.credits}`, e.status === 'withdrawn' && e.startDate ? range(e.startDate, e.endDate) : ''].filter(Boolean).join('  |  ');
+      return [split(deg, date, BOLD), ...textRows(where, BODY), ...textRows(extra, BODY), ...(e.courses || []).length ? textRows(e.courses.join(', '), BODY) : []];
+    }));
+    section('certificates', newest(m.certificates, 'date', 'date').map((c) => [split(c.name || '', c.date ? mmyyyy(c.date) : '', BOLD), ...textRows([c.issuer, c.number && `${T_.number} ${c.number}`].filter(Boolean).join('  |  '), BODY)]));
+    section('languages', [(m.languages || []).length ? textRows(m.languages.map((l) => {
+      const dims = PCV.codes.CEFR_DIMS.filter(([k]) => l.cefr && l.cefr[k]).map(([k]) => l.cefr[k]);
+      return [l.language || l.code, l.native ? T_.native : l.fluency, dims.length ? 'CEFR ' + [...new Set(dims)].join('/') : ''].filter(Boolean).join(' — ');
+    }).join('\n'), BODY) : []]);
+    section('skills', [(m.skills || []).length ? textRows(m.skills.map((k) => [k.name, k.level].filter(Boolean).join(' (') + (k.level ? ')' : '') + ((k.keywords || []).length ? ': ' + k.keywords.join(', ') : '')).join('\n'), BODY) : []]);
+    section('awards', newest(m.awards, 'date', 'date').map((a) => [split([a.title, a.awarder].filter(Boolean).join(' — '), a.date ? mmyyyy(a.date) : '', BOLD), ...textRows(a.summary, BODY)]));
+    section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => [split([v.position, v.organization].filter(Boolean).join(' — '), range(v.startDate, v.endDate), BOLD), ...(v.hoursPerWeek ? textRows(`${v.hoursPerWeek} ${T_.hours}`, BODY) : []), ...textRows(v.summary, BODY), ...bullets(v.highlights)]));
+    section('publications', (m.publications || []).map((p) => textRows([p.name, p.publisher, p.releaseDate && mmyyyy(p.releaseDate), p.url && ctx.bare(p.url)].filter(Boolean).join('. '), BODY)));
+    section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => [split(p.name || '', range(p.startDate, p.endDate), BOLD), ...textRows(p.description, BODY), ...bullets(p.highlights)]));
+    section('references', (m.references || []).map((r) => [...textRows(r.name, BOLD), ...textRows(r.reference, BODY)]));
+
+    f.note({ x0, x1 }, st('sans', 6.8, MUTED), 40);
+    const n = ctx.pages.length, name = M.displayName(b);
+    ctx.pages.forEach((pg, i) => ctx.textBox(pg, `${name ? name + ' — ' : ''}${T_.page} ${i + 1} ${T_.of} ${n}`, { x0, x1, top: 31 }, { style: st('sans', 8, MUTED), align: 'end' }));
+    if (n > 2) warnings.push(`US federal resume: ${n} pages. Federal resumes are limited to 2 pages (OPM, from 27 September 2025), and USAJOBS rejects longer ones. Shorten the content; this layout does not shrink text below 10 pt.`);
+  }
+
+  PCV.layouts = PCV.layouts || {};
+  PCV.layouts['us-federal'] = { id: 'us-federal', label: 'Federal resume (USA)', description: 'USAJOBS federal resume, US Letter, 2-page limit.', texts, render };
+})();

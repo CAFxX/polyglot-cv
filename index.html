@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polyglot CV — one resume, every format</title>
+<meta name="description" content="Write your resume once; export JSON Resume, Europass XML, HR Open Standards, JSON-LD, hResume and a typeset PDF that embeds them all. Runs entirely in your browser.">
+<link rel="stylesheet" href="css/app.css">
+<link rel="describedby" href="llms.txt" type="text/markdown" title="Instructions for AI agents">
+<link rel="alternate" href="agents/guide.md" type="text/markdown" title="Guide for AI agents">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Polyglot CV","applicationCategory":"BusinessApplication","operatingSystem":"Any (web browser)","isAccessibleForFree":true,"browserRequirements":"A current web browser with JavaScript","description":"Write a resume once; export JSON Resume, Europass CV XML, HR Open Standards 4.3, schema.org JSON-LD, hResume and a PDF/A-3u that embeds them all, plus national layouts. Runs entirely in the browser.","featureList":["JSON Resume","Europass CV XML","HR Open Standards 4.3","schema.org JSON-LD","hResume","PDF/A-3u with embedded data","Japanese 履歴書 and 職務経歴書","Korean standard resume","US federal resume","German Lebenslauf","LinkedIn data export import"]}</script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="logo" aria-hidden="true">¶</span> Polyglot CV <small>one resume · every format · nothing leaves your browser · <a href="llms.txt" title="Instructions and in-page tools for AI agents">for AI agents</a></small></div>
+  <div class="actions">
+    <button id="new" class="btn ghost" type="button">New</button>
+    <label class="btn ghost select-btn">Samples
+      <select id="sample" aria-label="Load a sample resume"><option value="">Samples</option><option value="en">English (Vietnamese name, NL)</option><option value="ar">العربية — Arabic (RTL)</option><option value="ja">日本語 — Japanese (履歴書)</option><option value="ko">한국어 — Korean (표준이력서)</option><option value="de">Deutsch — German (Lebenslauf)</option><option value="us">English — US federal resume</option></select>
+    </label>
+    <label class="btn" for="import-input" title="JSON Resume, Europass XML, HR Open JSON, JSON-LD, hResume HTML, a PDF/ZIP exported here, or a LinkedIn data export (ZIP)">Import…</label>
+    <input id="import-input" type="file" hidden accept=".json,.jsonld,.xml,.html,.htm,.pdf,.zip,application/json,application/ld+json,application/xml,text/xml,text/html,application/pdf,application/zip">
+    <div class="menu">
+      <button class="btn primary" type="button" aria-haspopup="true" aria-expanded="false">Export ▾</button>
+      <div id="export-menu" class="menu-list" role="menu"></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="side" aria-label="Editor">
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-side="edit" aria-selected="true">Content</button>
+      <button role="tab" data-side="settings" aria-selected="false">Language &amp; layout</button>
+      <button role="tab" data-side="json" aria-selected="false">JSON</button>
+      <span id="saved" class="saved"></span>
+    </nav>
+    <div id="side-edit" class="side-panel"><form id="editor" onsubmit="return false" autocomplete="off"></form></div>
+    <div id="side-settings" class="side-panel" hidden><div id="settings"></div></div>
+    <div id="side-json" class="side-panel" hidden>
+      <p class="hint">The canonical data (JSON Resume v1.0.0 plus a few optional extensions). Edits apply live when the JSON is valid. <span id="json-status"></span></p>
+      <textarea id="json-edit" spellcheck="false" aria-label="JSON Resume source"></textarea>
+    </div>
+  </section>
+
+  <section class="preview" aria-label="Preview">
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="page" aria-selected="true">Page</button>
+      <button role="tab" data-tab="pdf" aria-selected="false">PDF</button>
+      <button role="tab" data-tab="formats" aria-selected="false">Formats</button>
+      <button id="print" class="btn small ghost" type="button" title="Print the HTML page (the PDF export is the typeset version)">Print</button>
+    </nav>
+    <div id="warnings" class="warnings" hidden></div>
+    <div id="tab-page" class="tab-panel"><div id="page" class="paper-wrap"></div></div>
+    <div id="tab-pdf" class="tab-panel" hidden>
+      <p id="pdf-status" class="status"></p>
+      <iframe id="pdf-frame" title="PDF preview"></iframe>
+    </div>
+    <div id="tab-formats" class="tab-panel" hidden>
+      <div class="format-bar">
+        <select id="format-select" aria-label="Format"></select>
+        <span id="format-valid" class="format-valid" role="status" aria-live="polite"></span>
+        <button id="format-copy" class="btn small" type="button">Copy</button>
+        <button id="format-download" class="btn small" type="button">Download</button>
+      </div>
+      <ul id="format-notes" class="notes"></ul>
+      <pre id="format-code" tabindex="0"></pre>
+    </div>
+  </section>
+</main>
+<div id="toasts" aria-live="polite"></div>
+
+<script src="js/vendor/pdf-lib.min.js"></script>
+<script src="js/vendor/regenerator-runtime.js"></script>
+<script src="js/vendor/fontkit.umd.min.js"></script>
+<script src="js/vendor/libphonenumber-js.min.js"></script>
+<script src="js/vendor/zopfli.js"></script>
+<script src="js/vendor/json-schema.js"></script>
+<script src="js/vendor/jsonld.js"></script>
+<script src="js/vendor/microformats.js"></script>
+<script src="js/vendor/xmllint.js"></script>
+<script src="js/vendor/validation-data.js"></script>
+<script src="js/fonts.js"></script>
+<script src="js/font-table.js"></script>
+<script src="js/core.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/codes.js"></script>
+<script src="js/model.js"></script>
+<script src="js/resume-css.js"></script>
+<script src="js/formats/hresume.js"></script>
+<script src="js/formats/jsonresume.js"></script>
+<script src="js/formats/jsonld.js"></script>
+<script src="js/formats/europass.js"></script>
+<script src="js/formats/hropen.js"></script>
+<script src="js/validate.js"></script>
+<script src="js/formats/linkedin.js"></script>
+<script src="js/pdf.js"></script>
+<script src="js/layouts/default.js"></script>
+<script src="js/layouts/jp-rirekisho.js"></script>
+<script src="js/layouts/jp-shokumu.js"></script>
+<script src="js/layouts/kr-standard.js"></script>
+<script src="js/layouts/us-federal.js"></script>
+<script src="js/layouts/de-lebenslauf.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/app.js"></script>
+<script src="js/agent-docs.js"></script>
+<script src="js/agent.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+# Data model
+
+The canonical model is **JSON Resume 1.0.0** (https://jsonresume.org/schema) with optional extensions. JSON Resume
+forbids extra keys at the root, so every extension lives inside `basics`, inside items, or in `meta.polyglotcv`.
+The machine-readable definition is `../schemas/polyglot-cv.schema.json` (draft-07; `allOf` the official JSON Resume
+schema plus the extensions).
+
+| Field | Meaning |
+|---|---|
+| `basics.name` | Full name exactly as written, any script, any order. Never split by software. |
+| `basics.givenName`, `basics.familyName` | Only when the person states them (Europass and HR Open store two parts). |
+| `basics.altName`, `basics.nameReading` | Name in another script; reading (e.g. furigana). |
+| `basics.pronouns`, `basics.gender` | Free text, optional. Gender is printed only by the Japanese 履歴書 (optional there too). |
+| `basics.birthDate`, `basics.nationalities[]` | Optional; leave empty unless customary where the person applies. |
+| `basics.location.address`, `.addressReading` | Free-form address (multi-line) and its reading. |
+| `basics.contactAddress` | `{ postalCode, address, addressReading, phone, email }` — a second contact address. |
+| `basics.application` | `{ position, announcementNumber, motivation, requests, selfPR, citizenship, veteransPreference, federalStatus }`. |
+| `work[].occupationCode` | ISCO-08 code or ESCO occupation URI. |
+| `work[].department`, `.employmentType`, `.hoursPerWeek`, `.payGrade`, `.salary`, `.supervisor{name,phone,mayContact}` | Mostly for the US federal resume and Japanese forms. |
+| `work[].startNote`, `.endNote` | Text of the 履歴書 入社 / 退社 rows; never invented. |
+| `education[].status`, `.location`, `.credits` | `status`: completed, expected, withdrawn, enrolled. |
+| `certificates[].number` | Licence number. Exported files carry a year-or-month date as `partialDate`. |
+| `languages[].code`, `.native`, `.cefr{listening,reading,spokenInteraction,spokenProduction,writing}` | BCP 47 code; several languages may be native; CEFR A1–C2 per skill. |
+| `meta.polyglotcv` | Settings: `locale` (BCP 47), `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout`, `documentDate`, `calendar`, `jpOrder`, `blind`, `signature`, `signaturePlace`, and `generator` (app version that wrote the file). |

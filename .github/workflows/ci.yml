@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Reference validators the e2e test runs next to the in-browser ones (see README, Tests)
+      VERAPDF_HOME: ${{ github.workspace }}/.verapdf
+      PDFA_CHECK: ${{ github.workspace }}/tests/validators/pdfa-check.sh
+      JSONRESUME_VALIDATOR: ${{ github.workspace }}/node_modules/resume-schema
+      HROPEN_SCHEMAS: ${{ github.workspace }}/tests/validators/hropen-4.3-json
+      EUROPASS_XSD: ${{ github.workspace }}/tests/validators/europass-xsd
+      VNU_JAR: ${{ github.workspace }}/node_modules/vnu-jar/build/dist/vnu.jar
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install tools
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          python -m pip install --quiet 'jsonschema[format]>=4.23' referencing
+          sudo apt-get install -y --no-install-recommends libxml2-utils poppler-utils unzip
+          mvn -q -f tests/validators/verapdf-pom.xml dependency:copy-dependencies -DoutputDirectory="$VERAPDF_HOME/lib"
+
+      - name: Generated files are up to date
+        run: |
+          node tools/build-agent-files.mjs
+          git diff --exit-code -- js/agent-docs.js llms-full.txt skills/
+
+      - name: Build single-file app
+        run: node tools/build-single.mjs
+
+      - name: Tests (source) with every reference validator
+        run: node tests/e2e.mjs test-out/source
+
+      - name: Tests (single-file build)
+        env:
+          PCV_PAGE: ${{ github.workspace }}/dist/polyglot-cv.html
+        run: node tests/e2e.mjs test-out/dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polyglot-cv
+          path: dist/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-output
+          path: test-out/
