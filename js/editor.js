@@ -73,6 +73,22 @@
       f('location', 'Location (city, state / country)'), f('credits', 'Credits — optional', 'text', { hint: 'e.g. 120 semester hours' })],
     certificates: [f('number', 'Licence / certificate number')],
   };
+  /* Which PDF layouts print each layout-specific field. Fields the selected layout does not use are disabled in the
+   * form (their data is kept and still exported to JSON Resume). */
+  const JPR = 'jp-rirekisho', JPS = 'jp-shokumu', KR = 'kr-standard', USF = 'us-federal', DE = 'de-lebenslauf';
+  const USED_BY = {
+    'application.position': [JPS, KR, USF], 'application.announcementNumber': [USF],
+    nameReading: [JPR], gender: [JPR], 'location.addressReading': [JPR], 'application.motivation': [JPR], 'application.requests': [JPR],
+    'application.selfPR': [JPR, JPS],
+    'application.citizenship': [USF], 'application.veteransPreference': [USF], 'application.federalStatus': [USF],
+    department: [DE, JPR, JPS, KR, USF], employmentType: [JPS, USF], hoursPerWeek: [USF], payGrade: [USF], salary: [USF],
+    'supervisor.name': [USF], 'supervisor.phone': [USF], 'supervisor.mayContact': [USF], startNote: [JPR], endNote: [JPR, JPS],
+    status: [DE, JPR, KR, USF], credits: [KR, USF], number: [DE, KR, USF],
+  };
+  const tagUse = (list, extra = {}) => list.forEach((fd) => { const u = extra[fd.key] || USED_BY[fd.key] || (/^contactAddress\./.test(fd.key) ? [JPR] : null); if (u) fd.layouts = u; });
+  tagUse(APPLICATION); tagUse(JAPAN); tagUse(US); tagUse(EXTRA.work); tagUse(EXTRA.education, { location: [DE, USF] }); tagUse(EXTRA.certificates);
+  let currentLayout = 'default';
+
   const SECTIONS = {
     profiles: { title: 'Online profiles', item: (it) => it.network || it.url || 'Profile', fields: [f('network', 'Network'), f('username', 'Username'), f('url', 'URL', 'url', { wide: true })] },
     work: {
@@ -206,7 +222,10 @@
         el.value = val || '';
     }
     if (fd.type === 'check') return h('div', { class: 'field check' + (fd.wide ? ' wide' : '') }, h('label', { for: id }, el, ' ', fd.label));
-    return h('div', { class: 'field' + (fd.wide ? ' wide' : '') }, h('label', { for: id }, fd.label), el, fd.hint ? h('small', null, fd.hint) : null);
+    const unused = fd.layouts && !fd.layouts.includes(currentLayout);
+    if (unused) [el, ...el.querySelectorAll('input,select,textarea,button')].forEach((x) => { if ('disabled' in x) x.disabled = true; });
+    const note = unused ? h('small', { class: 'unused' }, 'Used by the ' + fd.layouts.map((x) => (PCV.layouts && PCV.layouts[x] ? PCV.layouts[x].label : x)).join(', ') + ' layout' + (fd.layouts.length > 1 ? 's' : '') + ' (Language & layout → PDF layout).') : null;
+    return h('div', { class: 'field' + (fd.wide ? ' wide' : '') + (unused ? ' disabled' : '') }, h('label', { for: id }, fd.label), el, fd.hint && !unused ? h('small', null, fd.hint) : null, note);
   }
 
   async function downscale(file) {
@@ -244,6 +263,7 @@
   }
 
   function render(root, model, onChange) {
+    currentLayout = (model.meta && model.meta.polyglotcv && model.meta.polyglotcv.layout) || 'default';
     const scroll = root.scrollTop;
     root.innerHTML = '';
     const b = model.basics;

@@ -123,7 +123,7 @@
   function renderSettings() {
     const s = model.meta.polyglotcv, root = $('#settings'), L = PCV.i18n.labels(model), base = PCV.i18n.baseLabels(s.locale);
     root.innerHTML = '';
-    const set = (k, v, structural) => { s[k] = v; changed(false); if (structural) renderSettings(); };
+    const set = (k, v, structural) => { s[k] = v; changed(k === 'layout'); if (structural) renderSettings(); }; // layout: the form enables other fields
     const loc = h('input', { id: 'set-locale', list: 'locales', value: s.locale || '', placeholder: 'BCP 47, e.g. pt-BR', onchange: (e) => {
       const v = e.target.value.trim();
       try { const canon = Intl.getCanonicalLocales(v)[0]; set('locale', canon, true); } catch (err) { toast('Not a valid BCP 47 language tag: ' + v, 'error'); e.target.value = s.locale; }
