@@ -5,7 +5,7 @@
 //                                     deployed app loads fonts from its own origin (CDN mirrors stay as fallback)
 //   .well-known/agent-skills/, .well-known/ard.json   domain-anchored discovery files
 //   _headers                          caching and security headers (Cloudflare static assets)
-// Usage: node tools/build-site.mjs <domain>     e.g. node tools/build-site.mjs portablecv.atarimae.dev
+// Usage: node tools/build-site.mjs <domain>     e.g. node tools/build-site.mjs polyglotcv.atarimae.dev
 // Font downloads are cached in .cache/fonts (npm tarballs from registry.npmjs.org, files from raw.githubusercontent.com).
 import { readFileSync, writeFileSync, mkdirSync, cpSync, existsSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';

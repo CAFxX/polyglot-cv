@@ -222,11 +222,11 @@ Regenerate the agent files after editing `agents/*.md` or the schema with `node 
 
 ## Deployment
 
-CI publishes the app at **https://portablecv.atarimae.dev** after the tests pass on `main`:
+CI publishes the app at **https://polyglotcv.atarimae.dev** after the tests pass on `main`:
 
 1. `node tools/build-single.mjs` builds the single-file app.
-2. `node tools/build-site.mjs portablecv.atarimae.dev` assembles `site/`: the app as `index.html` (and `polyglot-cv.html` for download), the agent files, `/.well-known/agent-skills/` and `/.well-known/ard.json` for that domain, `_headers`, and **a mirror of every font** the app can use (about 143 MiB, each file checked against its pinned SHA-384). The deployed app is marked `<meta name="pcv-fonts" content="same-origin">`: it loads fonts only from `fonts/mirror/` on its own origin and never contacts a third-party server. The downloadable single file (opened from `file://`), dev servers and deployments without the mirror use the public CDN mirrors instead. Before uploading, CI runs `tests/site-check.mjs`, which serves `site/` with every other host blocked and builds PDFs in every layout and many scripts.
-3. `wrangler deploy` (configuration in `wrangler.jsonc`) uploads `site/` as Cloudflare static assets on a Worker named `portablecv`, with `portablecv.atarimae.dev` as its custom domain.
+2. `node tools/build-site.mjs polyglotcv.atarimae.dev` assembles `site/`: the app as `index.html` (and `polyglot-cv.html` for download), the agent files, `/.well-known/agent-skills/` and `/.well-known/ard.json` for that domain, `_headers`, and **a mirror of every font** the app can use (about 143 MiB, each file checked against its pinned SHA-384). The deployed app is marked `<meta name="pcv-fonts" content="same-origin">`: it loads fonts only from `fonts/mirror/` on its own origin and never contacts a third-party server. The downloadable single file (opened from `file://`), dev servers and deployments without the mirror use the public CDN mirrors instead. Before uploading, CI runs `tests/site-check.mjs`, which serves `site/` with every other host blocked and builds PDFs in every layout and many scripts.
+3. `wrangler deploy` (configuration in `wrangler.jsonc`) uploads `site/` as Cloudflare static assets on a Worker named `polyglotcv`, with `polyglotcv.atarimae.dev` as its custom domain.
 
 The deploy job needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a token with the *Edit Cloudflare Workers* permissions for the account and the `atarimae.dev` zone) and `CLOUDFLARE_ACCOUNT_ID`.
 

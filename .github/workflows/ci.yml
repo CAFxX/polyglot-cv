@@ -82,7 +82,7 @@ jobs:
           path: test-out/
 
   deploy:
-    # Publishes https://portablecv.atarimae.dev after the tests pass on main.
+    # Publishes https://polyglotcv.atarimae.dev after the tests pass on main.
     needs: test
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -92,7 +92,7 @@ jobs:
       cancel-in-progress: false
     environment:
       name: production
-      url: https://portablecv.atarimae.dev
+      url: https://polyglotcv.atarimae.dev
     steps:
       - name: Checkout (SHA-256 repository)
         env:
@@ -116,7 +116,7 @@ jobs:
         run: |
           node tools/build-agent-files.mjs
           node tools/build-single.mjs
-          node tools/build-site.mjs portablecv.atarimae.dev
+          node tools/build-site.mjs polyglotcv.atarimae.dev
       - name: Check the built site (same-origin fonts only, every layout and script)
         run: |
           npm ci
@@ -132,7 +132,7 @@ jobs:
       - name: Smoke test the live site
         run: |
           set -e
-          base=https://portablecv.atarimae.dev
+          base=https://polyglotcv.atarimae.dev
           check() { # path, expected content-type fragment
             for i in 1 2 3 4 5 6; do
               out=$(curl -sS -o /tmp/body -w '%{http_code} %{content_type}' "$base$1") && case "$out" in "200 "*"$2"*) echo "ok   $1 ($out)"; return 0;; esac
