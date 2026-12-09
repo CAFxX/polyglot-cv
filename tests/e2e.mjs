@@ -104,6 +104,32 @@ for (const sample of ['en', 'en-extras', 'ar', 'ja', 'ko', 'de', 'us', 'all']) {
     check(same((x) => [(x.awards || []).map((a) => a.title), (x.projects || []).map((p) => p.name), (x.interests || []).map((i) => i.name), (x.references || []).map((r) => r.name)]), `${id}: awards/projects/interests/references content survives`);
   }
   console.log('  pages:', res.pages, 'warnings:', res.warnings);
+  if (sample === 'en' || sample === 'ja') microChecks(sample, join(dir, 'resume.pdf'), res.orig);
+}
+/** Microtypography (js/microtype.js): the text extracted from the PDF is the person's text, word for word (justified
+ *  lines are set with Tz and wider spaces, never glyph by glyph); expansion stays within ±2 %; CJK forms get none. */
+function microChecks(sample, file, model) {
+  const { spawnSync } = createRequire(import.meta.url)('node:child_process');
+  const zlib = createRequire(import.meta.url)('node:zlib');
+  const raw = spawnSync('pdftotext', ['-enc', 'UTF-8', file, '-'], { encoding: 'utf8' }).stdout || '';
+  if (!raw) { console.log('  (pdftotext not available: microtypography text checks skipped)'); return; }
+  const text = raw.replace(/([-\u2010\u2013\u2014/])\n/g, '$1').replace(/\s+/g, ' ');
+  if (sample === 'en') {
+    const b = model.basics || {}, one = (t) => t.replace(/\s+/g, ' ').trim();
+    const paras = [b.summary, ...(model.work || []).flatMap((w) => [w.summary, ...(w.highlights || [])]), ...(model.projects || []).map((p) => p.description)]
+      .filter(Boolean).flatMap((p) => String(p).split(/\n\s*\n/)).map((p) => one(p.split('\n').map((l) => l.replace(/^\s*[-•*]\s+/, '')).join(' ')));
+    const missing = paras.filter((p) => !text.includes(p));
+    check(paras.length > 3 && !missing.length, `${sample}: text extracted from the justified PDF is the source text, word for word (${paras.length} paragraphs)` + (missing.length ? ': ' + missing.join(' | ') : ''));
+  }
+  const buf = readFileSync(file), str = buf.toString('latin1'), ops = [];
+  for (let i = str.indexOf('stream'); i >= 0; i = str.indexOf('stream', i + 6)) {
+    if (str.slice(i - 3, i) === 'end') continue;
+    const st = i + 6 + (str[i + 6] === '\r' ? 2 : 1), en = str.indexOf('endstream', st);
+    try { ops.push(zlib.inflateSync(buf.subarray(st, en), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString('latin1')); } catch (e) { /* not Flate */ }
+  }
+  const tz = [...ops.join('\n').matchAll(/(-?[\d.]+) Tz/g)].map((m) => +m[1]);
+  if (sample === 'en') check(tz.length > 0 && tz.every((v) => v >= 98 && v <= 102), `${sample}: font expansion is used (Tz ×${tz.length}) and stays within ±2 % (${Math.min(...tz)}–${Math.max(...tz)})`);
+  else check(tz.length === 0, `${sample}: the 履歴書 (CJK) has no font expansion`);
 }
 // Every sample, loaded as a person would (⋯ → Samples…) into a fresh app, shows no warning and no notice at all once its
 // preview PDF is built: none in the list above the preview, none under a field, and every generated file validates.

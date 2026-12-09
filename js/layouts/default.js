@@ -84,7 +84,8 @@
       return out;
     };
     const BULLET_IND = 10;
-    const layoutBody = (blocks) => blocks.map((bl) => ({ bullet: bl.bullet, lay: T.layout(bl.spans, CW - (bl.bullet ? BULLET_IND : 0), { dir }) }));
+    // Body text is justified (Latin, Greek and Cyrillic paragraphs; the engine keeps other scripts ragged).
+    const layoutBody = (blocks) => blocks.map((bl) => ({ bullet: bl.bullet, lay: T.layout(bl.spans, CW - (bl.bullet ? BULLET_IND : 0), { dir, justify: true }) }));
     const drawBody = (body) => {
       body.forEach((bl, bi) => {
         if (bi && !bl.bullet) y -= 3;
@@ -95,7 +96,7 @@
             const top = y;
             T.drawLine(page, l, y, box, 'start', dir);
             if (li === 0) {
-              const ml = T.layout(P('–', st('serif', l.size, accent)), BULLET_IND, { dir }).lines[0];
+              const ml = T.layout(P('–', st('serif', l.size, accent)), BULLET_IND, { dir, protrude: false }).lines[0]; // a list label, not text: no protrusion
               T.drawLine(page, Object.assign({}, ml, { height: l.height, size: l.size }), top, dir === 'rtl' ? { x0: content.x1 - BULLET_IND + 2, x1: content.x1 } : { x0: content.x0, x1: content.x0 + BULLET_IND }, 'start', dir);
             }
           } else T.drawLine(page, l, y, content, 'start', dir);
