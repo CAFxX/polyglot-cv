@@ -1996,6 +1996,90 @@ test('microtype: typesetter — ragged text: protrusion only, text unchanged, ne
   assert(Math.abs(ar2[0] + ar2[1] - 300) < 1e-9, 'right-aligned: the line starts flush at the right margin (no protrusion for م)');
 });
 
+/* ---------- LinkedIn data export: what the export flattens or encodes (synthetic, fictitious data) ---------- */
+// LinkedIn exports a description as one line: line breaks become runs of spaces and a list becomes inline " • ".
+// Names, places and addresses are invented; web addresses use example.com; the phone is Ofcom's drama range.
+test('LinkedIn: inline bullets, flattened paragraphs and list shapes become summary + highlights', () => {
+  const csv = (rows) => rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n') + '\n';
+  const file = (name, rows) => ({ name, data: new TextEncoder().encode(csv(rows)) });
+  const pos = (d, loc = '') => ['Example Co', 'Engineer', d, loc, 'Jan 2020', ''];
+  const m = PCV.formats.linkedin.importFiles([
+    file('Profile.csv', [['First Name', 'Last Name', 'Headline', 'Summary'], ['Robin', 'Sample', 'Engineer', 'First paragraph. Still the first.  Second paragraph.']]),
+    file('Positions.csv', [['Company Name', 'Title', 'Description', 'Location', 'Started On', 'Finished On'],
+      pos('Leads the platform group.  • Cost: saved $1M/year. • Mentoring: grew the team from 3 to 12.'),
+      pos('Duties • first duty • second duty'),
+      pos('Built things - and broke some. Fixed them – mostly.'),
+      pos('- Built X\n- Ran Y'),
+      pos('Intro line\n1) First step\n2) Second step'),
+      pos('Shipped it. 1. First thing 2. Second thing 3. Third thing'),
+      pos('Para one.\n\n• a\n• b\n\nClosing words.'),
+      pos('Scaled version 2. Then 3 teams joined.'),
+      pos('Goals: - fewer outages - faster deploys - happier people'),
+      pos('Typewriter spacing.  Two spaces.  After every sentence.'),
+    ]),
+  ]);
+  const w = m.work;
+  eq(m.basics.summary, 'First paragraph. Still the first.\n\nSecond paragraph.', 'profile summary paragraphs');
+  eq([w[0].summary, w[0].highlights], ['Leads the platform group.', ['Cost: saved $1M/year.', 'Mentoring: grew the team from 3 to 12.']], 'inline • bullets');
+  eq([w[1].summary, w[1].highlights], ['Duties', ['first duty', 'second duty']], 'bullets after a lead without a full stop');
+  eq([w[2].summary, w[2].highlights || []], ['Built things - and broke some. Fixed them – mostly.', []], 'dashes in prose are not a list');
+  eq([w[3].summary || '', w[3].highlights], ['', ['Built X', 'Ran Y']], 'real line breaks with - markers');
+  eq([w[4].summary, w[4].highlights], ['Intro line', ['First step', 'Second step']], 'numbered lines');
+  eq([w[5].summary, w[5].highlights], ['Shipped it.', ['First thing', 'Second thing', 'Third thing']], 'inline numbered list 1. 2. 3.');
+  eq([w[6].summary, w[6].highlights || []], ['Para one.\n\n• a\n• b\n\nClosing words.', []], 'text after the list keeps its order (bullets stay in the text)');
+  eq([w[7].summary, w[7].highlights || []], ['Scaled version 2. Then 3 teams joined.', []], 'a number after a full stop is not a list');
+  eq([w[8].summary, w[8].highlights], ['Goals:', ['fewer outages', 'faster deploys', 'happier people']], 'inline - list after a colon');
+  eq(w[9].summary, 'Typewriter spacing.  Two spaces.  After every sentence.', 'two spaces after every sentence (typewriter habit) are left alone');
+});
+
+test('LinkedIn: causes, repeated location parts, phone, geo location, references with paragraphs', () => {
+  const csv = (rows) => rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n') + '\n';
+  const file = (name, rows) => ({ name, data: new TextEncoder().encode(csv(rows)) });
+  const m = PCV.formats.linkedin.importFiles([
+    file('Profile.csv', [['First Name', 'Last Name', 'Address', 'Geo Location', 'Zip Code', 'Websites', 'Twitter Handles'], ['Robin', 'Sample', '', 'Osaka, Osaka, Japan', '', '[PERSONAL:https://robin.example.com,COMPANY:https://corp.example.com]', '[robin.example]']]),
+    file('PhoneNumbers.csv', [['Extension', 'Number', 'Type'], ['', ' +44', 'Mobile'], ['', ' +44 7700 900123', 'Work']]),
+    file('Positions.csv', [['Company Name', 'Title', 'Description', 'Location', 'Started On', 'Finished On'], ['Example Co', 'Engineer', '', 'Osaka, Osaka, Japan', 'Jan 2020', ''], ['Example Co', 'Engineer', '', 'Springfield, Example County, Springfield', '2019', '']]),
+    file('Volunteering.csv', [['Company Name', 'Role', 'Cause', 'Started On', 'Finished On', 'Description'],
+      ['Example Museum', 'Guide', 'artsAndCulture', '', '', 'Tours.  • Weekend tours • School visits'], ['Example Shelter', 'Helper', 'animalRights', '', '', ''], ['Example Lab', '', 'someNewCause', '', '', '']]),
+    file('Recommendations_Received.csv', [['First Name', 'Last Name', 'Company', 'Job Title', 'Text', 'Creation Date', 'Status'],
+      ['Alex', 'Example', 'Example Co', 'Manager', 'Great colleague. Always kind.  Would hire again.    ---    Ottimo collega.    Lo riassumerei.', '', 'VISIBLE']]),
+  ]);
+  eq(m.basics.phone, '+44 7700 900123', 'the complete phone number, not a bare country code');
+  eq(m.basics.location, { city: 'Osaka', countryCode: 'JP' }, 'geo location → city and country (repeated region dropped)');
+  eq(m.basics.url, 'https://robin.example.com');
+  eq(m.work.map((w) => w.location), ['Osaka, Japan', 'Springfield, Example County, Springfield'], 'adjacent repeated parts dropped; non-adjacent kept');
+  eq(m.volunteer.map((v) => v.highlights), [['Weekend tours', 'School visits', 'Arts and Culture'], ['Animal Welfare'], ['Some new cause']], 'causes as readable labels, after the description bullets');
+  eq(m.volunteer[0].summary, 'Tours.');
+  eq(m.references[0].reference, 'Great colleague. Always kind.\n\nWould hire again.\n\n---\n\nOttimo collega.\n\nLo riassumerei.', 'reference paragraphs kept');
+});
+
+test('LinkedIn: courses, honors, test scores, patents, organizations; private files ignored', () => {
+  const csv = (rows) => rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n') + '\n';
+  const file = (name, rows) => ({ name, data: new TextEncoder().encode(csv(rows)) });
+  const m = PCV.formats.linkedin.importFiles([
+    file('Profile.csv', [['First Name', 'Last Name'], ['Robin', 'Sample']]),
+    file('Courses.csv', [['Name', 'Number'], ['Intro to Examples', 'EX101'], ['Advanced Samples', '']]),
+    file('Honors.csv', [['Title', 'Description', 'Issued On'], ['Best Example Award', 'For examples.', 'Mar 2021']]),
+    file('Test Scores.csv', [['Name', 'Score', 'Date', 'Description'], ['Example Language Test', '990', 'Jun 2018', '']]),
+    file('Patents.csv', [['Title', 'Description', 'Url', 'Issued On', 'Application Number', 'Patent Number', 'Patent Office'], ['Example widget', 'A widget.', 'https://patents.example.com/1', 'Feb 2, 2022', '', 'EX-123', 'Example Patent Office']]),
+    file('Organizations.csv', [['Name', 'Description', 'Position', 'Started On', 'Finished On'], ['Example Society', 'Member of the board.', 'Board member', 'Jan 2015', 'Dec 2018']]),
+    file('Connections.csv', [['First Name', 'Last Name', 'URL'], ['Quinn', 'Unrelated', 'https://www.linkedin.com/in/x']]),
+    file('messages.csv', [['FROM', 'CONTENT'], ['Quinn Unrelated', 'secret']]),
+  ]);
+  eq(m.education, [{ courses: ['Intro to Examples (EX101)', 'Advanced Samples'] }], 'courses kept (no school is invented)');
+  eq(m.awards.map((a) => [a.title, a.date, a.summary || '']), [['Best Example Award', '2021-03', 'For examples.'], ['Example Language Test', '2018-06', '990']], 'honors and test scores');
+  eq(m.publications, [{ name: 'Example widget', publisher: 'Example Patent Office, EX-123', releaseDate: '2022-02-02', summary: 'A widget.', url: 'https://patents.example.com/1' }], 'patent as a publication');
+  eq(m.volunteer, [{ organization: 'Example Society', position: 'Board member', startDate: '2015-01', endDate: '2018-12', summary: 'Member of the board.' }], 'organization membership');
+  assert(!JSON.stringify(m).includes('Unrelated') && !JSON.stringify(m).includes('secret'), 'connections and messages are not imported');
+});
+
+test('LinkedIn: education without school or degree keeps what is there (nothing invented)', () => {
+  const csv = (rows) => rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n') + '\n';
+  const file = (name, rows) => ({ name, data: new TextEncoder().encode(csv(rows)) });
+  const m = PCV.formats.linkedin.importFiles([file('Education.csv', [['School Name', 'Start Date', 'End Date', 'Notes', 'Degree Name', 'Activities'], ['', '2009', '2010', 'Exchange student', '', 'Chess club'], ['', '2004', '2009', '', 'BSc', '']])]);
+  eq(m.education, [{ startDate: '2009', endDate: '2010', summary: 'Exchange student\n\nChess club' }, { studyType: 'BSc', startDate: '2004', endDate: '2009' }]);
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {

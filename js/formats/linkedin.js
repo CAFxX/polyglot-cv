@@ -40,14 +40,112 @@
     return '';
   }
   const entities = (s) => { if (!/&[#\w]+;/.test(s || '')) return s || ''; const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
-  /** Split a description into summary + bullet highlights when it is written as a list. */
-  function body(text) {
-    const ls = entities(text).split(/\r?\n/);
-    const bul = ls.filter((l) => /^\s*[-•*▪●]\s+/.test(l));
-    if (bul.length && bul.length >= ls.filter((l) => l.trim()).length - 1) {
-      return { summary: ls.filter((l) => l.trim() && !/^\s*[-•*▪●]\s+/.test(l)).join('\n'), highlights: bul.map((l) => l.replace(/^\s*[-•*▪●]\s+/, '').trim()) };
+  /* LinkedIn flattens what people type: a line break becomes a space, so paragraphs arrive separated by runs of two
+   * or more spaces and lists as inline " • " items. The functions below restore that structure and change nothing
+   * else in the text. */
+  const GLYPH = '•▪●◦‣', MARK_LINE = new RegExp(`^\\s*(?:[${GLYPH}]|[-*–]|\\d{1,2}[.)])\\s+`);
+  /** Runs of 2+ spaces stand for the line breaks LinkedIn removed when the text also has ordinary single-spaced
+   * sentence ends or longer runs; text with two spaces after every sentence (a typewriter habit) is left alone. */
+  function paragraphs(text) {
+    let t = entities(text).replace(/\r\n?/g, '\n');
+    if (/\n/.test(t) || !/ {2,}/.test(t)) return t.trim();
+    const typewriter = !/ {3,}/.test(t) && !/[.!?;:] (?=\S)/.test(t) && /[.!?] {2}/.test(t);
+    if (typewriter && !new RegExp(` {2,}[${GLYPH}]`).test(t)) return t.trim();
+    return t.split(/ {2,}/).map((x) => x.trim()).filter(Boolean).join('\n\n');
+  }
+  /** One line → [lead, ...items] when it holds an inline list, else null. Glyph bullets (•) always mark items;
+   * "- ", "* ", "– " and "1. "/"1) " only when the text is clearly list-shaped: at least two markers, each at the
+   * start or after a sentence end or colon (numbers must count 1, 2, 3 …). */
+  function inlineList(line) {
+    const g = line.split(new RegExp(`(?:^|\\s+)[${GLYPH}]\\s+`));
+    if (g.length > 1) return g.map((x) => x.trim());
+    for (const mk of ['-', '*', '–']) {
+      const first = new RegExp(`(?:^|(?<=[.!?:;])\\s+)\\${mk}\\s+`).exec(line);
+      if (!first) continue;
+      const items = line.slice(first.index + first[0].length).split(new RegExp(`\\s+\\${mk}\\s+`)).map((x) => x.trim());
+      if (items.length >= 2 && items.every(Boolean)) return [line.slice(0, first.index).trim(), ...items];
     }
-    return { summary: entities(text), highlights: [] };
+    const re = /(?:^|\s+)(\d{1,2})[.)]\s+/g, nums = [];
+    let mm;
+    while ((mm = re.exec(line))) nums.push(+mm[1]);
+    if (nums.length >= 2 && nums.every((n, i) => n === i + 1)) {
+      const parts = line.split(/(?:^|\s+)\d{1,2}[.)]\s+/).map((x) => x.trim());
+      if (parts.length === nums.length + 1 && parts.slice(1).every(Boolean)) return parts;
+    }
+    return null;
+  }
+  /** A description → { summary, highlights }: text before the list is the summary, each list item a highlight.
+   * When text follows the list, everything stays in the summary in its order, list items as "• " lines. */
+  function body(text) {
+    const t = paragraphs(text);
+    if (!t) return { summary: '', highlights: [] };
+    const blocks = []; // { text, item }
+    t.split('\n').forEach((line) => {
+      if (!line.trim()) { blocks.push({ text: '', item: false, gap: true }); return; }
+      const lineMark = MARK_LINE.exec(line);
+      const rest = lineMark ? line.slice(lineMark[0].length) : line;
+      const inl = /^\s*\d/.test(lineMark ? lineMark[0] : '') ? null : inlineList(rest);
+      if (lineMark && !/^\s*\d/.test(lineMark[0])) {
+        if (inl) inl.forEach((x, i) => x && blocks.push({ text: x, item: true })); else blocks.push({ text: rest.trim(), item: true });
+      } else if (lineMark) blocks.push({ text: rest.trim(), item: true, num: line });
+      else if (inl) inl.forEach((x, i) => x && blocks.push({ text: x, item: i > 0 }));
+      else blocks.push({ text: line.trim(), item: false });
+    });
+    // numbered lines count only when they are a list (two or more)
+    if (blocks.filter((b2) => b2.num).length < 2) blocks.forEach((b2) => { if (b2.num) { b2.text = b2.num.trim(); b2.item = false; } });
+    const items = blocks.filter((b2) => b2.item);
+    if (!items.length) return { summary: t, highlights: [] };
+    const firstItem = blocks.findIndex((b2) => b2.item);
+    const after = blocks.slice(firstItem).some((b2) => !b2.item && !b2.gap);
+    if (after) {
+      const out = []; let prevItem = false;
+      blocks.forEach((b2) => {
+        if (b2.gap) return;
+        if (b2.item) out.push((prevItem ? '\n' : out.length ? '\n\n' : '') + '• ' + b2.text);
+        else out.push((out.length ? '\n\n' : '') + b2.text);
+        prevItem = b2.item;
+      });
+      return { summary: out.join(''), highlights: [] };
+    }
+    const lead = blocks.slice(0, firstItem).filter((b2) => !b2.gap).map((b2) => b2.text);
+    return { summary: lead.join('\n\n'), highlights: items.map((b2) => b2.text) };
+  }
+  /** "Osaka, Osaka, Japan" → "Osaka, Japan": LinkedIn repeats a city that is also its region. */
+  const place = (s) => String(s || '').split(/\s*,\s*/).filter((x, i, a) => x && (!i || x.toLowerCase() !== a[i - 1].toLowerCase())).join(', ');
+  let countries = null;
+  /** English country name → ISO 3166 code (LinkedIn writes country names in English). */
+  function countryCode(name) {
+    if (!countries) {
+      countries = {};
+      try {
+        const dn = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+        for (let a = 65; a < 91; a++) for (let c = 65; c < 91; c++) {
+          const code = String.fromCharCode(a, c), n = dn.of(code);
+          if (n && n !== code && !/^(EU|EZ|UN|QO|XA|XB|ZZ)$/.test(code)) countries[n.toLowerCase()] = code;
+        }
+      } catch (e) { /* no Intl.DisplayNames: keep the text */ }
+      Object.assign(countries, { 'united states of america': 'US', usa: 'US', 'korea, republic of': 'KR', 'republic of korea': 'KR', 'russian federation': 'RU', 'czech republic': 'CZ', 'türkiye': 'TR', turkey: 'TR', 'viet nam': 'VN' });
+    }
+    return countries[String(name || '').trim().toLowerCase()] || '';
+  }
+  /** LinkedIn's internal keys of volunteering causes (its API enum) → the labels its profile pages show. */
+  const CAUSES = {
+    animalrights: 'Animal Welfare', animalwelfare: 'Animal Welfare', artsandculture: 'Arts and Culture', children: 'Children',
+    civilrights: 'Civil Rights and Social Action', civilrightsandsocialaction: 'Civil Rights and Social Action',
+    economicempowerment: 'Economic Empowerment', education: 'Education', environment: 'Environment', health: 'Health',
+    humanrights: 'Human Rights', humanitarianrelief: 'Disaster and Humanitarian Relief', disasterandhumanitarianrelief: 'Disaster and Humanitarian Relief',
+    politics: 'Politics', povertyalleviation: 'Poverty Alleviation', scienceandtechnology: 'Science and Technology',
+    socialservices: 'Social Services', veteransupport: 'Veteran Support',
+  };
+  /** A cause as people read it: a known key → its label; another camelCase / UPPER_SNAKE key → words; text as is. */
+  function cause(s) {
+    s = entities(s).trim();
+    if (!s || /\s/.test(s)) return s;
+    const k = CAUSES[s.toLowerCase().replace(/[^a-z]/g, '')];
+    if (k) return k;
+    if (!/[a-z][A-Z]|_/.test(s)) return s;
+    const w = s.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().trim();
+    return w.charAt(0).toUpperCase() + w.slice(1);
   }
 
   const base = (n) => n.split('/').pop();
@@ -60,34 +158,51 @@
     const given = p['First Name'] || '', family = p['Last Name'] || '';
     // LinkedIn stores first/last only; the display name is composed the way LinkedIn shows it. Edit if needed.
     Object.assign(b, { name: [given, family].filter(Boolean).join(' '), givenName: given, familyName: family, label: p.Headline || '' });
-    b.summary = entities(p.Summary || (find(files, 'Profile Summary.csv')[0] || {})['Profile Summary'] || '');
-    b.location = { address: p.Address || p['Geo Location'] || '', postalCode: p['Zip Code'] || '' };
-    const sites = String(p.Websites || '').replace(/^\[|\]$/g, '').split(/,(?=[A-Z_]+:)/).filter(Boolean).map((w) => { const i = w.indexOf(':'); return { type: w.slice(0, i), url: w.slice(i + 1) }; });
+    b.summary = paragraphs(p.Summary || (find(files, 'Profile Summary.csv')[0] || {})['Profile Summary'] || '');
+    // Address is what the person typed (kept as is); Geo Location is LinkedIn's "City, Region, Country".
+    const geo = place(p['Geo Location']).split(', ').filter(Boolean), cc = geo.length > 1 ? countryCode(geo[geo.length - 1]) : '';
+    if (p.Address) b.location = { address: p.Address, postalCode: p['Zip Code'] || '' };
+    else if (cc && geo.length <= 3) b.location = { city: geo[0], region: geo.length === 3 ? geo[1] : '', postalCode: p['Zip Code'] || '', countryCode: cc };
+    else b.location = { address: geo.join(', '), postalCode: p['Zip Code'] || '' };
+    const sites = String(p.Websites || '').replace(/^\[|\]$/g, '').split(/,(?=[A-Za-z_]+:(?!\/\/))/).map((w) => w.trim()).filter(Boolean)
+      .map((w) => { const m2 = /^([A-Za-z_]+):(?!\/\/)(.*)$/.exec(w); return m2 ? { type: m2[1].toUpperCase(), url: m2[2].trim() } : { type: '', url: w }; }).filter((w) => w.url);
     const personal = sites.find((w) => /PERSONAL|PORTFOLIO|BLOG/.test(w.type)) || sites[0];
     if (personal) b.url = personal.url;
-    sites.filter((w) => w !== personal).forEach((w) => b.profiles.push({ network: w.type.charAt(0) + w.type.slice(1).toLowerCase(), url: w.url }));
-    String(p['Twitter Handles'] || '').replace(/^\[|\]$/g, '').split(',').map((x) => x.trim()).filter(Boolean).forEach((h) => b.profiles.push({ network: 'X', username: h.replace(/^@/, ''), url: 'https://x.com/' + h.replace(/^@/, '') }));
+    sites.filter((w) => w !== personal).forEach((w) => b.profiles.push({ network: w.type ? w.type.charAt(0) + w.type.slice(1).toLowerCase().replace(/_/g, ' ') : '', url: w.url }));
+    String(p['Twitter Handles'] || '').replace(/^\[|\]$/g, '').split(',').map((x) => x.trim().replace(/^@/, '')).filter(Boolean).forEach((h) => b.profiles.push({ network: 'X', username: h, url: 'https://x.com/' + h }));
     const mails = find(files, 'Email Addresses.csv');
-    b.email = ((mails.find((e) => /yes/i.test(e.Primary || '')) || mails[0]) || {})['Email Address'] || '';
-    b.phone = (find(files, 'PhoneNumbers.csv').find((x) => x.Number) || {}).Number || '';
+    b.email = ((mails.find((e) => /yes/i.test(e.Primary || '')) || mails.find((e) => /yes/i.test(e.Confirmed || '')) || mails[0]) || {})['Email Address'] || '';
+    // A row may hold only a country calling code ("+44"): take the first number with enough digits to dial.
+    const phones = find(files, 'PhoneNumbers.csv').filter((x) => (x.Number || '').replace(/\D/g, '').length >= 6);
+    const ph = phones.find((x) => /mobile/i.test(x.Type || '')) || phones[0];
+    b.phone = ph ? ph.Number.trim() + (ph.Extension ? ' ext. ' + ph.Extension.trim() : '') : '';
 
-    m.work = find(files, 'Positions.csv').map((r) => ({ name: entities(r['Company Name']), position: entities(r.Title), location: r.Location || '', startDate: date(r['Started On']), endDate: date(r['Finished On']), ...body(r.Description) }));
-    m.education = find(files, 'Education.csv').map((r) => ({ institution: entities(r['School Name']), studyType: entities(r['Degree Name']), startDate: date(r['Start Date']), endDate: date(r['End Date']), summary: [entities(r.Notes), entities(r.Activities)].filter(Boolean).join('\n\n') }));
+    const col = (r, ...ks) => { for (const k of ks) if (r[k]) return r[k]; return ''; };
+    m.work = find(files, 'Positions.csv').map((r) => ({ name: entities(r['Company Name']), position: entities(r.Title), location: place(r.Location), startDate: date(r['Started On']), endDate: date(r['Finished On']), ...body(r.Description) }));
+    m.education = find(files, 'Education.csv').map((r) => ({ institution: entities(r['School Name']), studyType: entities(r['Degree Name']), startDate: date(r['Start Date']), endDate: date(r['End Date']), summary: [paragraphs(r.Notes), paragraphs(r.Activities)].filter(Boolean).join('\n\n') }));
+    // Courses are not tied to a school in the export: one entry that lists them (no institution is made up).
+    const courses = find(files, 'Courses.csv').map((r) => [entities(r.Name), r.Number ? `(${entities(r.Number)})` : ''].filter(Boolean).join(' ')).filter(Boolean);
+    if (courses.length) m.education.push({ courses });
     m.skills = find(files, 'Skills.csv').map((r) => ({ name: entities(r.Name) })).filter((s) => s.name);
     m.languages = find(files, 'Languages.csv').map((r) => ({ language: r.Name, fluency: /native/i.test(r.Proficiency) ? '' : r.Proficiency, native: /native/i.test(r.Proficiency || '') }));
     m.certificates = find(files, 'Certifications.csv').map((r) => ({ name: entities(r.Name), issuer: entities(r.Authority), url: r.Url || '', date: date(r['Started On']), number: r['License Number'] || '' }));
-    m.projects = find(files, 'Projects.csv').map((r) => ({ name: entities(r.Title), description: entities(r.Description), url: r.Url || '', startDate: date(r['Started On']), endDate: date(r['Finished On']) }));
-    m.publications = find(files, 'Publications.csv').map((r) => ({ name: entities(r.Name), publisher: entities(r.Publisher), releaseDate: date(r['Published On']), summary: entities(r.Description), url: r.Url || '' }));
-    m.awards = find(files, 'Honors.csv').map((r) => ({ title: entities(r.Title), summary: entities(r.Description), date: date(r['Issued On']) }));
-    m.volunteer = find(files, 'Volunteering.csv').map((r) => ({ organization: entities(r['Company Name']), position: entities(r.Role), startDate: date(r['Started On']), endDate: date(r['Finished On']), ...body(r.Description), highlights: r.Cause ? [entities(r.Cause)] : [] }));
-    m.interests = find(files, 'Causes You Care About.csv').map((r) => ({ name: r['Supported Cause'] })).filter((x) => x.name);
+    m.projects = find(files, 'Projects.csv').map((r) => { const x = body(r.Description); return { name: entities(r.Title), description: x.summary, highlights: x.highlights, url: r.Url || '', startDate: date(r['Started On']), endDate: date(r['Finished On']) }; });
+    m.publications = find(files, 'Publications.csv').map((r) => ({ name: entities(r.Name), publisher: entities(r.Publisher), releaseDate: date(r['Published On']), summary: paragraphs(r.Description), url: r.Url || '' }));
+    // Patents: JSON Resume has no section for them; a patent is a publication of the patent office.
+    m.publications.push(...find(files, 'Patents.csv').map((r) => ({ name: entities(r.Title), publisher: [entities(col(r, 'Patent Office', 'Office')), col(r, 'Patent Number', 'Number', 'Application Number')].filter(Boolean).join(', '), releaseDate: date(col(r, 'Issued On', 'Filed On')), summary: paragraphs(r.Description), url: r.Url || '' })));
+    m.awards = find(files, 'Honors.csv').map((r) => ({ title: entities(r.Title), summary: paragraphs(r.Description), date: date(r['Issued On']) }));
+    m.awards.push(...find(files, 'Test Scores.csv').map((r) => ({ title: entities(r.Name), summary: [r.Score, paragraphs(r.Description)].filter(Boolean).join('\n\n'), date: date(col(r, 'Date', 'Test Date')) })));
+    m.volunteer = find(files, 'Volunteering.csv').map((r) => { const x = body(r.Description); return { organization: entities(r['Company Name']), position: entities(r.Role), startDate: date(r['Started On']), endDate: date(r['Finished On']), summary: x.summary, highlights: [...x.highlights, cause(r.Cause)] }; });
+    // Memberships (Organizations.csv) are the nearest JSON Resume has to volunteering.
+    m.volunteer.push(...find(files, 'Organizations.csv').map((r) => ({ organization: entities(r.Name), position: entities(r.Position), startDate: date(r['Started On']), endDate: date(r['Finished On']), ...body(r.Description) })));
+    m.interests = find(files, 'Causes You Care About.csv').map((r) => ({ name: cause(r['Supported Cause']) })).filter((x) => x.name);
     m.references = find(files, 'Recommendations_Received.csv').filter((r) => !r.Status || /visible/i.test(r.Status))
-      .map((r) => ({ name: [[r['First Name'], r['Last Name']].filter(Boolean).join(' '), r['Job Title'], r.Company].filter(Boolean).join(', '), reference: entities(r.Text) }));
+      .map((r) => ({ name: [[r['First Name'], r['Last Name']].filter(Boolean).join(' '), r['Job Title'], r.Company].filter(Boolean).join(', '), reference: paragraphs(r.Text) }));
     return M.imported(U.clean(m), null); // a LinkedIn export states no resume language
   }
 
   PCV.formats.linkedin = {
     id: 'linkedin', label: 'LinkedIn data export (ZIP)', importOnly: true,
-    detectFiles, importFiles, parseCSV, date,
+    detectFiles, importFiles, parseCSV, date, body, paragraphs,
   };
 })();
