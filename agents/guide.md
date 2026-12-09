@@ -1,7 +1,7 @@
 # Polyglot CV — guide for AI agents
 
 Polyglot CV is a static web app (no backend, no login). One resume, kept in the browser, is exported as JSON Resume,
-Europass CV XML, HR Open Standards 4.3 JSON, schema.org JSON-LD, hResume HTML and a PDF/A-3u document that carries
+Europass CV XML, HR Open Standards 4.3 JSON, schema.org JSON-LD, hResume HTML and a tagged PDF/A-3a + PDF/UA-1 document that carries
 all of them as attachments, in a default design or a national form layout (Japan 履歴書 / 職務経歴書, Korea standard
 resume, US federal resume, German Lebenslauf). Nothing is sent to a server; only font files are downloaded.
 

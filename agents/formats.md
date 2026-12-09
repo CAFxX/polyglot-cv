@@ -7,14 +7,18 @@
 | `hropen` | HR Open Standards 4.3 Candidate (JSON) | `…-hr-open-candidate.json` | `hr-open-candidate.json` | official HR Open 4.3 JSON schemas |
 | `jsonld` | schema.org `Person` (JSON-LD) | `…-schema-org-person.jsonld` | `schema-org-person.jsonld` | jsonld.js expansion + schema.org vocabulary |
 | `hresume` | hResume / microformats2 `h-resume` (HTML) | `…-hresume.html` | `hresume.html` | official microformats parser + HTML parser |
-| `pdf` | PDF/A-3u, every format above attached (`AFRelationship` Source/Alternative) | `….pdf` | — | veraPDF in the test suite |
+| `pdf` | PDF/A-3a + PDF/UA-1 (tagged), every format above attached (`AFRelationship` Source/Alternative) | `….pdf` | — | veraPDF (PDF/A-3a and PDF/UA-1 profiles) in the test suite |
 | `linkedin` | LinkedIn "Get a copy of your data" ZIP | import only | — | — |
 
 - Importing a PDF or ZIP made by the app is lossless (it reads `resume.json`). Other formats keep less; the app
   reports what each one cannot hold (`get_warnings`).
 - There is no Europass JSON-LD or JSON CV format; the schema.org file is the JSON-LD deliverable.
-- With no language set (`meta.polyglotcv.locale` empty) no file claims one: hResume and the PDF (`/Lang`,
-  `dc:language`) state none; Europass, whose `languageCode` is required, says `und` (undetermined) and warns.
+- With no language set (`meta.polyglotcv.locale` empty) no file claims one: hResume and the PDF's `dc:language` state
+  none; where a language is required it is `und` (undetermined): Europass's `languageCode` (with a warning) and the
+  PDF's `/Lang` (PDF/UA needs the language of all text to be determinable).
+- The PDF is tagged (headings, sections, lists, form grids as tables, the photo as a figure with alternative text, links;
+  decoration and page numbers are artifacts) and its text is drawn in reading order with real spaces, so résumé
+  parsers read it whole with or without the tags.
 - Every file names the app version: JSON Resume `meta.polyglotcv.generator`, HR Open `documentId.schemeVersionId`,
   Europass an XML comment, JSON-LD `jr:meta`, HTML `<meta name="generator">`, PDF Creator / `xmp:CreatorTool`,
   ZIP archive comment.

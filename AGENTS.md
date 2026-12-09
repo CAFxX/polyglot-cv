@@ -5,7 +5,7 @@ Instructions for coding agents changing this repository. To *use* the app (as op
 
 ## What this is
 A static, backend-less web app: one resume in, many standard formats out (JSON Resume, Europass XML, HR Open 4.3,
-schema.org JSON-LD, hResume, PDF/A-3u with every format attached, national PDF layouts). Plain classic scripts,
+schema.org JSON-LD, hResume, tagged PDF/A-3a + PDF/UA-1 with every format attached, national PDF layouts). Plain classic scripts,
 no modules, no bundler, so `index.html` also works from `file://`; `tools/build-single.mjs` inlines everything
 into `dist/polyglot-cv.html`.
 
@@ -17,10 +17,12 @@ into `dist/polyglot-cv.html`.
 - `js/formats/<id>.js` one file per format: `PCV.formats[id] = { id, label, filename, pdfName?, mime, export(model),
   import(text, json), detect(text, json), warnings?(model) }`. Import-only formats set `importOnly: true`. Warnings are
   `{ message, path? }`: `path` names the field the data came from (`PCV.model.entryPath`), so the form shows it there.
-- `js/pdf.js` the PDF engine (fonts, shaping, bidi, line breaking, metadata, PDF/A-3u, attachments, Zopfli);
+- `js/pdf.js` the PDF engine (fonts, shaping, bidi, line breaking, metadata, PDF/A-3a + PDF/UA-1 with the structure tree
+  (`Tagger`, `ctx.tag`), attachments, Zopfli);
   `js/microtype.js` microtypography (microtype's protrusion tables and right-to-left mirroring; pure, unit-tested);
-  `js/layouts/<id>.js` page designs registered as `PCV.layouts[id] = { id, label, render(ctx), fontLocale?, texts?,
-  warnings?(model) }` (data checks of the layout, shown without building the PDF).
+  `js/layouts/<id>.js` page designs registered as `PCV.layouts[id] = { id, label, render(ctx), lang?, fontLocale?, texts?,
+  warnings?(model) }` (`lang`: the language of the form's own words; `warnings`: data checks of the layout, shown without
+  building the PDF).
 - `js/font-table.js` (generated) which Noto font covers each Unicode script, with mirrors and SRI hashes.
 - `js/editor.js` the form, `js/app.js` the shell, `js/preview.js` the Preview (the PDF drawn by PDF.js on canvases; PDF.js vendored in `js/vendor/pdfjs/`, inlined by the single-file build, loaded on first use), `js/agent.js` WebMCP tools (15; reads and exports act on the open CV, `set_model`/`apply_patch`/`import_resume` on the master; keep `agents/webmcp.md` in step), `js/validate.js` validators. `schemas/polyglot-cv.schema.json` describes the master document and a CV export; `tests/validators/schema-check.py` checks files against it.
 
@@ -32,7 +34,13 @@ into `dist/polyglot-cv.html`.
 - When a target format cannot hold something, add a `warnings(model)` message instead of dropping it silently.
 - Exported files carry `PCV.GENERATOR`; keep round trips lossless where the format allows (tests check this).
 - Text in the PDF goes through `ctx.T` (fontkit shaping) — never pdf-lib `drawText` — so every script works and
-  the output stays PDF/A-3u valid (embedded fonts, ToUnicode, no `.notdef`).
+  the output stays PDF/A-3a + PDF/UA-1 valid (embedded fonts, ToUnicode, no `.notdef`).
+- Layouts tag what they draw (`ctx.tag`: `el(type, attrs, fn)`, `node` + `into` / `rows` for rows a flow draws later,
+  `artifact` / `pagination`; `ctx.figure` for the photo): headings `H1`–`H3`, `Sect` / `Div`, `P`, lists
+  `L > LI > Lbl + LBody`, form grids `Table > TR > TH (Scope) / TD` (regular: `ColSpan` / `RowSpan`, see `tag.spans`);
+  decoration and running headers/footers are artifacts (anything pdf-lib draws is one by default), text drawn where
+  no element takes content gets a `P`. Draw in reading order (a label before its value, a title before its dates):
+  `tests/pdf-text.mjs` reads the content stream without tags, as résumé parsers do, and in tag order.
 
 ## Tests
 Unit tests (pure data-layer modules, no fonts, offline): `node tests/unit.mjs`. Add cases with `test(name, fn)`; `fn` runs in the page with `PCV`, `assert`, `eq`.
@@ -42,7 +50,8 @@ End-to-end:
 node tests/e2e.mjs <outDir> <path to node_modules/@expo-google-fonts>
 ```
 Headless Chromium via Playwright; CDN font requests are served from the local packages. Optional checks run
-when these are set: `PDFA_CHECK=<veraPDF wrapper>` (exit 0 = PDF/A-3u conformant) and the validator variables
+when these are set: `PDFA_CHECK=<veraPDF wrapper>` (exit 0 = PDF/A-3a and PDF/UA-1 conformant;
+`tests/validators/pdfa-check.sh` with `VERAPDF_HOME`) and the validator variables
 documented in README.md. Every change must keep `ALL PASSED`.
 
 ## Generated files

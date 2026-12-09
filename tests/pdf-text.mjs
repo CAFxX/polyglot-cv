@@ -111,9 +111,9 @@ export function expectations(m, layoutId) {
 
 const SPACED = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{Zs}\p{S}]+$/u;
 const squash = (t) => String(t).normalize('NFC').replace(/[\s\u200b-\u200f\u2060\u061c\u202a-\u202e\u2066-\u2069]+/gu, '').toLowerCase();
-/** Text as a reader takes it: a line break after a hyphen or slash joins (the word was written with it), other line
- *  breaks are spaces. */
-const spaced = (t) => String(t).normalize('NFC').replace(/([-‐–—/])\n/g, '$1').replace(/\u2060/g, '').replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu, ' ').toLowerCase();
+/** Text as a reader takes it: a line break right after a hyphen or slash in a word joins (the word was written with
+ *  it), other line breaks are spaces. */
+const spaced = (t) => String(t).normalize('NFC').replace(/(?<=[\p{L}\p{N}][-‐–—/])\n/gu, '').replace(/\u2060/g, '').replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu, ' ').toLowerCase();
 
 /** o.rtl: a right-to-left document. Its dates are checked word by word: text is drawn in visual order, and extractors
  *  rebuild the order of numbers and dashes inside right-to-left text each their own way (each word, each number intact). */
@@ -193,7 +193,7 @@ export async function tagText(bytes, rtlLogical) {
   const L = await window.PCV.preview.load();
   const doc = await L.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;
   const content = new Map(), out = [];
-  const BLOCK = /^(H\d?|P|LI|Lbl|TD|TH|TR|Caption|Figure|Div|Sect|Table|L|Document)$/;
+  const BLOCK = /^(H\d?|P|LI|TD|TH|TR|Caption|Figure|Div|Sect|Table|L|Document)$/;
   let prev = null;
   const walk = (n) => {
     if (!n) return;
@@ -204,7 +204,7 @@ export async function tagText(bytes, rtlLogical) {
       out.push(c.text); prev = c; return;
     }
     (n.children || []).forEach(walk);
-    if (n.role && BLOCK.test(n.role)) { out.push('\n'); prev = null; }
+    if (n.role && BLOCK.test(n.role)) { out.push('\n'); prev = null; } else if (n.role === 'Lbl') { out.push(' '); prev = null; }
   };
   const logical = rtlLogical();
   for (let i = 1; i <= doc.numPages; i++) {

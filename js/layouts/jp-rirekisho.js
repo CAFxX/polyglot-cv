@@ -57,7 +57,18 @@
   const texts = () => Object.values(T_).flat();
 
   async function render(ctx) {
-    const { T, m, b, s, warnings, INK, MUTED, mm, st, loadImage, doc } = ctx;
+    const { T, m, b, s, warnings, INK, MUTED, mm, st, loadImage, doc, tag } = ctx;
+    // Structure: H1 履歴書, P date; the personal boxes a Table of two columns (TH label, Scope Row | TD value); 学歴・職歴 and
+    // 免許・資格 Tables (TH 年 | 月 | heading, Scope Column; a TR per row; a header repeated on page 2 or an extra sheet is an
+    // artifact); 志望の動機 and 本人希望記入欄 an H2 with their text; the photo a Figure, the photo box's instructions (no
+    // photo) artifacts. Drawn in reading order: every label before its value, a date's numbers with their 年 月 日.
+    // The form's own words are Japanese (Lang ja when the CV's language differs).
+    const JA = { lang: tag.form() }, ROW = Object.assign({ A: { O: 'Table', Scope: 'Row' } }, JA), COL = Object.assign({ A: { O: 'Table', Scope: 'Column' } }, JA);
+    /** A row of the personal table: label cell(s), then the value cell (o.span: one cell over both columns). */
+    const kv = (label, value, o = {}) => tag.el('TR', null, () => {
+      if (o.span) { tag.el('TD', { A: { O: 'Table', ColSpan: 2 } }, value); return; }
+      tag.el('TH', ROW, label); tag.el('TD', null, value || (() => {}));
+    });
     const PW = 595.28, PH = 841.89; // the form is A4 whatever the paper setting
     const X = (v) => mm(v), Y = (v) => PH - mm(v); // mm from the page's top-left corner → PDF points
     const cal = s.calendar === 'japanese' ? 'japanese' : 'gregorian';
@@ -85,10 +96,13 @@
     const p1 = ctx.addPage([PW, PH]);
 
     /* ---- Page 1: title, date, photo ---- */
-    put(p1, T_.title, 19.8, 34.5, st('serif', 20, INK), 'start', 13.4);
+    tag.el('H1', JA, () => put(p1, T_.title, 19.8, 34.5, st('serif', 20, INK), 'start', 13.4));
     const dp = parse(date);
-    put(p1, T_.asOf[0], 108.3, 34.6, LBL); put(p1, T_.asOf[1], 120.0, 34.6, LBL); put(p1, T_.asOf[2], 131.2, 34.6, LBL);
-    put(p1, yearText(dp, cal), 107.6, 34.6, LBL, 'end'); put(p1, dp.m, 119.3, 34.6, LBL, 'end'); put(p1, dp.d, 130.5, 34.6, LBL, 'end');
+    tag.el('P', JA, () => {
+      put(p1, yearText(dp, cal), 107.6, 34.6, LBL, 'end'); put(p1, T_.asOf[0], 108.3, 34.6, LBL);
+      put(p1, dp.m, 119.3, 34.6, LBL, 'end'); put(p1, T_.asOf[1], 120.0, 34.6, LBL);
+      put(p1, dp.d, 130.5, 34.6, LBL, 'end'); put(p1, T_.asOf[2], 131.2, 34.6, LBL);
+    });
 
     let photo = null;
     if (b.image && s.showPhoto !== false) {
@@ -96,35 +110,41 @@
       catch (e) { warnings.push({ message: 'The photo could not be loaded (it must be a data URL or a CORS-enabled image URL).', path: 'basics.image' }); }
     }
     const PH0 = [149.83, 180.0, 27.8, 66.47]; // photo box x0, x1, y0, y1
-    if (photo) { // fitted inside the box (never cropped), centred
-      const bw = X(PH0[1]) - X(PH0[0]), bh = Y(PH0[2]) - Y(PH0[3]), k = Math.min(bw / photo.width, bh / photo.height);
-      const w = photo.width * k, h = photo.height * k;
-      p1.drawImage(photo, { x: X(PH0[0]) + (bw - w) / 2, y: Y(PH0[3]) + (bh - h) / 2, width: w, height: h });
-    } else {
-      ctx.rect(p1, X(PH0[0]), Y(PH0[3]), X(PH0[1]) - X(PH0[0]), Y(PH0[2]) - Y(PH0[3]), { stroke: GREY, width: 0.75, dash: [2, 1.5] });
-      const ph = T_.photo;
-      put(p1, ph[0], 164.9, 35.5, TINY, 'center');
-      put(p1, ph[1], 153.1, 42.8, TINY); put(p1, ph[2], 152.6, 46.6, TINY);
-      put(p1, ph[3], 152.6, 50.4, TINY); put(p1, ph[4], 156.4, 50.4, TINY); put(p1, ph[5], 156.4, 54.2, TINY);
-      put(p1, ph[6], 152.6, 57.3, TINY); put(p1, ph[7], 152.6, 61.1, TINY);
-    }
+    const photoBox = () => { // after the name: the photo (a Figure), or the empty box with its instructions (artifacts)
+      if (photo) { // fitted inside the box (never cropped), centred
+        const bw = X(PH0[1]) - X(PH0[0]), bh = Y(PH0[2]) - Y(PH0[3]), k = Math.min(bw / photo.width, bh / photo.height);
+        const w = photo.width * k, h = photo.height * k;
+        ctx.figure(p1, photo, { x: X(PH0[0]) + (bw - w) / 2, y: Y(PH0[3]) + (bh - h) / 2, width: w, height: h }, ctx.photoAlt);
+      } else tag.artifact(() => {
+        ctx.rect(p1, X(PH0[0]), Y(PH0[3]), X(PH0[1]) - X(PH0[0]), Y(PH0[2]) - Y(PH0[3]), { stroke: GREY, width: 0.75, dash: [2, 1.5] });
+        const ph = T_.photo;
+        put(p1, ph[0], 164.9, 35.5, TINY, 'center');
+        put(p1, ph[1], 153.1, 42.8, TINY); put(p1, ph[2], 152.6, 46.6, TINY);
+        put(p1, ph[3], 152.6, 50.4, TINY); put(p1, ph[4], 156.4, 50.4, TINY); put(p1, ph[5], 156.4, 54.2, TINY);
+        put(p1, ph[6], 152.6, 57.3, TINY); put(p1, ph[7], 152.6, 61.1, TINY);
+      });
+    };
 
     /* ---- Name, birth date, gender ---- */
+    const personal = tag.open('Table');
     frame(p1, 18.78, 134.13, 39.05, 71.85);
     hline(p1, 18.78, 134.13, 44.58, HAIR);
-    put(p1, T_.reading, 20.3, 43.2, LBL10);
-    box(p1, b.nameReading, 38, 133, 39.6, 44.4, st('serif', 10, INK), { valign: 'middle', maxLines: 1, minScale: 0.6 });
-    put(p1, '氏', 20.3, 48.6, LBL); put(p1, '名', 33.3, 48.6, LBL);
-    box(p1, M_name(ctx), 38, 132, 45.5, 71.0, st('serif', 24, INK), { valign: 'middle', minScale: 0.5 });
+    kv(() => put(p1, T_.reading, 20.3, 43.2, LBL10), b.nameReading && (() => box(p1, b.nameReading, 38, 133, 39.6, 44.4, st('serif', 10, INK), { valign: 'middle', maxLines: 1, minScale: 0.6 })));
+    kv(() => { put(p1, '氏', 20.3, 48.6, LBL); put(p1, '名', 33.3, 48.6, LBL); }, M_name(ctx) && (() => box(p1, M_name(ctx), 38, 132, 45.5, 71.0, st('serif', 24, INK), { valign: 'middle', minScale: 0.5 })));
     frame(p1, 18.78, 134.13, 71.85, 80.95); frame(p1, 134.13, 190.84, 71.85, 80.95);
     const BL = 77.6, bp = parse(b.birthDate);
-    put(p1, T_.born[0], 55.9, BL, LBL); put(p1, T_.born[1], 71.9, BL, LBL); put(p1, T_.born[2], 87.1, BL, LBL); put(p1, T_.born[3], 104.1, BL, LBL); put(p1, T_.born[4], 118.1, BL, LBL);
-    if (bp) {
-      put(p1, yearText(bp, cal), 55.3, BL, LBL, 'end'); put(p1, bp.m, 71.3, BL, LBL, 'end'); put(p1, bp.d, 86.5, BL, LBL, 'end');
-      put(p1, age(b.birthDate, date), 117.5, BL, LBL, 'end');
-    } else if (b.birthDate) box(p1, b.birthDate, 21, 54.5, 72.4, 80.4, VAL, { valign: 'middle', maxLines: 1 }); // free text such as "1990年代"
-    put(p1, T_.gender, 134.6, 75.6, LBL);
-    box(p1, b.gender, 147, 189.8, 72.3, 80.6, VAL, { valign: 'middle', align: 'center', minScale: 0.6 });
+    kv(null, () => { // the numbers with their 年 月 日: "1992年6月15日生（満34歳）"
+      if (bp) {
+        put(p1, yearText(bp, cal), 55.3, BL, LBL, 'end'); put(p1, T_.born[0], 55.9, BL, LBL);
+        put(p1, bp.m, 71.3, BL, LBL, 'end'); put(p1, T_.born[1], 71.9, BL, LBL);
+        put(p1, bp.d, 86.5, BL, LBL, 'end'); put(p1, T_.born[2], 87.1, BL, LBL);
+        put(p1, T_.born[3], 104.1, BL, LBL); put(p1, age(b.birthDate, date), 117.5, BL, LBL, 'end'); put(p1, T_.born[4], 118.1, BL, LBL);
+      } else {
+        if (b.birthDate) box(p1, b.birthDate, 21, 54.5, 72.4, 80.4, VAL, { valign: 'middle', maxLines: 1 }); // free text such as "1990年代"
+        put(p1, T_.born[0], 55.9, BL, LBL); put(p1, T_.born[1], 71.9, BL, LBL); put(p1, T_.born[2], 87.1, BL, LBL); put(p1, T_.born[3], 104.1, BL, LBL); put(p1, T_.born[4], 118.1, BL, LBL);
+      }
+    }, { span: true });
+    kv(() => put(p1, T_.gender, 134.6, 75.6, LBL), b.gender && (() => box(p1, b.gender, 147, 189.8, 72.3, 80.6, VAL, { valign: 'middle', align: 'center', minScale: 0.6 })));
 
     /* ---- Address and contact boxes ---- */
     const loc = b.location || {}, alt = b.contactAddress || {};
@@ -132,18 +152,18 @@
       const o = top - 80.95; // offset from the 現住所 box
       frame(p1, 18.78, 155.55, top, top + 22.68); frame(p1, 155.55, 190.84, top, top + 22.68);
       hline(p1, 18.78, 155.55, 86.47 + o, HAIR);
-      put(p1, T_.reading, 20.3, 85.0 + o, LBL10);
-      box(p1, data.addressReading, 38, 154, 81.4 + o, 86.3 + o, st('serif', 9, INK), { valign: 'middle', maxLines: 1, minScale: 0.6 });
-      put(p1, label, 20.3, 90.3 + o, LBL); put(p1, T_.postal, 37.3, 90.3 + o, LBL);
-      put(p1, data.postalCode, 41.8, 90.3 + o, LBL);
-      if (note) put(p1, note, 155.0, 90.0 + o, SMALL, 'end');
-      box(p1, data.address, 22, 154, 91.8 + o, 103.3 + o, st('serif', 12, INK), { minScale: 0.6, lead: 1.25 });
-      put(p1, T_.phone, 158.2, 85.1 + o, LBL);
-      box(p1, data.phone, 157, 190, 86.8 + o, 92.6 + o, VAL, { valign: 'middle', maxLines: 1, minScale: 0.6 });
-      box(p1, data.email, 157, 190, 93.0 + o, 103.2 + o, st('serif', 8.5, INK), { minScale: 0.7, lead: 1.2 });
+      kv(() => put(p1, T_.reading, 20.3, 85.0 + o, LBL10), data.addressReading && (() => box(p1, data.addressReading, 38, 154, 81.4 + o, 86.3 + o, st('serif', 9, INK), { valign: 'middle', maxLines: 1, minScale: 0.6 })));
+      kv(() => { put(p1, label, 20.3, 90.3 + o, LBL); put(p1, T_.postal, 37.3, 90.3 + o, LBL); if (note) put(p1, note, 155.0, 90.0 + o, SMALL, 'end'); },
+        (data.postalCode || data.address) && (() => { put(p1, data.postalCode, 41.8, 90.3 + o, LBL); box(p1, data.address, 22, 154, 91.8 + o, 103.3 + o, st('serif', 12, INK), { minScale: 0.6, lead: 1.25 }); }));
+      kv(() => put(p1, T_.phone, 158.2, 85.1 + o, LBL), (data.phone || data.email) && (() => {
+        box(p1, data.phone, 157, 190, 86.8 + o, 92.6 + o, VAL, { valign: 'middle', maxLines: 1, minScale: 0.6 });
+        box(p1, data.email, 157, 190, 93.0 + o, 103.2 + o, st('serif', 8.5, INK), { minScale: 0.7, lead: 1.2 });
+      }));
     };
     addrBox(80.95, T_.address, { addressReading: loc.addressReading, postalCode: loc.postalCode, address: addressText(loc), phone: b.phone, email: b.email });
     addrBox(103.63, T_.contact, { addressReading: alt.addressReading, postalCode: alt.postalCode, address: alt.address, phone: alt.phone, email: alt.email }, T_.contactNote);
+    tag.close(personal);
+    photoBox();
 
     /* ---- 学歴・職歴 rows ---- */
     const rows = historyRows(m, cal, date);
@@ -160,55 +180,66 @@
       return lines.map((l, i) => Object.assign({}, i ? { y: '', m: '', src: r.src } : r, { line: l, size }));
     });
     const hist = fitRows(rows), lics = fitRows(lic);
-    const drawRow = (pg, r, top, h) => { // top / h in mm
+    const drawRow = (pg, r, top, h) => tag.el('TR', null, () => { // top / h in mm
       const mid = top + h / 2 + 1.35;
-      put(pg, r.y, (C[0] + C[1]) / 2, mid, VAL, 'center');
-      put(pg, r.m, (C[1] + C[2]) / 2, mid, VAL, 'center');
+      tag.el('TD', null, () => put(pg, r.y, (C[0] + C[1]) / 2, mid, VAL, 'center'));
+      tag.el('TD', null, () => put(pg, r.m, (C[1] + C[2]) / 2, mid, VAL, 'center'));
       const b2 = { x0: X(49.4), x1: X(189.3) };
-      if (r.line) ctx.drawLines(pg, [r.line], Y(top) - (mm(h) - r.line.height) / 2, b2, r.line && ctx.textDir(r.text) === 'rtl' ? 'end' : 'start');
-      else if (r.text) ctx.textBox(pg, r.align === 'center' ? [Object.assign({ text: r.text }, VAL, { tracking: 10.5 })] : r.text, Object.assign(b2, { top: Y(top), bottom: Y(top + h) }), { style: VAL, valign: 'middle', align: r.align || 'auto', maxLines: 1, fit: true }); // 学　歴 / 職　歴 spaced, as in Hello Work's example
+      tag.el('TD', null, () => {
+        if (r.line) ctx.drawLines(pg, [r.line], Y(top) - (mm(h) - r.line.height) / 2, b2, r.line && ctx.textDir(r.text) === 'rtl' ? 'end' : 'start');
+        else if (r.text) tag.el('P', r.align ? JA : null, () => ctx.textBox(pg, r.align === 'center' ? [Object.assign({ text: r.text }, VAL, { tracking: 10.5 })] : r.text, Object.assign(b2, { top: Y(top), bottom: Y(top + h) }), { style: VAL, valign: 'middle', align: r.align || 'auto', maxLines: 1, fit: true })); // 学　歴 / 職　歴 spaced, as in Hello Work's example
+      });
+    });
+    /** The header row of a table (TH 年 | 月 | heading); repeated (page 2, an extra sheet): an artifact. */
+    const headRow = (pg, head, hm, repeat) => {
+      const th = repeat ? (fn) => fn() : (fn) => tag.el('TH', COL, fn);
+      const draw = () => {
+        th(() => put(pg, T_.year, (C[0] + C[1]) / 2, hm, LBL, 'center')); th(() => put(pg, T_.month, (C[1] + C[2]) / 2, hm, LBL, 'center'));
+        const hl = T.layout(head, 2000, { dir: 'ltr', lead: 1.2 }).lines[0];
+        th(() => ctx.drawLines(pg, [hl], Y(hm) + (hl.height - hl.size) / 2 + hl.size * 0.8, { x0: X(C[2]), x1: X(C[3]) }, 'center'));
+      };
+      if (repeat) tag.pagination(draw); else tag.el('TR', null, draw);
     };
     /** Table with header row `head` (spans) from y0 to y1 (header bottom hb), n rows; returns the rows drawn. */
-    const table = (pg, head, y0, hb, y1, n, list) => {
+    const table = (pg, head, y0, hb, y1, n, list, node, repeat) => tag.into(node, () => {
       const rh = (y1 - hb) / n;
       frame(pg, C[0], C[3], y0, y1);
       hline(pg, C[0], C[3], hb);
       for (let i = 1; i < n; i++) hline(pg, C[0], C[3], hb + rh * i);
       vline(pg, C[1], y0, y1, HAIR); vline(pg, C[2], y0, y1);
-      const hm = (y0 + hb) / 2 + 1.4;
-      put(pg, T_.year, (C[0] + C[1]) / 2, hm, LBL, 'center'); put(pg, T_.month, (C[1] + C[2]) / 2, hm, LBL, 'center');
-      const hl = T.layout(head, 2000, { dir: 'ltr', lead: 1.2 }).lines[0];
-      ctx.drawLines(pg, [hl], Y(hm) + (hl.height - hl.size) / 2 + hl.size * 0.8, { x0: X(C[2]), x1: X(C[3]) }, 'center');
+      headRow(pg, head, (y0 + hb) / 2 + 1.4, repeat);
       const used = list.splice(0, n);
       used.forEach((r, i) => drawRow(pg, r, hb + rh * i, rh));
       return used;
-    };
+    });
     const tracked = (parts) => parts.map((t, i) => Object.assign({ text: t }, LBL, i % 2 === 0 && i < parts.length - 1 ? { tracking: 10 } : {}));
-    table(p1, tracked(T_.history), 130.12, 137.74, 273.96, 15, hist);
-    put(p1, T_.footnote, 19.3, 279.6, st('serif', 8, INK));
+    const histTable = tag.node('Table'), licTable = tag.node('Table');
+    table(p1, tracked(T_.history), 130.12, 137.74, 273.96, 15, hist, histTable);
+    tag.el('P', JA, () => put(p1, T_.footnote, 19.3, 279.6, st('serif', 8, INK)));
 
     /* ---- Page 2 ---- */
     const p2 = ctx.addPage([PW, PH]);
-    table(p2, tracked(T_.history), 27.8, 35.46, 99.1, 7, hist);
-    table(p2, tracked(T_.licences), 99.1, 106.72, 161.1, 6, lics);
+    table(p2, tracked(T_.history), 27.8, 35.46, 99.1, 7, hist, histTable, true);
+    table(p2, tracked(T_.licences), 99.1, 106.72, 161.1, 6, lics, licTable);
     frame(p2, C[0], C[3], 99.1, 161.1); // the two tables share one frame
     // 志望の動機… (open box)
     frame(p2, C[0], C[3], 164.91, 226.1); hline(p2, C[0], C[3], 172.1);
-    put(p2, T_.motivation, 23.1, 169.8, LBL10);
+    tag.el('H2', JA, () => put(p2, T_.motivation, 23.1, 169.8, LBL10));
     const app = b.application || {};
     const motText = [app.motivation, app.selfPR].filter(Boolean).join('\n\n');
-    const mot = box(p2, motText, 21.5, 188.5, 174.0, 225.2, VAL, { lead: 1.55, minScale: 0.8 });
+    const motP = tag.node('P'), reqP = tag.node('P');
+    const mot = tag.into(motP, () => box(p2, motText, 21.5, 188.5, 174.0, 225.2, VAL, { lead: 1.55, minScale: 0.8 }));
     // 本人希望記入欄 (header + 4 ruled lines)
     frame(p2, C[0], C[3], 229.91, 273.96); hline(p2, C[0], C[3], 237.56);
     for (let i = 1; i < 4; i++) hline(p2, C[0], C[3], 237.56 + 9.1 * i);
     const rq = T.layout([Object.assign({ text: T_.requests }, LBL10), Object.assign({ text: T_.requestsNote }, SMALL)], 2000, { dir: 'ltr', lead: 1.2 }).lines[0];
-    ctx.drawLines(p2, [rq], Y(234.9) + (rq.height - rq.size) / 2 + rq.size * 0.8, { x0: X(21.4), x1: X(190) });
+    tag.el('H2', JA, () => ctx.drawLines(p2, [rq], Y(234.9) + (rq.height - rq.size) / 2 + rq.size * 0.8, { x0: X(21.4), x1: X(190) }));
     let reqRest = [];
     if (app.requests) {
       let k = 1, lines = [];
       const lay = () => ctx.textBox(p2, app.requests, { x0: X(21.5), x1: X(188.5), top: 0 }, { style: st('serif', 10.5 * k, INK), draw: false }).lines;
       lines = lay(); while (lines.length > 4 && k > 0.8) { k -= 0.05; lines = lay(); }
-      lines.slice(0, 4).forEach((l, i) => ctx.drawLines(p2, [l], Y(237.56 + 9.1 * i) - (mm(9.1) - l.height) / 2, { x0: X(21.5), x1: X(188.5) }, ctx.textDir(app.requests) === 'rtl' ? 'end' : 'start'));
+      tag.into(reqP, () => lines.slice(0, 4).forEach((l, i) => ctx.drawLines(p2, [l], Y(237.56 + 9.1 * i) - (mm(9.1) - l.height) / 2, { x0: X(21.5), x1: X(188.5) }, ctx.textDir(app.requests) === 'rtl' ? 'end' : 'start')));
       reqRest = lines.slice(4);
     }
 
@@ -227,34 +258,32 @@
       if (reqRest.length) warnings.push({ message: `履歴書: the end of 本人希望記入欄 ${extra.replace('continue', 'continues')}`, path: 'basics.application.requests' });
       const f = ctx.flow({ size: [PW, PH], top: mm(27.8), bottom: mm(24) });
       const RH = 9.08, HH = 7.62;
-      const tableRows = (head, list) => [
+      // (each continues its table or text: the repeated header or label is an artifact)
+      const tableRows = (head, list, node) => tag.rows(node, [
         { h: mm(HH), keepNext: true, draw: (pg, top) => {
           const t = (PH - top) / (72 / 25.4);
           frame(pg, C[0], C[3], t, t + HH); vline(pg, C[1], t, t + HH, HAIR); vline(pg, C[2], t, t + HH);
-          const hm = t + HH / 2 + 1.4;
-          put(pg, T_.year, (C[0] + C[1]) / 2, hm, LBL, 'center'); put(pg, T_.month, (C[1] + C[2]) / 2, hm, LBL, 'center');
-          const hl = T.layout(head, 2000, { dir: 'ltr', lead: 1.2 }).lines[0];
-          ctx.drawLines(pg, [hl], Y(hm) + (hl.height - hl.size) / 2 + hl.size * 0.8, { x0: X(C[2]), x1: X(C[3]) }, 'center');
+          headRow(pg, head, t + HH / 2 + 1.4, true);
         } },
         ...list.map((r) => ({ h: mm(RH), draw: (pg, top) => {
           const t = (PH - top) / (72 / 25.4);
           frame(pg, C[0], C[3], t, t + RH); vline(pg, C[1], t, t + RH, HAIR); vline(pg, C[2], t, t + RH);
           drawRow(pg, r, t, RH);
         } })),
-      ];
-      const textRows = (label, lines) => [
-        { h: mm(HH), keepNext: true, draw: (pg, top) => { const t = (PH - top) / (72 / 25.4); frame(pg, C[0], C[3], t, t + HH); put(pg, label, 23.1, t + HH / 2 + 1.3, LBL10); } },
-        ...lines.map((l, i) => ({ h: l.height + (i === lines.length - 1 ? mm(2) : 0), draw: (pg, top) => {
+      ]);
+      const textRows = (label, lines, node) => [
+        { h: mm(HH), keepNext: true, draw: (pg, top) => { const t = (PH - top) / (72 / 25.4); frame(pg, C[0], C[3], t, t + HH); tag.pagination(() => put(pg, label, 23.1, t + HH / 2 + 1.3, LBL10)); } },
+        ...tag.rows(node, lines.map((l, i) => ({ h: l.height + (i === lines.length - 1 ? mm(2) : 0), draw: (pg, top) => {
           const t = (PH - top) / (72 / 25.4), h = (l.height + (i === lines.length - 1 ? mm(2) : 0)) / (72 / 25.4);
           vline(pg, C[0], t, t + h); vline(pg, C[3], t, t + h); if (i === lines.length - 1) hline(pg, C[0], C[3], t + h);
           ctx.drawLines(pg, [l], top, { x0: X(21.5), x1: X(188.5) }, ctx.alignFor(l));
-        } })),
+        } }))),
       ];
       const sec = [];
-      if (hist.length) sec.push(tableRows([Object.assign({ text: T_.history.join('').replace('（各別にまとめて書く）', '') + T_.more }, LBL)], hist));
-      if (lics.length) sec.push(tableRows([Object.assign({ text: T_.licences.join('') + T_.more }, LBL)], lics));
-      if (motRest.length) sec.push(textRows(T_.motivation + T_.more, motRest));
-      if (reqRest.length) sec.push(textRows(T_.requests + T_.more, reqRest));
+      if (hist.length) sec.push(tableRows([Object.assign({ text: T_.history.join('').replace('（各別にまとめて書く）', '') + T_.more }, LBL)], hist, histTable));
+      if (lics.length) sec.push(tableRows([Object.assign({ text: T_.licences.join('') + T_.more }, LBL)], lics, licTable));
+      if (motRest.length) sec.push(textRows(T_.motivation + T_.more, motRest, motP));
+      if (reqRest.length) sec.push(textRows(T_.requests + T_.more, reqRest, reqP));
       sec.forEach((rowsOf) => { f.gap(mm(3.8)); f.rows(rowsOf); });
       f.note({ x0: X(C[0]), x1: X(C[3]) }, st('serif', 6.8, MUTED), mm(297 - 283));
     } else {
@@ -314,6 +343,6 @@
   }
 
   PCV.layouts = PCV.layouts || {};
-  PCV.layouts['jp-rirekisho'] = { id: 'jp-rirekisho', label: '履歴書 (Japan)', description: 'MHLW 2021 model form (厚生労働省履歴書様式例), A4, 2 pages.', fontLocale: () => 'ja-JP', cjkSerif: true, // customarily printed in Mincho
+  PCV.layouts['jp-rirekisho'] = { id: 'jp-rirekisho', label: '履歴書 (Japan)', description: 'MHLW 2021 model form (厚生労働省履歴書様式例), A4, 2 pages.', lang: 'ja', fontLocale: () => 'ja-JP', cjkSerif: true, // customarily printed in Mincho
     texts, render, jp: JP };
 })();

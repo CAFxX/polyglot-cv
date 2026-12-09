@@ -9,13 +9,16 @@ Write your resume once and export it as:
 | **HR Open Standards** 4.3 Candidate (JSON) | `…-hr-open-candidate.json` | `hr-open-candidate.json` | The successor to HR-XML. Validates against the 4.3 schemas. |
 | **JSON-LD** (schema.org `Person`) | `…-schema-org-person.jsonld` | `schema-org-person.jsonld` | Europass has no JSON-LD CV format (see below), so this uses schema.org. |
 | **hResume** / microformats2 `h-resume` | `…-hresume.html` | `hresume.html` | A standalone page that also embeds the JSON-LD and the JSON Resume. |
-| **PDF/A-3u** | `….pdf` | — | Typeset (default design or a national layout), with all five files above attached. |
+| **PDF/A-3a + PDF/UA-1** | `….pdf` | — | Typeset (default design or a national layout), tagged for accessibility and résumé parsers, with all five files above attached. |
 | **LinkedIn data export** | import only | — | The ZIP from LinkedIn's "Get a copy of your data"; LinkedIn cannot import anything back. Reads the profile and its sections (positions, education, skills, languages, certifications, courses, honors, test scores, projects, publications, patents, volunteering, recommendations received), restores the paragraphs and lists LinkedIn flattens into one line; says that Organizations (memberships) have no JSON Resume section; never reads messages, connections, ads, inferences, logins, verifications or job applications. |
 
 No standard mandates a file name for resume data inside a PDF (unlike `factur-x.xml` for e-invoices), so each attachment uses either the name its own ecosystem uses or a name that contains the standard's name. The note at the bottom of the last page lists the standards by name, as plain text. The files themselves are document-level attachments, which viewers show in their attachments panel (each file once; there are no file-attachment annotations on the page).
 
 The PDF is both a human-readable and a machine-readable resume:
-- It conforms to **PDF/A-3u** (ISO 19005-3): fonts embedded, every glyph mapped to Unicode, sRGB output intent, XMP identification. veraPDF validates the samples and the stress test.
+- It conforms to **PDF/A-3a** (ISO 19005-3, level A) and **PDF/UA-1** (ISO 14289-1): fonts embedded, every glyph mapped to Unicode, sRGB output intent, XMP identification (`pdfaid:conformance` A, `pdfuaid:part` 1), and a complete structure tree. veraPDF validates every PDF the tests make against both.
+- It is **tagged** (following the PDF Association's Well-Tagged PDF guidance where it adds to PDF/UA-1): a `Document` with headings that never skip a level (`H1` the name or the form's title, `H2` sections, `H3` entries), `Sect` and `Div` groups, `P`, lists (`L` / `LI` / `Lbl` / `LBody`), tables for the forms (履歴書 and 이력서 grids, the Lebenslauf's personal data, the 職務経歴書's 期間 | 業務内容 boxes: `Table` / `TR` / `TH` with `Scope` / `TD`, `ColSpan` and `RowSpan` where cells span), the photo a `Figure` with alternative text ("Photo of …"), links `Link` elements around their annotations (with `Contents`); rules, frames, page numbers and running footers are artifacts; tab order follows the structure; the title shows in the window bar.
+- **Languages:** `/Lang` is the CV's language; with none set it is `und` (undetermined: PDF/UA needs the language of all text to be determinable, and RFC 5646 reserves `und` for exactly that case). Text in another language says so: a national form's own words (Japanese, Korean, English, German) when the CV is in another language, built-in headings that fall back to English.
+- **Text for résumé parsers:** the content stream holds the text in reading order (name and contact first; an entry's title, then its dates, organisation and text; a list label before its item; a form's labels before their values), so parsers that ignore the tags read it whole. Words are separated by real spaces (no-break spaces map to spaces; the space a line broke at is kept, invisibly); ligatures map to their letters; marks that stand for no character (Arabic dots) are drawn apart from the text, so words are never broken up; right-to-left text is drawn in visual order, as readers expect, and listed in reading order in the structure.
 - Its text copies out correctly, including Arabic, Hebrew, Devanagari, Thai, CJK and emoji.
 - The five data files are PDF/A-3 associated files, with `AFRelationship` `Source` (JSON Resume) or `Alternative` (the others).
 - Sections are kept on one page when they fit on a page; longer sections break between entries, never inside an entry's heading.
@@ -188,7 +191,9 @@ Fonts are provided automatically; there is nothing to upload.
 
 - Bidi is a simplified UAX #9: embedding levels and L2 reordering, but no isolate or override controls inside text.
 - Line breaking uses `Intl.Segmenter`. There is no hyphenation and no justification.
-- The PDF is PDF/A-3**u**, not PDF/A-3**a**: it is not tagged, so it makes no PDF/UA (accessibility) claim either.
+- The PDF is PDF 1.7 (PDF/A-3 is based on it), so it cannot claim Well-Tagged PDF (WTPDF 1.0 is PDF 2.0: namespaces, PDF Declarations); its tagging follows WTPDF's guidance where PDF/UA-1 allows.
+- The default design sets section headings and the headline in letter-spaced capitals: most text extractors (pdftotext, PDF.js, pdfminer) read those with a space between letters (`E X P E R I E N C E`). The text checks accept this for the headline only.
+- `pdftotext -raw` lists right-to-left text in visual order (the order it is drawn in, as PDF readers expect); its other modes, and readers that use the tags, give reading order.
 - Whether the Europass editor imports a PDF made here (it reads `attachment.xml` from its own PDFs) is untested; importing the XML file itself works.
 - Ongoing entries are those with no end date; there is no separate "present" flag.
 
@@ -200,6 +205,7 @@ The test runs in headless Chromium through Playwright. For each sample (en, ar, 
 - imports the PDF and ZIP losslessly;
 - extracts PDF text and attachments;
 - builds every PDF layout for suitable samples (plus era years, an overflowing 履歴書, blind mode, an over-long federal resume, right-to-left text and a photo), checks the extracted text for the form's labels, and checks that nothing the form leaves out is printed;
+- reads the PDFs as résumé parsers do (`tests/pdf-text.mjs`), for every sample in its own layout and the English, Arabic and "Everything" samples in every layout: `pdftotext -raw` (content-stream order, no tags), PDF.js text in content-stream order, and the text in structure-tree order must each hold every value the layout prints, whole, with real spaces between words, no ligature or control characters, the name and contact first and each entry's values together; checks the elements each layout is tagged with, the form's words' `Lang`, and the photo's `Figure` and alternative text;
 - loads every sample through ⋯ → Samples… and checks that, once its preview PDF is built, it shows no warning, no note under a field and no invalid file. The exceptions are true limits: Europass shows the Japanese and Korean names given name first, and the last sample, "Everything (shows format warnings)", which fills every field, must show exactly its expected warnings (pronouns in Europass; projects, interests and awards in HR Open);
 - exercises the UI.
 
@@ -207,7 +213,7 @@ The test runs in headless Chromium through Playwright. For each sample (en, ar, 
 node tests/e2e.mjs out/ path/to/node_modules/@expo-google-fonts
 ```
 
-Set `PDFA_CHECK=/path/to/checker` to also validate the PDFs; the checker is called with a PDF path and must exit 0 when the file conforms (for example a wrapper around veraPDF with `--flavour 3u`).
+Set `PDFA_CHECK=/path/to/checker` to also validate the PDFs; the checker is called with a PDF path and must exit 0 when the file conforms to both PDF/A-3a and PDF/UA-1. `tests/validators/pdfa-check.sh` does that with veraPDF (set `VERAPDF_HOME`; CI installs veraPDF 1.28 through `tests/validators/verapdf-pom.xml`): by default it validates the file against the profiles it claims and requires `3a` and `ua1` among them.
 
 The test also validates every exported file in the browser, together with a deliberately broken file per format, which must be reported invalid. Set any of these to also run the reference validators; the in-browser result must then agree with them:
 

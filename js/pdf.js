@@ -286,14 +286,16 @@
   /** The text a glyph stands for in the PDF (its ToUnicode entry). No-break spaces (NBSP, figure space, narrow NBSP)
    *  keep words together on the page; in the text they are a plain space, so that text extraction (and the dumbest
    *  résumé parser) sees words separated by real spaces. A glyph that stands for no character (a mark the font adds,
-   *  such as an Arabic dot) is a WORD JOINER: invisible text, never a stray control character. */
-  const NB_SPACES = new Set([0xA0, 0x2007, 0x202F]), NO_TEXT = 0x2060;
+   *  such as an Arabic dot) is drawn apart from the text (see drawRun) and maps to a space, which every extractor treats
+   *  as no text at all (an empty entry would read as a stray control character in some, a visible character would be
+   *  placed where the dot is in others). */
+  const NB_SPACES = new Set([0xA0, 0x2007, 0x202F]), NO_TEXT = 0x20;
   const plainSpace = (g) => {
     const cps = g.codePoints || [];
     if (!cps.length) return Object.create(g, { codePoints: { value: [NO_TEXT] } });
     return cps.some((c) => NB_SPACES.has(c)) ? Object.create(g, { codePoints: { value: cps.map((c) => (NB_SPACES.has(c) ? 0x20 : c)) } }) : g;
   };
-  const noText = (g) => g.codePoints.length === 1 && g.codePoints[0] === NO_TEXT;
+  const noText = (g) => !(g.codePoints || []).length;
 
   /* ---------------- Typesetter ---------------- */
   class Typesetter {
@@ -385,24 +387,24 @@
       const coreEnd = (a, b) => { let e = b; while (e > a && RE_SPACE.test(cps[e - 1])) e--; return e; };
       const slack = (a, e) => width + (e > a ? pAt(a, 'l') + pAt(e - 1, 'r') : 0);
       const info = units.map(([a, b]) => { const e = coreEnd(a, b), wCore = measure(a, e); return { a, b, e, wCore, wAll: e === b ? wCore : wCore + measure(e, b) }; });
-      const lines = []; let cur = null;
+      const lines = [], cut = new Set(); let cur = null;
       const pushLine = (a, b) => { lines.push([a, b]); };
       for (const { a, b, e, wCore, wAll } of info) {
         if (!cur) {
           if (wCore <= slack(a, e)) { cur = { a, b, w: wAll, wCore }; continue; }
         } else if (cur.w + wCore <= slack(cur.a, e)) { cur.b = b; cur.wCore = cur.w + wCore; cur.w += wAll; continue; }
         else { pushLine(cur.a, cur.b); cur = null; if (wCore <= slack(a, e)) { cur = { a, b, w: wAll, wCore }; continue; } }
-        // unit wider than the line: split by grapheme
+        // unit wider than the line: split by grapheme (the line is marked: a word is cut there)
         let s = a, acc = 0, pos = a;
         for (const g of graphemes(cps.slice(a, b).join(''), this.locale)) {
           const n = Array.from(g).length, gw = measure(pos, pos + n);
-          if (acc + gw > width && pos > s) { pushLine(s, pos); s = pos; acc = 0; }
+          if (acc + gw > width && pos > s) { cut.add(lines.length); pushLine(s, pos); s = pos; acc = 0; }
           acc += gw; pos += n;
         }
         cur = { a: s, b, w: measure(s, b), wCore: measure(s, e) };
       }
       if (cur) pushLine(cur.a, cur.b);
-      const out = lines.map(([a, b]) => {
+      const out = lines.map(([a, b], li) => {
         const end = b;
         while (b > a && RE_SPACE.test(cps[b - 1])) b--;
         const trail = b < end && RE_BREAK_SPACE.test(cps[b]); // the line broke at a space (drawn, invisible, so the text keeps it)
@@ -419,7 +421,7 @@
         const vis = reorderRuns(runs), ed = PCV.micro.edges(vis);
         // The characters at the line's visual edges hang into the margins (right-to-left runs mirror the tables).
         const edge = (e) => (e && protrude ? this.protrudeAt(e.ch, e.run.font, e.run.size, e.side) : 0);
-        return { runs: vis, width: runs.reduce((s, r) => s + r.width, 0), size: maxSize, height: maxSize * lead, protL: edge(ed.left), protR: edge(ed.right), trail, rtl: base === 1 };
+        return { runs: vis, width: runs.reduce((s, r) => s + r.width, 0), size: maxSize, height: maxSize * lead, protL: edge(ed.left), protR: edge(ed.right), trail, rtl: base === 1, cut: cut.has(li) };
       });
       return { lines: out, height: out.reduce((s, l) => s + l.height, 0) };
     }
@@ -477,14 +479,14 @@
         const g = plainSpace(glyphs[i]), p = positions[i];
         if (!g.id) { this.missing = true; pen += p.xAdvance * scale + r.tracking; flush(); ops.push(setTextMatrix(1, 0, 0, 1, pen, y)); continue; } // PDF/A forbids drawing .notdef
         const font = inst[i] || this.instanceFor(r.font, g);
-        if (noText(g)) {
+        if (noText(glyphs[i])) {
           const hex = this.encode(font, g);
           // a glyph that stands for no character (an Arabic dot, a hamza drawn as a mark): drawn after the run, so that
           // the characters of the run stay one unbroken sequence for text extraction; the flow skips it
           marks.push([font, hex, pen + p.xOffset * scale, y + p.yOffset * scale]);
           const skip = -((p.xAdvance * scale + r.tracking) * 1000) / r.size;
-          if (Math.abs(skip) > 0.01) arr.push(Math.round(skip * 100) / 100);
           pen += p.xAdvance * scale + r.tracking;
+          if (Math.abs(skip) > 0.01) { if (cur) arr.push(Math.round(skip * 100) / 100); else ops.push(setTextMatrix(1, 0, 0, 1, pen, y)); } // (no font set yet: move)
           continue;
         }
         if (font !== cur) { flush(); page.setFont(font); ops.push(setFontAndSize(page.fontKey, r.size)); cur = font; }

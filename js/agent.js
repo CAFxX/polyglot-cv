@@ -80,7 +80,7 @@
         description: 'Lists exportable data formats (id, label, file name, MIME type), import-only formats and PDF layouts.',
         inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true },
         execute: async () => ({
-          export: DATA_FORMATS().map((id) => ({ id, label: PCV.formats[id].label, filename: PCV.formats[id].filename, mime: PCV.formats[id].mime })).concat([{ id: 'pdf', label: 'PDF/A-3u with every format attached', mime: 'application/pdf' }]),
+          export: DATA_FORMATS().map((id) => ({ id, label: PCV.formats[id].label, filename: PCV.formats[id].filename, mime: PCV.formats[id].mime })).concat([{ id: 'pdf', label: 'PDF/A-3a + PDF/UA-1 (tagged) with every format attached', mime: 'application/pdf' }]),
           importOnly: Object.values(PCV.formats).filter((f) => f.importOnly).map((f) => ({ id: f.id, label: f.label })),
           layouts: LAYOUTS().map((id) => ({ id, label: PCV.layouts[id].label })),
         }),

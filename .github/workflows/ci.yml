@@ -15,6 +15,7 @@ jobs:
     env:
       # Reference validators the e2e test runs next to the in-browser ones (see README, Tests)
       VERAPDF_HOME: ${{ github.workspace }}/.verapdf
+      # every PDF the tests make must pass veraPDF's PDF/A-3a and PDF/UA-1 profiles (the script's default: 3a,ua1)
       PDFA_CHECK: ${{ github.workspace }}/tests/validators/pdfa-check.sh
       JSONRESUME_VALIDATOR: ${{ github.workspace }}/node_modules/resume-schema
       HROPEN_SCHEMAS: ${{ github.workspace }}/tests/validators/hropen-4.3-json

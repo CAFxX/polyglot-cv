@@ -299,6 +299,75 @@ for (const [file, layout, sample, patch, want, unwanted, pages] of LAYOUT_CASES)
   check(/JSONResume.*Europass.*HROpen.*schema\.org.*hResume/.test(last), `${file}: embedded-standards note on the last page`);
 }
 
+// What résumé parsers read (tests/pdf-text.mjs): every sample in its own layout, and the English, Arabic and "Everything"
+// samples in every layout. Three readings must each hold every value the layout prints, whole, in a sensible order
+// (name and contact first; an entry's title, organisation, dates and text together), with real spaces between words
+// and no ligature or control characters: pdftotext -raw (content-stream order, no tags: a plain ATS parser; not for
+// right-to-left documents, whose text is drawn in visual order), PDF.js text in content-stream order (lines of
+// right-to-left text put in reading order, as extractors do), and the text in structure-tree (tag) order. The
+// structure itself: the elements each layout is tagged with, its form's words in their own language.
+console.log('\n== PDF text as parsers read it (content-stream order and tag order) and the structure');
+{
+  const { expectations, checkText, tagText, streamText, rtlLogical } = await import('./pdf-text.mjs');
+  mkdirSync(join(out, 'text'), { recursive: true });
+  const ALL = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
+  const cases = [...['en', 'ar', 'ja', 'ko', 'de', 'us', 'all'].map((s) => [s, null]), ...['en', 'ar', 'all'].flatMap((s) => ALL.map((l) => [s, l]))]
+    .filter(([s, l], i, a) => a.findIndex(([s2, l2]) => s2 === s && (l2 || null) === (l || null)) === i);
+  // elements every PDF of a layout has (the English sample; the photo case adds a Figure)
+  const ROLES = { default: ['H1', 'H2', 'H3', 'Sect', 'Div', 'L', 'LI', 'Lbl', 'LBody', 'Link'], 'us-federal': ['H1', 'H2', 'H3', 'Sect', 'L', 'LI', 'Lbl', 'LBody'],
+    'de-lebenslauf': ['H1', 'H2', 'H3', 'Table', 'TR', 'TH', 'TD', 'L', 'LI'], 'jp-shokumu': ['H1', 'H2', 'H3', 'Table', 'TR', 'TH', 'TD', 'L', 'LI'],
+    'jp-rirekisho': ['H1', 'H2', 'Table', 'TR', 'TH', 'TD'], 'kr-standard': ['H1', 'H2', 'H3', 'Table', 'TR', 'TH', 'TD'] };
+  const LANG = { 'us-federal': 'en', 'de-lebenslauf': 'de', 'jp-shokumu': 'ja', 'jp-rirekisho': 'ja', 'kr-standard': 'ko' };
+  for (const [sample, lay] of cases) {
+    const r = await page.evaluate(async ({ sample, lay, ex, tt, stt, rl }) => {
+      const { PCV } = window, m = PCV.model.sample(sample), layout = lay || PCV.model.settings(m).layout || 'default';
+      const pdf = await PCV.pdf.build(m, { layout }), bytes = Array.from(pdf.bytes), fn = (src) => new Function('return (' + src + ')')(), rlf = fn(rl);
+      const L = await PCV.preview.load(), doc = await L.getDocument({ data: pdf.bytes.slice(), isEvalSupported: false }).promise;
+      const roles = new Set(), langs = new Set();
+      const walk = (n) => { if (!n || n.type === 'content') return; if (n.role) roles.add(n.role); if (n.lang) langs.add(n.role + ':' + n.lang); (n.children || []).forEach(walk); };
+      for (let i = 1; i <= doc.numPages; i++) walk(await (await doc.getPage(i)).getStructTree());
+      await doc.destroy();
+      return { bytes, layout, rtl: PCV.model.direction(m) === 'rtl', exp: fn(ex)(m, layout), tags: await fn(tt)(bytes, rlf), stream: await fn(stt)(bytes, rlf), roles: [...roles], langs: [...langs] };
+    }, { sample, lay, ex: expectations.toString(), tt: tagText.toString(), stt: streamText.toString(), rl: rtlLogical.toString() });
+    const name = `${sample}-${r.layout}`, f = join(out, 'text', name + '.pdf');
+    writeFileSync(f, Buffer.from(r.bytes)); layoutPdfs.push(f);
+    writeFileSync(f + '.tags.txt', r.tags); writeFileSync(f + '.stream.txt', r.stream);
+    const readings = [['PDF.js, content-stream order', r.stream], ['tag order', r.tags]];
+    if (!r.rtl) {
+      const raw = spawnL('pdftotext', ['-raw', '-enc', 'UTF-8', f, '-'], { encoding: 'utf8' }).stdout || '';
+      writeFileSync(f + '.raw.txt', raw);
+      if (raw) readings.unshift(['pdftotext -raw', raw]); else console.log('  (pdftotext not available: its reading is skipped)');
+    }
+    for (const [how, text] of readings) {
+      const problems = checkText(text, r.exp, { rtl: r.rtl });
+      const n = r.exp.head.length + r.exp.sections.reduce((a, s) => a + s.entries.reduce((b, e) => b + e.values.length + (e.dates || []).length, 0), 0);
+      check(!problems.length, `${name}: ${how}: all ${n} values whole, in order, with real spaces` + (problems.length ? ' — ' + problems.slice(0, 8).join(' | ') : ''));
+    }
+    if (sample === 'en' || lay == null) {
+      const missing = (ROLES[r.layout] || []).filter((x) => !r.roles.includes(x));
+      check(!missing.length, `${name}: tagged with ${(ROLES[r.layout] || []).join(' ')}` + (missing.length ? ' — missing: ' + missing.join(' ') : ''));
+    }
+    const want = LANG[r.layout];
+    if (want && sample === 'ar') check(r.langs.some((x) => x.endsWith(':' + want)), `${name}: the form's own words say Lang ${want} (${r.langs.slice(0, 4).join(' ')})`);
+  }
+  // The photo is content: a Figure with alternative text, in every layout that prints one; links nest in Link elements.
+  const fig = await page.evaluate(async () => {
+    const { PCV } = window, out = {};
+    const c = document.createElement('canvas'); c.width = 60; c.height = 80; c.getContext('2d').fillRect(10, 10, 40, 60);
+    for (const layout of ['default', 'de-lebenslauf', 'jp-rirekisho']) {
+      const m = PCV.model.sample('en'); m.basics.image = c.toDataURL('image/png');
+      const pdf = await PCV.pdf.build(m, { layout }), L = await PCV.preview.load(), doc = await L.getDocument({ data: pdf.bytes.slice(), isEvalSupported: false }).promise;
+      const found = [];
+      const walk = (n) => { if (!n || n.type === 'content') return; if (n.role === 'Figure') found.push(n.alt || ''); (n.children || []).forEach(walk); };
+      walk(await (await doc.getPage(1)).getStructTree());
+      await doc.destroy();
+      out[layout] = found;
+    }
+    return out;
+  });
+  for (const [layout, alts] of Object.entries(fig)) check(alts.length === 1 && alts[0] === 'Photo of Minh Khai Nguyễn', `${layout}: the photo is a Figure with Alt “Photo of …” (${JSON.stringify(alts)})`);
+}
+
 // LinkedIn "Get a copy of your data" export (synthetic, with the real headers)
 // (The Twitter handle contains a dot, which X does not allow, so the https://x.com/… URL the importer builds
 // cannot point at a real account.)

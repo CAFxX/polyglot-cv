@@ -49,7 +49,14 @@
   const texts = () => flat(T_);
 
   async function render(ctx) {
-    const { m, b, s, INK, MUTED, mm, st, M, U } = ctx;
+    const { m, b, s, INK, MUTED, mm, st, M, U, tag } = ctx;
+    // Structure: H1 응시원서[이력서 포함] (and 자기소개서), H2 □ parts, H3 numbered items; every ruled block a Table whose
+    // columns are every cell edge of its rows (ColSpan), the shaded label column a TH over all rows (RowSpan), header rows
+    // TH (Scope Column), label cells in a row TH (Scope Row); a block continued on the next page repeats its header and
+    // label as artifacts; questions of the 자기소개서 are H3 with the answer a P. The name block is drawn before the
+    // 구분 / 지원직무 row above it (a parser reads the name first). The form's own words are Korean (Lang ko when the CV's
+    // language differs).
+    const KO = { lang: tag.form() };
     const PW = 595.28, PH = 841.89, K = 0.01; // HWP units → pt
     const TW = 42353 * K, X0 = (PW - TW) / 2, X1 = X0 + TW; // the form's table width (149.4 mm), centred
     const VAL = st('sans', 10.5, INK), LBL = st('sansSemi', 10.5, INK), SMALL = st('sans', 9, INK), NOTE = st('sans', 9, MUTED);
@@ -73,38 +80,63 @@
     const sum = (a) => a.reduce((t, r) => t + r.h, 0);
 
     /* ---------- Boxed rows in the HWP style ---------- */
-    const lay = (text, style, w) => (text ? ctx.textBox(null, String(text), { x0: 0, x1: w, top: 0 }, { style, lead: 1.4, draw: false }).lines : []);
+    /** Lines of a cell. A word of a spaced script wider than its cell (an English title in a narrow column) is set a
+     *  little smaller, down to 75 %, rather than cut in two (Korean breaks between syllables as the form does). */
+    const lay = (text, style, w) => {
+      if (!text) return [];
+      const at = (k) => ctx.textBox(null, String(text), { x0: 0, x1: w, top: 0 }, { style: Object.assign({}, style, { size: style.size * k }), lead: 1.4, draw: false }).lines;
+      let k = 1, ls = at(1);
+      if (/[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return ls;
+      while (ls.some((l) => l.cut) && k > 0.76) { k -= 0.05; ls = at(k); }
+      return ls.some((l) => l.cut) ? at(1) : ls;
+    };
     /** cells: [{ w (HWP units), text, label (bold, shaded, centred), head (centred), align, small }]; min height in HWP units. */
     const row = (cells, min = 2040) => {
       const ls = cells.map((c) => lay(c.text, c.label ? LBL : c.small ? SMALL : VAL, c.w * K - 2 * PX));
       return { cells, ls, h: Math.max(min * K, ...ls.map((l) => sum(l.map((x) => ({ h: x.height }))) + 2 * PY)) };
     };
-    const head = (cols, labels, min = 2040) => row(cols.map((w, i) => ({ w, text: labels[i], head: true })), min);
-    const drawRow = (pg, r, x, top) => {
-      let xx = x;
-      r.cells.forEach((c, i) => {
-        const w = c.w * K, ls = r.ls[i], lh = ls.reduce((t, l) => t + l.height, 0);
-        if (c.label) ctx.rect(pg, xx, top - r.h, w, r.h, { fill: SHADE, stroke: false });
-        const al = c.align || (c.label || c.head ? 'center' : ctx.textDir(c.text) === 'rtl' ? 'end' : 'start');
-        ctx.drawLines(pg, ls, top - (c.top ? PY : (r.h - lh) / 2), { x0: xx + PX, x1: xx + w - PX }, al);
-        if (i) ctx.line(pg, xx, top, xx, top - r.h, { width: THIN });
-        xx += w;
-      });
+    const head = (cols, labels, min = 2040) => Object.assign(row(cols.map((w, i) => ({ w, text: labels[i], head: true })), min), { header: true });
+    /** o: { spans (ColSpan per cell), repeat (a header drawn again: artifact, no cells), first (cells drawn before the
+     *  row's own: the block's label) } */
+    const drawRow = (pg, r, x, top, o = {}) => {
+      const cells = () => {
+        if (o.first) o.first();
+        let xx = x;
+        r.cells.forEach((c, i) => {
+          const w = c.w * K, ls = r.ls[i], lh = ls.reduce((t, l) => t + l.height, 0);
+          if (c.label) ctx.rect(pg, xx, top - r.h, w, r.h, { fill: SHADE, stroke: false });
+          const al = c.align || (c.label || c.head ? 'center' : ctx.textDir(c.text) === 'rtl' ? 'end' : 'start');
+          const span = o.spans && o.spans[i] > 1 ? { ColSpan: o.spans[i] } : {};
+          const th = c.label || c.head, attrs = th ? Object.assign({ A: Object.assign({ O: 'Table', Scope: r.header ? 'Column' : 'Row' }, span) }, KO) : Object.keys(span).length ? { A: Object.assign({ O: 'Table' }, span) } : null;
+          const drawCell = () => ctx.drawLines(pg, ls, top - (c.top ? PY : (r.h - lh) / 2), { x0: xx + PX, x1: xx + w - PX }, al);
+          if (o.repeat || o.plain) drawCell(); else tag.el(th ? 'TH' : 'TD', attrs, drawCell);
+          if (i) ctx.line(pg, xx, top, xx, top - r.h, { width: THIN });
+          xx += w;
+        });
+      };
+      if (o.repeat) tag.pagination(cells); else if (o.plain) tag.el(o.plain, KO, cells); else tag.el('TR', null, cells);
     };
     /** A block: optional shaded label column spanning its rows, header rows (repeated after a page break) and body rows.
      *  o.box: closed outer sides (the detail tables); o.double: double rule under the header (기본 사항 tables). */
-    const block = (label, labelW, heads, body, o = {}) => ({ label, labelW: label ? labelW : 0, heads, body, o });
-    const drawBlock = (pg, top, bl, rows, h) => {
-      const lw = bl.labelW * K, xs = X0 + lw;
+    const block = (label, labelW, heads, body, o = {}) => {
+      const all = heads.concat(body);
+      all.forEach((r, k) => (r.k = k));
+      return { label, labelW: label ? labelW : 0, heads, body, o, node: o.plain ? null : tag.node('Table'), spans: tag.spans(all.map((r) => r.cells.map((c) => c.w))), drawn: 0 };
+    };
+    const drawBlock = (pg, top, bl, rows, h) => tag.into(bl.node, () => {
+      const lw = bl.labelW * K, xs = X0 + lw, again = bl.drawn++ > 0; // again: continued on another page
+      let label = null;
       if (bl.label) {
         ctx.rect(pg, X0, top - h, lw, h, { fill: SHADE, stroke: false });
         const ls = lay(bl.label, LBL, lw - 2 * PX), lh = ls.reduce((t, l) => t + l.height, 0);
-        ctx.drawLines(pg, ls, top - (h - lh) / 2, { x0: X0 + PX, x1: X0 + lw - PX }, 'center');
+        const drawLabel = () => ctx.drawLines(pg, ls, top - (h - lh) / 2, { x0: X0 + PX, x1: X0 + lw - PX }, 'center');
+        // the label spans every row of the block (drawn once per page; on a continuation page it is an artifact)
+        if (again) tag.pagination(drawLabel); else label = () => tag.el('TH', Object.assign({ A: { O: 'Table', Scope: 'Row', RowSpan: bl.heads.length + bl.body.length } }, KO), drawLabel);
         ctx.line(pg, xs, top, xs, top - h, { width: THIN });
       }
       let y = top;
       rows.forEach((r, i) => {
-        drawRow(pg, r, xs, y);
+        drawRow(pg, r, xs, y, { spans: bl.spans[r.k], repeat: again && r.header, first: i === 0 ? label : null, plain: bl.o.plain });
         y -= r.h;
         if (i < rows.length - 1) {
           if (bl.o.double && i === bl.heads.length - 1) { ctx.line(pg, xs, y + 0.8, X1, y + 0.8, { width: THIN }); ctx.line(pg, xs, y - 0.8, X1, y - 0.8, { width: THIN }); }
@@ -113,7 +145,7 @@
       });
       ctx.line(pg, X0, top, X1, top, { width: THICK }); ctx.line(pg, X0, top - h, X1, top - h, { width: THICK });
       if (bl.o.box) { ctx.line(pg, X0, top, X0, top - h, { width: THICK }); ctx.line(pg, X1, top, X1, top - h, { width: THICK }); }
-    };
+    });
     /** Place a block in the flow: whole on this page, else on the next; a block taller than a page breaks between rows
      *  and repeats its header rows. */
     const place = (bl) => {
@@ -133,8 +165,9 @@
     const text = (t, style, o = {}) => {
       const ls = lay(t, style, TW - (o.indent || 0));
       if (o.keepNext && f.page && !f.atTop() && f.y - f.bottom < ls.reduce((a, l) => a + l.height, 0) + 70) f.newPage(); // a heading stays with what follows
-      f.rows(ls.map((l, i) => ({ h: l.height + (i === ls.length - 1 ? o.after || 0 : 0), keepNext: o.keepNext, draw: (pg, top) => ctx.drawLines(pg, [l], top, { x0: X0 + (o.indent || 0), x1: X1 }, o.align || ctx.alignFor(l)) })), { keep: false });
+      f.rows(tag.rows(tag.node(o.type || 'P', o.attrs), ls.map((l, i) => ({ h: l.height + (i === ls.length - 1 ? o.after || 0 : 0), keepNext: o.keepNext, draw: (pg, top) => ctx.drawLines(pg, [l], top, { x0: X0 + (o.indent || 0), x1: X1 }, o.align || ctx.alignFor(l)) }))), { keep: false });
     };
+    const H = (type, after = 3) => ({ keepNext: true, after, type, attrs: KO });
     const gap = (u) => f.gap(u * K);
     const padRows = (rows, n, make) => { while (rows.length < n) rows.push(make()); return rows; };
 
@@ -156,15 +189,19 @@
 
     /* ===== 1. 응시원서[이력서 포함] ===== */
     f.newPage();
-    f.rows([{ h: 2873 * K + 474 * K, draw: (pg, top) => ctx.textBox(pg, T_.title, { x0: X0, x1: X1, top, bottom: top - 2873 * K }, { style: st('sans', 14, INK), align: 'center', valign: 'middle' }) }]);
+    f.rows([{ h: 2873 * K + 474 * K, draw: (pg, top) => tag.el('H1', KO, () => ctx.textBox(pg, T_.title, { x0: X0, x1: X1, top, bottom: top - 2873 * K }, { style: st('sans', 14, INK), align: 'center', valign: 'middle' })) }]);
     const kindText = `${T_.newcomer}(${app.applicantType === 'new' ? T_.mark : ' '}), ${T_.experienced}(${app.applicantType === 'experienced' ? T_.mark : ' '})`;
-    place(block(null, 0, [], [row([{ w: 6018, text: T_.kind, label: true }, { w: 8759, text: kindText, align: 'center' }, { w: 7530, text: T_.job, head: true }, { w: 6964, text: app.position, align: 'center' }, { w: 6399, text: T_.receipt, head: true }, { w: 6683, text: '' }], 2373)]));
+    // the 구분 / 지원직무 row keeps its place at the top of the form but is drawn after the name and address below it
+    const kind = block(null, 0, [], [row([{ w: 6018, text: T_.kind, label: true }, { w: 8759, text: kindText, align: 'center' }, { w: 7530, text: T_.job, head: true }, { w: 6964, text: app.position, align: 'center' }, { w: 6399, text: T_.receipt, head: true }, { w: 6683, text: '' }], 2373)]);
+    const kindPage = f.page, kindTop = f.y, kindH = sum(kind.body);
+    f.y -= kindH;
     gap(807);
     const addr = [loc.postalCode ? `(${loc.postalCode})` : '', U.lines(loc.address).join('\n') || M.locationText(loc, 'ko-KR', { withAddress: false })].filter(Boolean).join(' ');
     place(block(null, 0, [], [
       row([{ w: 6018, text: T_.name, label: true }, { w: 13204, text: `${T_.ko} ${M.displayName(b)}` }, { w: 23131, text: `${T_.en} ${b.altName || ''}` }]),
       row([{ w: 6018, text: T_.address, label: true }, { w: 36335, text: addr }], 3123),
     ]));
+    drawBlock(kindPage, kindTop, kind, kind.body, kindH);
     place(block(T_.contact, 6018, [], [
       row([{ w: 9591, text: T_.phoneLabel, head: true }, { w: 10990, text: `${T_.tel} ${isMobile ? '' : '‎' + phone}` }, { w: 15754, text: `${T_.mobile} ${isMobile ? '‎' + phone : ''}` }]),
       row([{ w: 9591, text: T_.email, head: true }, { w: 26744, text: b.email ? '‎' + b.email : '' }]),
@@ -198,20 +235,20 @@
     const H1 = st('sansSemi', 12, INK), H2 = st('sansSemi', 11, INK), H3 = st('sans', 10.5, INK);
     const num = (i, t) => (t ? ` ${i + 1}. ${t}` : ` ${i + 1}.`);
     const basics = [];
-    if (work.length) basics.push(() => { text(T_.s1, H2, { keepNext: true, after: 3 }); const c = [9955, 7730, 6612, 17780];
+    if (work.length) basics.push(() => { text(T_.s1, H2, H('H3', 3)); const c = [9955, 7730, 6612, 17780];
       place(block(null, 0, [head(c, [T_.workplace, T_.workPeriod, T_.position, T_.results], 3605)], work.map((w, i) => row([
         { w: c[0], text: lines(num(i, w.name || ''), w.department && `   (${w.department})`), top: true }, { w: c[1], text: lines(span(dot, w.startDate, w.endDate), months(w.startDate, w.endDate) && `(${months(w.startDate, w.endDate)})`), align: 'center', top: true },
         { w: c[2], text: w.position, align: 'center', top: true }, { w: c[3], text: lines(w.summary, (w.highlights || []).map((h) => '- ' + h)), top: true }], 3322)), { box: true, double: true })); });
-    if (certs.length) basics.push(() => { text(T_.s2, H2, { keepNext: true, after: 3 }); const c = [11101, 10539, 10539, 10036];
+    if (certs.length) basics.push(() => { text(T_.s2, H2, H('H3', 3)); const c = [11101, 10539, 10539, 10036];
       place(block(null, 0, [head(c, [T_.certKind, T_.certNo, T_.issuer, T_.passDate], 2231)], certs.map((x, i) => row([{ w: c[0], text: num(i, x.name) }, { w: c[1], text: x.number, align: 'center' }, { w: c[2], text: x.issuer, align: 'center' }, { w: c[3], text: dot(x.date), align: 'center' }], 1898)), { box: true, double: true })); });
-    if (training.length) basics.push(() => { text(T_.s3, H2, { keepNext: true, after: 3 }); const c = [9296, 18026, 8730];
+    if (training.length) basics.push(() => { text(T_.s3, H2, H('H3', 3)); const c = [9296, 18026, 8730];
       place(block(T_.training, 6301, [head(c, [T_.trainName, T_.trainContent, T_.trainHours])], training.map((e) => row([{ w: c[0], text: trainName(e) }, { w: c[1], text: trainContent(e) }, { w: c[2], text: e.credits, align: 'center' }])), { box: true })); });
-    if (app.veteranNumber) basics.push(() => { text(T_.s4, H2, { keepNext: true, after: 3 }); place(block(null, 0, [], [row([{ w: 11216, text: T_.veteranNo, head: true }, { w: 31113, text: app.veteranNumber }], 2181)], { box: true })); });
-    if (hasDisability) basics.push(() => { text(T_.s5, H2, { keepNext: true, after: 3 }); const c = [13665, 11924, 16538];
+    if (app.veteranNumber) basics.push(() => { text(T_.s4, H2, H('H3', 3)); place(block(null, 0, [], [row([{ w: 11216, text: T_.veteranNo, head: true }, { w: 31113, text: app.veteranNumber }], 2181)], { box: true })); });
+    if (hasDisability) basics.push(() => { text(T_.s5, H2, H('H3', 3)); const c = [13665, 11924, 16538];
       place(block(null, 0, [head(c, [T_.disType, T_.disDegree, T_.disNo], 2231)], [row([{ w: c[0], text: disability.type, align: 'center' }, { w: c[1], text: disability.degree, align: 'center' }, { w: c[2], text: disability.number, align: 'center' }], 2231)], { box: true })); });
     if (basics.length) {
       f.newPage(); // the form starts its details on a new page
-      text(T_.basic, H1, { keepNext: true, after: 6 });
+      text(T_.basic, H1, H('H2', 6));
       basics.forEach((fn, i) => { if (i) f.gap(12); fn(); });
     }
 
@@ -231,20 +268,20 @@
     const low = app.lowIncome === 'basicLivelihood' || app.lowIncome === 'singleParent' ? app.lowIncome : '';
     const extras = [];
     if (pubs.length) extras.push(() => {
-      text(T_.e1, H2, { keepNext: true, after: 2 }); text(T_.papers, H3, { keepNext: true, after: 3 });
+      text(T_.e1, H2, H('H3', 2)); text(T_.papers, H3, { keepNext: true, after: 3, attrs: KO });
       const c = [9228, 6009, 15763, 6505, 4717];
       place(block(null, 0, [head(c, [T_.paperTitle, T_.authors, T_.venue, T_.published, T_.remarks], 3268)], pubs.map((p, i) => row([{ w: c[0], text: num(i, p.name) }, { w: c[1] }, { w: c[2], text: p.publisher, align: 'center' }, { w: c[3], text: dot(p.releaseDate), align: 'center' }, { w: c[4] }], 2464)), { box: true }));
       const sums = pubs.filter((p) => p.summary);
-      if (sums.length) { f.gap(10); text(T_.e11, H2, { keepNext: true, after: 3 }); place(block(null, 0, [], sums.map((p) => row([{ w: 42251, text: `${T_.bullet}${p.name || ''}\n${p.summary}`, top: true }], 2040)), { box: true })); }
+      if (sums.length) { f.gap(10); text(T_.e11, H2, H('H3', 3)); place(block(null, 0, [], sums.map((p) => row([{ w: 42251, text: `${T_.bullet}${p.name || ''}\n${p.summary}`, top: true }], 2040)), { box: true })); }
     });
-    if (awards.length) extras.push(() => { text(T_.e3, H2, { keepNext: true, after: 3 }); const c = [22544, 8981, 10729];
+    if (awards.length) extras.push(() => { text(T_.e3, H2, H('H3', 3)); const c = [22544, 8981, 10729];
       place(block(null, 0, [head(c, [T_.awardWhat, T_.awardDate, T_.awarder], 1948)], awards.map((a, i) => row([{ w: c[0], text: lines(num(i, a.title), a.summary) }, { w: c[1], text: dot(a.date), align: 'center' }, { w: c[2], text: a.awarder, align: 'center' }], 1948)), { box: true })); });
-    if (others.length) extras.push(() => { text(T_.e4, H2, { keepNext: true, after: 3 }); place(block(null, 0, [], others.map((o) => row([{ w: 42251, text: o, top: true }], 1600)), { box: true })); });
-    if (low) extras.push(() => { text(T_.e5, H2, { keepNext: true, after: 3 }); const c = [7000, 16622, 18603];
+    if (others.length) extras.push(() => { text(T_.e4, H2, H('H3', 3)); place(block(null, 0, [], others.map((o) => row([{ w: 42251, text: o, top: true }], 1600)), { box: true })); });
+    if (low) extras.push(() => { text(T_.e5, H2, H('H3', 3)); const c = [7000, 16622, 18603];
       place(block(null, 0, [head(c, [T_.lowKind, T_.lowBasic, T_.lowSingle], 1948)], [row([{ w: c[0], text: T_.lowApplies, head: true }, { w: c[1], text: low === 'basicLivelihood' ? T_.mark : '', align: 'center' }, { w: c[2], text: low === 'singleParent' ? T_.mark : '', align: 'center' }], 1898)], { box: true })); });
     if (extras.length) {
       if (basics.length) f.gap(18); else f.newPage();
-      text(T_.extra, H1, { keepNext: true, after: 6 });
+      text(T_.extra, H1, H('H2', 6));
       extras.forEach((fn, i) => { if (i) f.gap(12); fn(); });
     }
 
@@ -252,8 +289,8 @@
     const answers = ANSWERS.map((k) => app[k] || '');
     if (answers.some(Boolean)) {
       f.newPage();
-      f.rows([{ h: 3169 * K + 474 * K, draw: (pg, top) => ctx.textBox(pg, T_.essayTitle, { x0: X0, x1: X1, top, bottom: top - 3169 * K }, { style: st('sansSemi', 14, INK), align: 'center', valign: 'middle' }) }]);
-      text(T_.essayNote, NOTE, { after: 6 });
+      f.rows([{ h: 3169 * K + 474 * K, draw: (pg, top) => tag.el('H1', KO, () => ctx.textBox(pg, T_.essayTitle, { x0: X0, x1: X1, top, bottom: top - 3169 * K }, { style: st('sansSemi', 14, INK), align: 'center', valign: 'middle' })) }]);
+      text(T_.essayNote, NOTE, { after: 6, attrs: KO });
       T_.questions.forEach((q, i) => {
         const qRow = row([{ w: 42353, text: q, align: 'start' }], 1615);
         const ans = lay(answers[i], VAL, TW - 2 * PX);
@@ -261,20 +298,20 @@
         if (ans.length) body[body.length - 1].h += Math.max(PY, 6709 * K - sum(body)); // the answer box is at least as tall as the form's
         // answer lines are rows of their own so a long answer can run over a page; the frame is drawn per row
         if (!f.atTop() && f.y - f.bottom < qRow.h + (body[0].h > 60 ? 60 : body[0].h) + PY * 2) f.newPage(); // keep the question with its answer
-        place(block(null, 0, [qRow], [], { box: true }));
-        f.rows(body.map((r, j) => ({ h: r.h, draw: (pg, top, first) => {
+        place(block(null, 0, [qRow], [], { box: true, plain: 'H3' }));
+        f.rows(tag.rows(tag.node('P'), body.map((r, j) => ({ h: r.h, draw: (pg, top, first) => {
           ctx.line(pg, X0, top, X0, top - r.h, { width: THICK }); ctx.line(pg, X1, top, X1, top - r.h, { width: THICK });
           if (first && j) ctx.line(pg, X0, top, X1, top, { width: THICK });
           if (r.ls[0].length) ctx.drawLines(pg, r.ls[0], top - (r.first ? PY : 0), { x0: X0 + PX, x1: X1 - PX }, ctx.alignFor(r.ls[0][0]));
           if (j === body.length - 1) ctx.line(pg, X0, top - r.h, X1, top - r.h, { width: THICK });
-        } })), { keep: false });
+        } }))), { keep: false });
         f.gap(6);
       });
     }
 
     f.note({ x0: X0, x1: X1 }, st('sans', 6.8, MUTED), mm(14));
     const n = ctx.pages.length;
-    if (n > 1) ctx.pages.forEach((pg, i) => ctx.textBox(pg, `- ${i + 1} / ${n} -`, { x0: X0, x1: X1, top: mm(11) }, { style: st('sans', 7.5, MUTED), align: 'center' }));
+    if (n > 1) tag.pagination(() => ctx.pages.forEach((pg, i) => ctx.textBox(pg, `- ${i + 1} / ${n} -`, { x0: X0, x1: X1, top: mm(11) }, { style: st('sans', 7.5, MUTED), align: 'center' })));
   }
 
   PCV.layouts = PCV.layouts || {};
@@ -288,5 +325,5 @@
     return w;
   }
 
-  PCV.layouts['kr-standard'] = { id: 'kr-standard', label: '이력서 (Korea, standard)', description: 'Korean standard application form (표준 응시원서[이력서 포함], 2025) and 자기소개서: never prints photo, birth date or gender.', fontLocale: () => 'ko-KR', texts, warnings, render };
+  PCV.layouts['kr-standard'] = { id: 'kr-standard', label: '이력서 (Korea, standard)', description: 'Korean standard application form (표준 응시원서[이력서 포함], 2025) and 자기소개서: never prints photo, birth date or gender.', lang: 'ko', fontLocale: () => 'ko-KR', texts, warnings, render };
 })();

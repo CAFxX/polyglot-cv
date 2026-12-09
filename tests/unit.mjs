@@ -2125,7 +2125,7 @@ test('tagged PDF: table columns are every cell edge of every row (regular rows f
 test('tagged PDF: no-break spaces are plain spaces in the text (words stay together on the page)', () => {
   eq(PCV.pdf._plainSpace([0xa0]), [0x20]);
   eq(PCV.pdf._plainSpace([0x202f]), [0x20]);
-  eq(PCV.pdf._plainSpace([]), [0x2060], 'a glyph for no character (an Arabic dot) is a word joiner, never a control character');
+  eq(PCV.pdf._plainSpace([]), [0x20], 'a glyph for no character (an Arabic dot) reads as no text, never as a control character');
   eq(PCV.pdf._plainSpace([0x66, 0x69]), [0x66, 0x69], 'a ligature keeps its characters');
 });
 
