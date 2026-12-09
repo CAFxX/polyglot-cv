@@ -164,8 +164,12 @@
       if (i >= 0) { if (!list[i].classList.contains('label-row')) list[i] = h('div', { class: 'label-row' }, list[i]); list[i].append(...cvx.label); }
       else list.unshift(...cvx.label);
     }
-    const w = h('div', { class: 'field' + (fd.wide ? ' wide' : '') + (cls ? ' ' + cls : '') + (cvx && cvx.cls ? ' ' + cvx.cls : ''), id: 'w-' + id, 'data-key': fd.key, 'data-path': path },
-      list, cvx && cvx.reveal.length ? h('div', { class: 'cv-reveal' }, cvx.reveal) : null, cvx ? cvx.below : null, t ? t.box : null, fd.scope === 'application' && !ctx.cv ? null : usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id }));
+    // Tailor / Translate sit after the control in tab order; a grid puts them at the end of the label row, in space
+    // that is always reserved (nothing moves, nothing is covered)
+    const reveal = cvx && cvx.reveal.length ? h('div', { class: 'cv-reveal' }, cvx.reveal) : null;
+    const inRow = !!reveal && list.some((k) => k.nodeType === 1 && k.classList.contains('label-row'));
+    const w = h('div', { class: 'field' + (fd.wide ? ' wide' : '') + (inRow ? ' has-reveal' : '') + (cls ? ' ' + cls : '') + (cvx && cvx.cls ? ' ' + cvx.cls : ''), id: 'w-' + id, 'data-key': fd.key, 'data-path': path },
+      list, reveal, cvx ? cvx.below : null, t ? t.box : null, fd.scope === 'application' && !ctx.cv ? null : usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id }));
     if (t) describe(w.querySelector('#' + CSS.escape(id)), t.box.id, true);
     return w;
   }

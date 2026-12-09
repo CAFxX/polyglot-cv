@@ -1,4 +1,4 @@
-:root{color-scheme:light dark;--bg:#f4f2ee;--panel:#fff;--ink:#1d2026;--muted:#666d79;--line:#e1ded8;--line-2:#c9c5bd;--accent:#1f5f6b;--accent-2:#e9f1f2;--on-accent:#fff;--danger:#a3322b;
+:root{color-scheme:light dark;--bg:#f4f2ee;--panel:#fff;--ink:#1d2026;--muted:#666d79;--line:#e1ded8;--line-2:#c9c5bd;--accent:#1f5f6b;--accent-2:#e9f1f2;--on-accent:#fff;--danger:#a3322b;--on-danger:#fff;
   --field:#fff;--item:#fcfbf9;--ok:#2e7d4f;--note-bg:#fff8e6;--note-ink:#5c4512;--note-line:#d4a72c;--note-rule:#f0e2bb;--toast:#22262d;--scrim:rgba(20,24,30,.35);
   --ui:"PCV Sans","Source Sans 3",-apple-system,"Segoe UI",system-ui,"Noto Sans",sans-serif;--paper-w:210mm}
 *{box-sizing:border-box}
@@ -109,7 +109,7 @@ details.item>.grid{padding:4px 10px 12px}
 #json-status.ok{color:var(--ok)}#json-status.bad{color:var(--danger)}
 #toasts{position:fixed;inset-block-end:16px;inset-inline-end:16px;display:flex;flex-direction:column;gap:8px;z-index:50}
 .toast{background:var(--toast);color:#fff;border:1px solid var(--line);padding:10px 14px;border-radius:8px;max-width:420px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
-.toast.error{background:var(--danger)}
+.toast.error{background:var(--danger);color:var(--on-danger)}
 /* Narrow screens: one pane at a time (Edit / Preview switch), page scroll instead of inner scrollers. */
 .pane-switch{display:none}
 @media (max-width:900px){
@@ -239,14 +239,19 @@ li.bullet.hidden-here input[type=text]{text-decoration:line-through;color:var(--
 .item-shows .show-list{display:flex;flex-wrap:wrap;gap:0 14px}
 .show-opt{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px}
 details.item>summary{flex-wrap:wrap}
-/* Tailor / Translate: always in the accessibility tree (visually hidden until their field or bullet is focused or hovered, then
-   an overlay on the label row, or under the bullet: nothing moves); right after the control in tab order */
-.field{position:relative}
-.cv-reveal{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;display:flex;flex-wrap:nowrap;align-items:center;gap:0 10px;z-index:4;background:var(--panel)}
-.field:focus-within>.cv-reveal,.field:hover>.cv-reveal{inset-block-start:-14px;inset-inline-end:0;inline-size:auto;block-size:auto;overflow:visible;clip-path:none}
-li.bullet{position:relative}
-li.bullet:focus-within>.cv-reveal,li.bullet:hover>.cv-reveal{inset-block-start:100%;inset-inline-end:0;inline-size:auto;block-size:auto;overflow:visible;clip-path:none;padding-inline:6px;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
-.linkbtn.reveal{gap:6px;margin-block:0}
+/* Tailor / Translate: always in the accessibility tree and in the layout (their space is reserved: nothing moves and
+   nothing is covered), transparent until their field or bullet is focused or hovered; right after the control in tab order */
+.cv-reveal{display:flex;flex-wrap:nowrap;align-items:center;gap:0 10px;margin-inline-start:auto;white-space:nowrap;opacity:0;pointer-events:none}
+.field:focus-within>.cv-reveal,.field:hover>.cv-reveal,
+li.bullet:focus-within>.cv-reveal,li.bullet:hover>.cv-reveal{opacity:1;pointer-events:auto}
+.field.has-reveal{display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:3px;align-content:start}
+.field.has-reveal>*{grid-column:1/-1}
+.field.has-reveal>.label-row{grid-row:1;grid-column:1}
+.field.has-reveal>.cv-reveal{grid-row:1;grid-column:2;margin-inline-start:0}
+li.bullet>.cv-reveal{order:1;flex-basis:100%;margin-inline-start:0;padding-inline-start:44px}
+li.bullet>.bullet-cv{order:2}
+li.bullet>.field-notes{order:3;flex-basis:100%}
+.linkbtn.reveal{gap:6px}
 .linkbtn .effect{color:var(--muted);text-decoration:none;font-size:11.5px}
 
 /* the "This CV" panel and the master's language */
@@ -283,7 +288,7 @@ li.bullet:focus-within>.cv-reveal,li.bullet:hover>.cv-reveal{inset-block-start:1
 }
 /* dark mode: follows the system; the app's chrome only (the preview sheets stay white) */
 @media (prefers-color-scheme:dark){
-  :root{--bg:#14161a;--panel:#1e2127;--ink:#e8eaed;--muted:#a3aab6;--line:#363b45;--line-2:#505662;--accent:#6cc4d3;--accent-2:#223a40;--on-accent:#0a2227;--danger:#ff938a;
+  :root{--bg:#14161a;--panel:#1e2127;--ink:#e8eaed;--muted:#a3aab6;--line:#363b45;--line-2:#505662;--accent:#6cc4d3;--accent-2:#223a40;--on-accent:#0a2227;--danger:#ff938a;--on-danger:#2a0b08;
     --field:#15171b;--item:#1a1d22;--ok:#7fd69f;--note-bg:#33290f;--note-ink:#f1dca2;--note-line:#d4a72c;--note-rule:#4a3d17;--toast:#2c313a;--scrim:rgba(0,0,0,.6)}
   .menu-list{box-shadow:0 10px 30px rgba(0,0,0,.5)}
   .photo-prev{background:var(--line)}

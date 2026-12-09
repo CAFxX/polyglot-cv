@@ -464,7 +464,7 @@ check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / 
     return { id, summary: a.doc.basics.summary, w: w.id, h: w._ids.highlights[0], bullet: w.highlights[0] };
   });
   const head = (t) => squash(t).slice(0, 30);
-  const tailorShown = () => page.locator('#w-f-basics-summary > .cv-reveal').boundingBox().then((b) => !!b && b.height >= 20);
+  const tailorShown = () => page.locator('#w-f-basics-summary .cv-reveal').evaluate((e) => getComputedStyle(e).opacity === '1');
   const hiddenAtRest = !(await tailorShown());
   await page.focus('#f-basics-summary');
   const shownOnFocus = await tailorShown();
@@ -1074,6 +1074,7 @@ if (process.env.PCV_PAGE) {
       const e = mk(cls); let bg = css(e, 'backgroundColor'); if (bg === 'rgba(0, 0, 0, 0)') bg = panelBg;
       probes[k] = { fg: css(e, 'color'), bg }; e.remove();
     }
+    { const t = document.createElement('div'); t.className = 'toast error'; t.textContent = 'x'; document.querySelector('#toasts').append(t); probes.toastError = { fg: css(t, 'color'), bg: css(t, 'backgroundColor') }; t.remove(); }
     const logo = document.querySelector('.logo'), prim = document.querySelector('#export-btn');
     return { body: css(document.body, 'backgroundColor'), panelBg, accent: css(logo, 'color'), prim: { fg: css(prim, 'color'), bg: css(prim, 'backgroundColor') },
       muted: css(document.querySelector('.saved'), 'color'), input: (() => { const i = document.querySelector('#editor input[type=text], #editor input:not([type])'); return i ? css(i, 'backgroundColor') : null; })(), probes };
@@ -1128,6 +1129,41 @@ if (process.env.PCV_PAGE) {
   check(inTree === 1, 'Tailor is in the accessibility tree while its field is not focused');
   check(g0.h === g1.h && g0.next === g1.next && tb && tb.width > 40 && tb.height >= 40, `Tailor appears on focus without moving anything (${JSON.stringify(g0)} → ${JSON.stringify(g1)}; target ${tb && Math.round(tb.width)}×${tb && Math.round(tb.height)})`);
   await rp.close();
+
+  // overlap: while a field or bullet is focused or hovered, no control next to it is covered
+  const covered = (pg) => pg.evaluate(() => {
+    const bad = [];
+    for (const e of document.querySelectorAll('#editor button, #editor input, #editor select, #editor textarea, #editor summary')) {
+      if (e.closest('.cv-reveal') || e.type === 'hidden' || e.type === 'file') continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 3 || r.height < 3 || r.bottom < 0 || r.top > innerHeight) continue;
+      const x = r.left + r.width / 2, y = Math.min(Math.max(r.top + r.height / 2, 1), innerHeight - 1), t = document.elementFromPoint(x, y);
+      if (t && !t.closest('header.bar, .editing-bar, .pane-switch, .menu-list') && !(e.contains(t) || t.contains(e) || (e.labels && [...e.labels].some((l) => l.contains(t))))) bad.push(`${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]}${e.getAttribute('aria-label') ? ' “' + e.getAttribute('aria-label').slice(0, 30) + '”' : ''} under ${t.tagName.toLowerCase()}.${String(t.className).split(' ')[0]} ${t.getAttribute('aria-label') || t.textContent.slice(0, 20)}; ${e.id}`);
+    }
+    return [...new Set(bad)];
+  });
+  for (const [name, opts, hover] of [['Pixel 7', devices['Pixel 7'], false], ['desktop', { viewport: { width: 1280, height: 900 } }, true]]) {
+    const ctx = await browser.newContext(opts); await ctx.addInitScript(welcomed);
+    const op = await ctx.newPage(); await op.goto(URL_); await op.waitForFunction(() => window.PCV && window.PCV.app);
+    await op.evaluate(() => { const { PCV } = window, a = PCV.app; a.doc = PCV.model.sample('en'); a.switchTo(PCV.cvs.createCV(a.doc, { applyingTo: 'Overlap Co' })); document.querySelectorAll('#editor details').forEach((d) => { d.open = true; }); });
+    const targets = ['#f-basics-summary', ...(await op.$$eval('#editor .field:has(button.tip) :is(input[type=text],textarea)', (l) => l.slice(0, 8).map((e) => '#' + CSS.escape(e.id)))), ...(await op.$$eval('#editor li.bullet input[type=text]', (l) => l.slice(0, 4).map((e) => '#' + CSS.escape(e.id))))];
+    const bad = [];
+    for (const t of targets) {
+      await op.locator(t).focus(); bad.push(...(await covered(op)).map((x) => `focus ${t}: ${x}`));
+      if (hover) { await op.locator(t).hover(); bad.push(...(await covered(op)).map((x) => `hover ${t}: ${x}`)); }
+    }
+    check(targets.length > 6 && !bad.length, `${name}: while a field or bullet is focused${hover ? ' or hovered' : ''}, nothing next to it is covered (${targets.length} checked)` + (bad.length ? ': ' + bad.slice(0, 4).join('; ') : ''));
+    if (name === 'desktop') {
+      const menus = [];
+      for (const id of ['export-btn', 'more-btn', 'switcher-btn']) {
+        const g = () => op.getAttribute('#' + id, 'aria-expanded'), pop = await op.getAttribute('#' + id, 'aria-haspopup'), a = await g();
+        await op.click('#' + id); const b = await g(); await op.click('#' + id); const c = await g();
+        menus.push(pop === 'menu' && a === 'false' && b === 'true' && c === 'false');
+      }
+      check(menus.every(Boolean), 'menu buttons (Export, ⋯, CV switcher) have aria-haspopup and a toggling aria-expanded');
+    }
+    await ctx.close();
+  }
 
   // phones: every interactive control is at least 44 × 44 px
   const wtext = readFileSync(join(root, 'index.html'), 'utf8').match(/<dialog id="welcome"[\s\S]*?<\/dialog>/)[0];
