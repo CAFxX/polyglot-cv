@@ -57,6 +57,8 @@
       f.gap(10); f.rows(rows);
     };
 
+    /** Consecutive skills split into runs: names alone (no level, no keywords) and the others; order kept. */
+    const skillRuns = (items) => (items || []).filter((k) => k && k.name).reduce((out, k) => { const p = !k.level && !(k.keywords || []).length; if (!out.length || out[out.length - 1].plain !== p) out.push({ plain: p, items: [] }); out[out.length - 1].items.push(k); return out; }, []);
     /* Name and contact block */
     f.newPage();
     const loc = b.location || {};
@@ -83,7 +85,8 @@
     }));
 
     section('education', newest(m.education, 'startDate', 'endDate').map((e) => {
-      const deg = [e.studyType, e.area].filter(Boolean).join(', ') || e.institution || '';
+      // no degree and no school (LinkedIn leaves them blank at times): the entry's own first paragraph names it
+      const deg = [e.studyType, e.area].filter(Boolean).join(', ') || e.institution || U.paragraphs(e.summary)[0] || '';
       const where = [deg === e.institution ? '' : e.institution, e.location].filter(Boolean).join(' — ');
       const date = e.endDate ? (e.status === 'expected' ? `${T_.expected} ` : '') + mmyyyy(e.endDate) : '';
       const extra = [e.score && `${T_.gpa}: ${e.score}`, e.credits && `${T_.credits}: ${e.credits}`, (e.status === 'withdrawn' || e.status === 'coursework') && e.startDate ? range(e.startDate, e.endDate) : ''].filter(Boolean).join('  |  ');
@@ -94,7 +97,9 @@
       const dims = PCV.codes.CEFR_DIMS.filter(([k]) => l.cefr && l.cefr[k]).map(([k]) => l.cefr[k]);
       return [l.language || l.code, l.native ? T_.native : l.fluency, dims.length ? 'CEFR ' + [...new Set(dims)].join('/') : ''].filter(Boolean).join(' — ');
     }).join('\n'), BODY) : []]);
-    section('skills', [(m.skills || []).length ? textRows(m.skills.map((k) => [k.name, k.level].filter(Boolean).join(' (') + (k.level ? ')' : '') + ((k.keywords || []).length ? ': ' + k.keywords.join(', ') : '')).join('\n'), BODY) : []]);
+    // skills with a level or keywords one per line; consecutive names alone in one wrapping line
+    section('skills', [(m.skills || []).length ? textRows(skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(', ')]
+      : r.items.map((k) => [k.name, k.level].filter(Boolean).join(' (') + (k.level ? ')' : '') + ((k.keywords || []).length ? ': ' + k.keywords.join(', ') : '')))).join('\n'), BODY) : []]);
     section('awards', newest(m.awards, 'date', 'date').map((a) => [split([a.title, a.awarder].filter(Boolean).join(' — '), a.date ? mmyyyy(a.date) : '', BOLD), ...textRows(a.summary, BODY)]));
     section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => [split([v.position, v.organization].filter(Boolean).join(' — '), range(v.startDate, v.endDate), BOLD), ...(v.hoursPerWeek ? textRows(`${v.hoursPerWeek} ${T_.hours}`, BODY) : []), ...textRows(v.summary, BODY), ...bullets(v.highlights)]));
     section('publications', (m.publications || []).map((p) => textRows([p.name, p.publisher, p.releaseDate && mmyyyy(p.releaseDate), p.url && ctx.bare(p.url)].filter(Boolean).join('. '), BODY)));

@@ -128,7 +128,10 @@
     }));
 
     /* ■活かせる能力, ■語学力, ■資格・免許, ■プロジェクト経験, ■受賞, ■自己PR */
-    section(T_.skills, (m.skills || []).flatMap((k) => textRows('・' + [k.name, k.level && `（${k.level}）`].filter(Boolean).join('') + ((k.keywords || []).length ? '：' + k.keywords.join('、') : ''), BODY, ib)));
+    /** Consecutive skills split into runs: names alone (no level, no keywords) and the others; order kept. */
+    const skillRuns = (items) => (items || []).filter((k) => k && k.name).reduce((out, k) => { const p = !k.level && !(k.keywords || []).length; if (!out.length || out[out.length - 1].plain !== p) out.push({ plain: p, items: [] }); out[out.length - 1].items.push(k); return out; }, []);
+    section(T_.skills, skillRuns(m.skills).flatMap((r) => (r.plain ? textRows('・' + r.items.map((k) => k.name).join('、'), BODY, ib) // names alone: one wrapping row
+      : r.items.flatMap((k) => textRows('・' + [k.name, k.level && `（${k.level}）`].filter(Boolean).join('') + ((k.keywords || []).length ? '：' + k.keywords.join('、') : ''), BODY, ib)))));
     section(T_.languages, (m.languages || []).flatMap((l) => {
       const dims = PCV.codes.CEFR_DIMS.filter(([k]) => l.cefr && l.cefr[k]).map(([k]) => l.cefr[k]);
       const lvl = [l.native ? T_.native : l.fluency, dims.length ? 'CEFR ' + [...new Set(dims)].join('/') : ''].filter(Boolean).join('　');

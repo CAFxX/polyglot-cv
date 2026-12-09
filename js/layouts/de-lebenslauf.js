@@ -48,6 +48,8 @@
       if (out.length > 1) out[1].keepNext = out.length > 2;
       return out;
     };
+    /** Consecutive skills split into runs: names alone (no level, no keywords) and the others; order kept. */
+    const skillRuns = (items) => (items || []).filter((k) => k && k.name).reduce((out, k) => { const p = !k.level && !(k.keywords || []).length; if (!out.length || out[out.length - 1].plain !== p) out.push({ plain: p, items: [] }); out[out.length - 1].items.push(k); return out; }, []);
     let ruleEnd = x1; // shortened beside the photo
     const heading = (t) => ({ h: 26, keepNext: true, draw: (pg, top) => {
       ctx.textBox(pg, t, { x0, x1, top: top - 4 }, { style: HEAD, lead: 1.3 });
@@ -104,7 +106,8 @@
       return [l.language || l.code, lvl].filter(Boolean).join(' – ');
     });
     section('skills', [langs.length ? entry(T_.languages, rowsOf(langs.join('\n'), BODY)) : null,
-      ...(m.skills || []).map((k) => entry(k.name || '', rowsOf([k.level, (k.keywords || []).join(', ')].filter(Boolean).join(' – ') || ' ', BODY)))]);
+      ...skillRuns(m.skills).flatMap((r) => (r.plain ? [entry('', rowsOf(r.items.map((k) => k.name).join(', '), BODY))] // names alone: one wrapping row
+        : r.items.map((k) => entry(k.name || '', rowsOf([k.level, (k.keywords || []).join(', ')].filter(Boolean).join(' – ') || ' ', BODY)))))]);
     section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => entry(range(p.startDate, p.endDate), [...rowsOf(p.name || '', BOLD), ...rowsOf([(p.roles || []).join(', '), p.entity].filter(Boolean).join(', '), SUB), ...rowsOf(p.description, BODY), ...bullets(p.highlights)])));
     section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => entry(range(v.startDate, v.endDate), [...rowsOf(v.position || v.organization || '', BOLD), ...rowsOf(v.position ? v.organization : '', SUB), ...rowsOf(v.summary, BODY), ...bullets(v.highlights)])));
     section('awards', newest(m.awards, 'date', 'date').map((a) => entry(a.date ? mmjjjj(a.date) : '', [...rowsOf(a.title || '', BODY), ...rowsOf(a.awarder, SUB)])));
