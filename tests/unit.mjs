@@ -993,6 +993,127 @@ test('add as a new CV: equal entries reused, new ones added to the master, the r
   eq(C.pendingNew(doc, other), [doc.work[ids.length].id], 'other CVs are asked about the new job');
 });
 
+/* ---------- Task 8: list helpers (js/cvs.js) and the form renderer (js/editor.js) ---------- */
+test('list helpers: entries keep their ids; items keep _ids in step', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en'));
+  const ids = doc.work.map((w) => w.id);
+  const nid = C.addEntry(doc, 'work', { position: 'New' }, 1);
+  assert(typeof nid === 'string' && !ids.includes(nid), 'new entry id');
+  eq(doc.work.map((w) => w.id), [ids[0], nid, ...ids.slice(1)], 'inserted at 1');
+  assert(C.moveEntry(doc, 'work', nid, 0), 'moved');
+  eq(doc.work.map((w) => w.id), [nid, ...ids], 'moved to the top');
+  assert(C.removeEntry(doc, 'work', nid), 'removed');
+  eq(doc.work.map((w) => w.id), ids, 'back as it was');
+  eq(C.removeEntry(doc, 'work', 'nope'), false, 'unknown id');
+  const pid = C.addEntry(doc, 'profiles', { network: 'X' });
+  eq(doc.basics.profiles.at(-1).id, pid, 'profiles live in basics');
+  const w = doc.work[0], h0 = w._ids.highlights.slice(), t0 = w.highlights.slice();
+  const hid = C.addItem(doc, 'work', w.id, 'highlights', 'Second', 1);
+  eq(w.highlights, [t0[0], 'Second', ...t0.slice(1)], 'text inserted');
+  eq(w._ids.highlights, [h0[0], hid, ...h0.slice(1)], 'id inserted beside it');
+  C.moveItem(doc, 'work', w.id, 'highlights', hid, w.highlights.length - 1);
+  eq(w.highlights.at(-1), 'Second'); eq(w._ids.highlights.at(-1), hid, 'id moved with its text');
+  C.setItemText(doc, 'work', w.id, 'highlights', hid, 'Changed');
+  eq(w.highlights.at(-1), 'Changed'); eq(w._ids.highlights.at(-1), hid, 'id kept on edit');
+  C.removeItem(doc, 'work', w.id, 'highlights', hid);
+  eq([w.highlights, w._ids.highlights], [t0, h0], 'removed with its id');
+  const e = doc.education.find((x) => !x.courses);
+  const cid = C.addItem(doc, 'education', e.id, 'courses', 'Statics');
+  eq([e.courses, e._ids.courses], [['Statics'], [cid]], 'first item of a new list');
+  const s = doc.skills[0], k0 = s._ids.keywords.slice();
+  C.setItems(doc, 'skills', s.id, 'keywords', [s.keywords[2], 'New one', s.keywords[0]]);
+  eq(s._ids.keywords[0], k0[2], 'unchanged text keeps its id (moved)');
+  eq(s._ids.keywords[2], k0[0], 'unchanged text keeps its id');
+  eq(s._ids.keywords[1], k0[1], 'an edited item keeps the id of the one it replaces');
+  eq(s._ids.keywords.length, 3);
+  C.setItems(doc, 'skills', s.id, 'keywords', []);
+  eq([s.keywords, s._ids && s._ids.keywords], [[], []], 'emptied');
+  const all = []; PCV.model.ARRAYS.forEach((k) => doc[k].forEach((x) => { all.push(x.id); Object.values(x._ids || {}).forEach((l) => all.push(...l)); }));
+  eq(new Set(all).size, all.length, 'ids stay unique');
+});
+
+test('form: groups in print order, sections in the CV’s order, ◇ fields by layout', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  const groups = () => [...root.querySelectorAll(':scope > details.group')].map((d) => d.dataset.group);
+  PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+  const core = ['you', 'contact', 'where', 'personal', 'summary'];
+  eq(groups(), core.concat(doc.meta.polyglotcv.order.filter((k) => k !== 'summary').map((k) => 'section:' + k)), 'master view');
+  assert(!root.querySelector('#f-basics-nameReading'), 'no reading without a 履歴書 CV');
+  assert(root.querySelector('#f-basics-name') && root.querySelector('#f-basics-phone'), 'field ids from registry keys');
+  const id = C.createCV(doc, { layout: 'jp-rirekisho', locale: 'ja' });
+  const cv = doc.meta.polyglotcv.cvs[0];
+  cv.settings.order = ['summary', 'skills', 'work', 'education', 'projects', 'languages', 'certificates', 'awards', 'publications', 'volunteer', 'interests', 'references'];
+  PCV.editor.render(root, { doc, cvId: id, lang: 'en' }, () => {});
+  eq(groups().slice(core.length, core.length + 2), ['section:skills', 'section:work'], 'sections in the CV’s order');
+  assert(root.querySelector('#f-basics-nameReading'), 'reading in a 履歴書 CV');
+  assert(root.querySelector('[data-group="personal"]').open, 'personal details open: the 履歴書 prints gender');
+  PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+  assert(root.querySelector('#f-basics-nameReading'), 'master view: every CV’s layouts');
+  assert(/履歴書/.test(root.querySelector('#f-basics-nameReading').closest('.field').textContent), 'tagged with who uses it');
+});
+
+test('form: section show/rename and sensitive include switches in a CV', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  const id = C.createCV(doc, { layout: 'kr-standard', locale: 'ko' }), cv = doc.meta.polyglotcv.cvs[0];
+  let calls = 0;
+  PCV.editor.render(root, { doc, cvId: id, lang: 'en' }, () => { calls++; });
+  const sens = root.querySelector('[data-group="sensitive"]');
+  assert(sens && !sens.open, 'sensitive group collapsed');
+  const inc = root.querySelector('#f-include-veteranNumber');
+  assert(inc && inc.type === 'checkbox' && !inc.checked, 'include switch, off');
+  inc.checked = true; inc.dispatchEvent(new Event('change'));
+  eq(cv.include.veteranNumber, true, 'include switch writes the CV');
+  const show = root.querySelector('#f-cv-show-work'), name = root.querySelector('#f-cv-heading-work');
+  assert(show && show.checked && name, 'section header: show and rename');
+  show.checked = false; show.dispatchEvent(new Event('change'));
+  eq(cv.settings.hidden, ['work'], 'hidden in this CV');
+  name.value = '경력'; name.dispatchEvent(new Event('input'));
+  eq(cv.settings.headings.work, '경력', 'renamed in this CV');
+  assert(calls > 0, 'changes reported');
+  PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+  assert(!root.querySelector('#f-include-veteranNumber') && !root.querySelector('#f-cv-show-work'), 'master view: no CV switches');
+});
+
+test('form: family-name radios; a stale stored split shows as custom', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.empty()), root = document.createElement('div');
+  doc.basics.name = '佐藤 花子';
+  const draw = () => PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+  draw();
+  const radios = () => [...root.querySelectorAll('input[type=radio][name="split-name"]')];
+  const label = (r) => r.closest('label').textContent.replace(/\s+/g, ' ').trim();
+  eq(radios().map(label), ['Family: 佐藤 · Given: 花子', 'Family: 花子 · Given: 佐藤', 'No family name'], 'every split + none');
+  assert(root.querySelector('.splits bdi') && root.querySelector('.splits label[dir="auto"]'), 'bidi-safe');
+  const r = radios()[0]; r.checked = true; r.dispatchEvent(new Event('change'));
+  const m = C.materialize(doc, null).basics;
+  eq([m.familyName, m.givenName], ['佐藤', '花子'], 'stores those parts');
+  draw();
+  assert(radios()[0].checked, 'shown as chosen');
+  doc.basics.name = '佐藤 花'; // the name changed: the stored split no longer fits
+  draw();
+  const custom = radios().find((x) => x.value === 'custom');
+  assert(custom && custom.checked, 'custom split shown and selected');
+  assert(/佐藤/.test(label(custom)) && /花子/.test(label(custom)), 'its stored parts are visible: ' + label(custom));
+  const none = radios().find((x) => x.value === 'none'); none.checked = true; none.dispatchEvent(new Event('change'));
+  const m2 = C.materialize(doc, null).basics;
+  eq([m2.givenName, m2.familyName || ''], ['佐藤 花', ''], 're-picked: no family name');
+});
+
+test('form: languages store a code only for a chosen suggestion', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.empty()), root = document.createElement('div');
+  C.addEntry(doc, 'languages', {});
+  const l = doc.languages[0];
+  PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+  const inp = root.querySelector('#f-languages-' + l.id + '-language');
+  assert(inp && inp.getAttribute('list'), 'language field with suggestions');
+  assert(!root.querySelector('#f-languages-' + l.id + '-code'), 'no separate code box');
+  const opts = [...root.querySelectorAll('#' + inp.getAttribute('list') + ' option')].map((o) => o.value);
+  assert(opts.includes('Japanese') && opts.includes('Portuguese'), 'names in the UI locale');
+  inp.value = 'Japanese'; inp.dispatchEvent(new Event('input'));
+  eq([l.language, l.code], ['Japanese', 'ja'], 'suggestion → name + code');
+  inp.value = 'Japanese (Kansai)'; inp.dispatchEvent(new Event('input'));
+  eq([l.language, l.code], ['Japanese (Kansai)', undefined], 'free text → no code');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {

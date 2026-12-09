@@ -307,7 +307,51 @@ const menuItem = (menu, label) => page.click(`${menu} [role^=menuitem]:has-text(
 await page.evaluate(() => { localStorage.clear(); window.PCV.app.doc = window.PCV.model.sample('en'); });
 check(await editing() === 'Editing: Master CV', 'the bar says what is being edited: ' + await editing());
 check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / Samples / settings and JSON tabs in the old places');
-await page.fill('#b-name', 'Ngũgĩ wa Thiong’o');
+// the form, rendered from the field registry
+{
+  const groups = await page.locator('#editor > details.group').evaluateAll((els) => els.map((e) => e.dataset.group));
+  const order = await page.evaluate(() => window.PCV.app.doc.meta.polyglotcv.order.filter((k) => k !== 'summary').map((k) => 'section:' + k));
+  check(JSON.stringify(groups) === JSON.stringify(['you', 'contact', 'where', 'personal', 'summary', ...order]), 'form groups in print order: ' + groups.join(', '));
+  check(await page.locator('#f-basics-nameReading').count() === 0, 'master view without CVs: no ◇ reading field');
+  // family name: a radio list of the name's splits
+  await page.fill('#f-basics-name', '佐藤 花子');
+  await page.check('#editor .splits label:has-text("Family: 佐藤 · Given: 花子") input');
+  const parts = await page.evaluate(() => { const b = window.PCV.cvs.materialize(window.PCV.app.doc, null).basics; return [b.familyName, b.givenName]; });
+  check(parts.join('|') === '佐藤|花子', 'choosing “Family: 佐藤 · Given: 花子” stores those parts: ' + parts.join(' / '));
+  await page.fill('#f-basics-name', '佐藤 花');
+  const custom = page.locator('#editor .splits input[value=custom]');
+  check(await custom.count() === 1 && await custom.isChecked() && /佐藤/.test(await page.locator('#editor .splits label:has(input[value=custom])').innerText()),
+    'a split that no longer fits the name is shown as custom, with its parts');
+  await page.click('#editor .splits button:text-is("Clear choice")');
+  check(await page.evaluate(() => { const b = window.PCV.app.doc.basics; const ns = window.PCV.app.doc.meta.polyglotcv.nameSplit; return !b.givenName && !b.familyName && !(ns && ns.name); }), 'Clear choice removes the parts');
+  // phone: country prefix in an empty field, national numbers rewritten on leaving it
+  await page.evaluate(() => { const a = window.PCV.app; a.doc.basics.phone = ''; a.refresh(); });
+  check(await page.inputValue('#f-basics-phone') === '+44 ' && await page.evaluate(() => window.PCV.app.doc.basics.phone === ''), 'empty phone + country GB shows “+44 ” (nothing stored)');
+  await page.fill('#f-basics-phone', '07700 900123');
+  await page.locator('#f-basics-phone').blur();
+  check(await page.inputValue('#f-basics-phone') === '+44 7700 900123' && await page.evaluate(() => window.PCV.app.doc.basics.phone) === '+44 7700 900123', 'a national number is rewritten in international form on blur: ' + await page.inputValue('#f-basics-phone'));
+  // address: "Printed as" shows a city typed twice once
+  await page.fill('#f-basics-location-address', '12 Example Wharf\nBristol');
+  await page.fill('#f-basics-location-city', 'Bristol');
+  const printed = await page.locator('#editor .printed-as').innerText();
+  check((printed.match(/Bristol/g) || []).length === 1, 'Printed as shows the city once: ' + printed);
+  await page.fill('#f-basics-location-address', '12 Example Wharf');
+  // focus survives a structural re-render
+  const w0 = await page.evaluate(() => window.PCV.app.doc.work[0].id);
+  await page.locator(`#editor [data-path="work[${w0}]"] > summary`).click();
+  await page.locator(`#editor [data-path="work[${w0}]"] button:text-is("+ Add highlight")`).click();
+  const nh = await page.evaluate(() => { const w = window.PCV.app.doc.work[0]; return { id: w._ids.highlights.at(-1), n: w.highlights.length, ids: w._ids.highlights.length }; });
+  check(await page.evaluate(() => document.activeElement.id) === `f-work-${w0}-highlights-${nh.id}` && nh.n === nh.ids, 'Add highlight focuses the new highlight (ids in step)');
+  await page.keyboard.type('Bridge No. 7');
+  check(await page.evaluate(() => window.PCV.app.doc.work[0].highlights.at(-1)) === 'Bridge No. 7', 'typing goes into the new highlight');
+  await page.click(`#w-f-work-${w0}-highlights-${nh.id} button[aria-label^=Remove]`);
+  const after = await page.evaluate(() => { const w = window.PCV.app.doc.work[0]; return { n: w.highlights.length, ids: w._ids.highlights }; });
+  check(after.n === nh.n - 1 && after.ids.length === after.n && !after.ids.includes(nh.id), 'removing a highlight removes its id with it');
+  await page.focus('#f-basics-summary');
+  await page.evaluate(() => { const t = document.querySelector('#f-basics-summary'); t.setSelectionRange(5, 5); window.PCV.app.refresh(); });
+  check(await page.evaluate(() => document.activeElement.id === 'f-basics-summary' && document.activeElement.selectionStart === 5), 'focus and caret stay in the field after a re-render');
+}
+await page.fill('#f-basics-name', 'Ngũgĩ wa Thiong’o');
 await page.waitForTimeout(300);
 check((await page.locator('#page h1').innerText()) === 'Ngũgĩ wa Thiong’o', 'editing the name updates the preview');
 // the CV switcher: master, CVs, "New CV for an application…"
@@ -427,6 +471,7 @@ await page.click('#new-cv button[value=create]');
   await f3.saveAs(join(out, 'exported-rirekisho.pdf'));
   check(/履歴書/.test(squash(pdfText(join(out, 'exported-rirekisho.pdf')))), 'the exported 履歴書 PDF uses that layout');
 }
+check(await page.locator('#f-basics-nameReading').count() === 1, 'a 履歴書 CV shows the ◇ reading field');
 await page.click('#switcher-btn');
 const sw1 = await page.locator('#switcher-menu [role^=menuitem]').allInnerTexts();
 const titles = (await cvsNow()).list.map((x) => x.slice(x.indexOf(':') + 1));

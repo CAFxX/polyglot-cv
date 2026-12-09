@@ -74,5 +74,9 @@
     ['writing', 'CEF-Writing-Production'],
   ];
 
-  window.PCV.codes = { toIso6392, fromIso6392, splitPhone, joinPhone, regionOf, CEFR, CEFR_DIMS };
+  /** Language tags the form suggests (their names come from Intl.DisplayNames): ISO 639-1, plus a few common tags
+   * without a two-letter code and written variants people name separately. Anything else is typed as free text. */
+  const LANGUAGES = Object.keys(L2T).concat(['yue', 'fil', 'haw', 'ase', 'bfi', 'zh-Hans', 'zh-Hant', 'pt-BR', 'pt-PT', 'es-419', 'fr-CA', 'en-GB', 'en-US']);
+
+  window.PCV.codes = { toIso6392, fromIso6392, splitPhone, joinPhone, regionOf, LANGUAGES, CEFR, CEFR_DIMS };
 })();

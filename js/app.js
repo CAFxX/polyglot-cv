@@ -1,6 +1,6 @@
 /* App shell around the document (js/cvs.js): state { doc, activeCv }, header (CV switcher, ⋯, Export), import and
  * backup, preview tabs, a CV's settings. Everything shown or exported is current() = the active CV (the master when
- * none) materialised to plain JSON Resume; the form edits the master. */
+ * none) materialised to plain JSON Resume; the form (js/editor.js) shows the active CV and edits the master. */
 (function () {
   'use strict';
   const PCV = window.PCV, U = PCV.util, M = PCV.model, C = PCV.cvs, { h } = PCV.editor;
@@ -206,10 +206,8 @@
     if (r && C.deleteCV(doc, cv.id)) { switchTo(null); toast('Deleted “' + cv.title + '”'); }
   }
 
-  /* ---------- side: the form (edits the master) and the CV's settings ---------- */
-  /** Layouts whose fields the form enables: the CV's, or in the master view every CV's. */
-  const layoutsInUse = () => (activeRecord() ? [activeRecord().settings.layout] : [...new Set(['default', ...cvs().map((c) => c.settings.layout)])]);
-  function renderEditor() { PCV.editor.render($('#editor'), doc, changed, layoutsInUse()); }
+  /* ---------- side: the form (the master or the active CV; typing edits the master) and the CV's settings ---------- */
+  function renderEditor() { PCV.editor.render($('#editor'), { doc, cvId: activeCv, lang: document.documentElement.lang || 'en' }, changed); }
   let settingsOpen = false;
   function openSettings(open) {
     settingsOpen = !!open && !!activeRecord();

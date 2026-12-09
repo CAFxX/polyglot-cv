@@ -16,6 +16,8 @@
  * strings (highlights, keywords, courses, roles) keeps its strings and gets a parallel id list in
  * `entry._ids[listName]`, one id per string, in the same order.
  * materialize(doc, cvId) turns the master or a CV into a plain JSON Resume for layouts, formats and exports.
+ * Editing lists (the form): addEntry/removeEntry/moveEntry and addItem/removeItem/moveItem/setItemText/setItems change a
+ * section or an entry's list of strings and keep `id` / `_ids` in step (an item keeps its id when it moves or is edited).
  * Importing a file into an existing doc: useAsMaster (the file becomes the master, the CVs stay) and addAsCV (the file
  * becomes one more CV over the master); migrate alone is "replace everything".
  *
@@ -642,14 +644,94 @@
     return U.isObj(o) && U.isObj(o.meta) && U.isObj(o.meta.polyglotcv) && typeof o.meta.polyglotcv.backup === 'number';
   }
 
+  /* ---------- editing lists: entries and list items, ids kept in step ---------- */
+  const SECTIONS = M.ARRAYS.concat('profiles');
+  /** The entries of a section ('profiles' = basics.profiles), made when missing. */
+  const listOf = (doc, sec) => {
+    if (sec !== 'profiles') return Array.isArray(doc[sec]) ? doc[sec] : (doc[sec] = []);
+    doc.basics = U.isObj(doc.basics) ? doc.basics : {};
+    return Array.isArray(doc.basics.profiles) ? doc.basics.profiles : (doc.basics.profiles = []);
+  };
+  const clampAt = (i, n) => (Number.isInteger(i) ? Math.max(0, Math.min(i, n)) : n);
+  const entryOfDoc = (doc, sec, id) => listOf(doc, sec).find((e) => U.isObj(e) && e.id === id) || null;
+  /** Adds `entry` to a section at `index` (default: the end); returns its new id. */
+  function addEntry(doc, sec, entry, index) {
+    const list = listOf(doc, sec), e = U.isObj(entry) ? entry : {};
+    delete e.id;
+    list.splice(clampAt(index, list.length), 0, e);
+    ensureIds(doc);
+    return e.id;
+  }
+  /** Removes the entry `id`; false when there is none. CVs that tailor it simply stop finding it (ids are never reused). */
+  function removeEntry(doc, sec, id) {
+    const list = listOf(doc, sec), i = list.findIndex((e) => U.isObj(e) && e.id === id);
+    if (i < 0) return false;
+    list.splice(i, 1);
+    return true;
+  }
+  /** Moves the entry `id` to position `to` (clamped). */
+  function moveEntry(doc, sec, id, to) {
+    const list = listOf(doc, sec), i = list.findIndex((e) => U.isObj(e) && e.id === id);
+    if (i < 0) return false;
+    const [e] = list.splice(i, 1);
+    list.splice(clampAt(to, list.length), 0, e);
+    return true;
+  }
+  /** The strings of list `name` (highlights, keywords, courses, roles) of an entry and their ids, made when missing. */
+  function itemsOf(doc, sec, entryId, name) {
+    const e = entryOfDoc(doc, sec, entryId);
+    if (!e || !LISTS.includes(name)) return null;
+    if (!Array.isArray(e[name])) e[name] = [];
+    if (!U.isObj(e._ids) || !Array.isArray(e._ids[name]) || e._ids[name].length !== e[name].length) ensureIds(doc);
+    return { e, texts: e[name], ids: e._ids[name] };
+  }
+  /** Inserts `text` at `index` (default: the end) of an entry's list; returns the item's new id (null: no such entry). */
+  function addItem(doc, sec, entryId, name, text, index) {
+    const l = itemsOf(doc, sec, entryId, name);
+    if (!l) return null;
+    const i = clampAt(index, l.texts.length);
+    l.texts.splice(i, 0, text == null ? '' : String(text));
+    l.ids.splice(i, 0, null); // ensureIds gives the new item a new id
+    ensureIds(doc);
+    return l.e._ids[name][i];
+  }
+  function removeItem(doc, sec, entryId, name, itemId) {
+    const l = itemsOf(doc, sec, entryId, name), i = l ? l.ids.indexOf(itemId) : -1;
+    if (i < 0) return false;
+    l.texts.splice(i, 1); l.ids.splice(i, 1);
+    return true;
+  }
+  function moveItem(doc, sec, entryId, name, itemId, to) {
+    const l = itemsOf(doc, sec, entryId, name), i = l ? l.ids.indexOf(itemId) : -1;
+    if (i < 0) return false;
+    const [t] = l.texts.splice(i, 1), [id] = l.ids.splice(i, 1), j = clampAt(to, l.texts.length);
+    l.texts.splice(j, 0, t); l.ids.splice(j, 0, id);
+    return true;
+  }
+  function setItemText(doc, sec, entryId, name, itemId, text) {
+    const l = itemsOf(doc, sec, entryId, name), i = l ? l.ids.indexOf(itemId) : -1;
+    if (i < 0) return false;
+    l.texts[i] = String(text == null ? '' : text);
+    return true;
+  }
+  /** Replaces the whole list with `texts` (a list edited as one text, e.g. comma-separated keywords). An unchanged text
+   * keeps its id wherever it moved; the remaining texts take the remaining ids in order (an edited item stays itself);
+   * extra texts get new ids. */
+  function setItems(doc, sec, entryId, name, texts) {
+    const l = itemsOf(doc, sec, entryId, name);
+    if (!l) return false;
+    const next = (Array.isArray(texts) ? texts : []).map(String), used = new Set(), ids = new Array(next.length).fill(null);
+    next.forEach((t, j) => { const i = l.texts.findIndex((x, k) => x === t && !used.has(k)); if (i >= 0) { used.add(i); ids[j] = l.ids[i]; } });
+    const rest = l.ids.filter((_, k) => !used.has(k));
+    ids.forEach((id, j) => { if (id == null && rest.length) ids[j] = rest.shift(); });
+    l.texts.splice(0, l.texts.length, ...next); l.ids.splice(0, l.ids.length, ...ids);
+    ensureIds(doc);
+    return true;
+  }
+
   /* ---------- importing a file into an existing doc ---------- */
   /** JSON with sorted keys: equal content, equal text. */
   const canon = (v) => JSON.stringify(v, (k, x) => (U.isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
-  const SECTIONS = M.ARRAYS.concat('profiles');
-  const listOf = (doc, sec) => {
-    if (sec !== 'profiles') return Array.isArray(doc[sec]) ? doc[sec] : (doc[sec] = []);
-    return Array.isArray(doc.basics.profiles) ? doc.basics.profiles : (doc.basics.profiles = []);
-  };
   /** An entry's content, ids aside and written as every export writes it (empty fields dropped, partial dates, https://
    * on scheme-less addresses), so an entry read back from an exported file matches the master entry it was made from. */
   function content(sec, e) {
@@ -822,5 +904,6 @@
 
   PCV.cvs = { SCHEMA_VERSION, STORAGE_KEY, SENSITIVE, APPLICATION_KEYS, ensureIds, migrate, createCV, duplicateCV, renameCV, deleteCV,
     readPath, setText, getText, untranslated, staleTranslations, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, pendingNew, reviewCount,
-    materialize, backup, isBackup, useAsMaster, addAsCV, defaultTitle, load, save };
+    materialize, backup, isBackup, useAsMaster, addAsCV, defaultTitle, load, save,
+    addEntry, removeEntry, moveEntry, addItem, removeItem, moveItem, setItemText, setItems };
 })();
