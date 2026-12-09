@@ -34,7 +34,8 @@ to show, can tailor single fields (a summary written for one job), prints transl
 own settings (layout, language, paper, accent, which name comes first, which sensitive disclosures to include) and
 its own application text (position, motivation, 自己PR, 자기소개서 answers). Typing in the form goes to the master;
 fixes there reach every CV. A CV that is open is exported on its own: its files contain only its content (no other
-CVs, no hidden entries, no sensitive field it does not include, no internal ids). "Back up everything" (⋯ menu)
+CVs, no hidden entries, no sensitive field it does not include, no internal ids); the master's own exports follow the
+same rules (never its sensitive disclosures, only what the Default layout prints). "Back up everything" (⋯ menu)
 is the only export that holds the master with all CVs and translations; importing it restores them.
 
 ## Two ways to help a person with their resume
@@ -42,7 +43,8 @@ is the only export that holds the master with all CVs and translations; importin
    `get_instructions`, `get_schema`, `get_model`, `list_formats`, `get_warnings`, `set_model`, `apply_patch`,
    `import_resume`, `set_settings`, `list_cvs`, `create_cv`, `switch_cv`, `tailor_field`, `export_format`, `download`.
    Reads and exports act on the CV that is open (the master or a derived CV, as plain JSON Resume);
-   `set_model`, `apply_patch` and `import_resume` change the master. See `webmcp.md`.
+   `set_model`, `apply_patch` and `import_resume` change the master's content in place (its settings, the CVs,
+   translations and the open CV stay; they never create a CV). See `webmcp.md`.
 2. **Without the page.** Write a JSON Resume file that follows `../schemas/polyglot-cv.schema.json` and tell the person
    to open it in the app (Import, or drag it onto the page). It becomes the master (or, when asked, one more CV).
    Every format is generated from that one file.
@@ -144,9 +146,9 @@ Edge, some agent browsers), the page registers these 15 tools. The page holds on
 | `get_model` | `{ ids? }` | The CV that is open (master, or a derived CV as it prints), as plain JSON Resume + extensions. `ids: true` keeps the internal entry and item ids that `tailor_field` and warning paths use (reading only: never import or set it). User data: untrusted content. |
 | `list_formats` | — | Export formats, import-only formats, PDF layouts. |
 | `get_warnings` | — | Per format: a list of `{ message, path? }`: what it cannot represent for the CV that is open; `path` names the field the data came from. |
-| `set_model` | `{ model }` | Replace the **master** with this resume; derived CVs are kept. Consequential. |
-| `apply_patch` | `{ patch }` (RFC 6902) | Edit the **master**, all-or-nothing, whichever CV is open. Consequential. |
-| `import_resume` | `{ text }` or `{ base64, filename }` | Import any supported file as the **master** (CVs kept). Consequential. |
+| `set_model` | `{ model }` | Replace the **master**'s content (basics and sections) with this resume. Kept: the master's settings (language, section order, …), derived CVs, translations and the open CV; no CV is created and the model's `meta` is ignored. Consequential. |
+| `apply_patch` | `{ patch }` (RFC 6902) | Edit the **master** as stored, all-or-nothing, whichever CV is open (paths as in `get_model` with the master open; `/meta/polyglotcv/…` for its settings). Everything else is kept, web addresses as typed. Consequential. |
+| `import_resume` | `{ text }` or `{ base64, filename }` | Import any supported file as the **master**'s content, like *Use as master*: CVs, translations, the master's settings and the open CV are kept; the file's language becomes the master's when it names one. Never creates a CV. Consequential. |
 | `set_settings` | `{ locale?, direction?, paper?, layout?, accent? }` | Settings of the **derived CV that is open**. With the master open only `locale` works (the master language); other keys are refused until a CV is open. Consequential. |
 | `list_cvs` | — | `{ active, master: { locale }, cvs: [{ id, title, applyingTo, layout, locale }] }`; `active` null = the master. User data: untrusted content. |
 | `create_cv` | `{ layout?, locale?, applyingTo? }` | New derived CV starting from the master (shows every entry); returns its `id`. Does not open it. Consequential. |

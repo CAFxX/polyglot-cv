@@ -913,6 +913,7 @@ await page.setInputFiles('#import-input', join(out, 'en', 'resume.json'));
 await page.locator('dialog.ask[open]').waitFor({ timeout: 10000 });
 const choices = await page.locator('dialog.ask[open] .ask-actions button').allInnerTexts();
 check(['Use as master (keep my CVs)', 'Add as a new CV', 'Replace everything'].every((c) => choices.includes(c)), 'importing one CV file offers: ' + choices.join(' / '));
+check(/Use as master: the file’s content replaces your master CV’s entries/.test(await page.locator('dialog.ask[open]').innerText()), 'the import dialog says what “Use as master” replaces (and what stays)');
 await answer('Add as a new CV');
 {
   const r = await cvsNow();
@@ -945,16 +946,40 @@ check(!(await asking()) && await page.evaluate(() => window.PCV.app.doc.basics.n
   const added = await page.evaluate(() => { const a = window.PCV.app, c = a.doc.meta.polyglotcv.cvs.find((x) => x.id === a.activeCv); return { n: a.doc.meta.polyglotcv.cvs.length, locale: c && c.settings.locale, master: a.doc.meta.polyglotcv.locale }; });
   check(added.n === 3 && added.locale === 'de-DE' && added.master === 'de-DE', 'Add as a new CV takes the master’s language when the file names none: ' + added.locale);
 }
-// Edit source (JSON): the whole master file, edited live
+// Edit source (JSON): the whole master file; nothing applies until Apply (final review I1)
 await page.click('#more-btn'); await menuItem('#more-menu', 'Edit source (JSON)');
 {
   const src = await page.locator('#json-edit').inputValue();
   check(src.includes('"basics"') && src.includes('"cvs"') && /"backup": 2/.test(src), 'Edit source (JSON) shows the master backup JSON, CVs included');
+  await page.fill('#json-edit', '[]');
+  await page.waitForTimeout(400);
+  await page.click('#json-dialog button[value=apply]');
+  check(await page.locator('#json-dialog').count() === 1 && /object/i.test(await page.locator('#json-status').innerText()) && await page.evaluate(() => window.PCV.app.doc.meta.polyglotcv.cvs.length === 3 && !!window.PCV.app.doc.basics.name),
+    'Edit source: typing [] changes nothing, and Apply refuses it with an inline error');
   const j = JSON.parse(src); j.basics.label = 'Edited in source';
   await page.fill('#json-edit', JSON.stringify(j, null, 2));
-  await page.waitForFunction(() => window.PCV.app.doc.basics.label === 'Edited in source', null, { timeout: 3000 }).catch(() => {});
-  check(await page.evaluate(() => window.PCV.app.doc.basics.label === 'Edited in source' && window.PCV.app.doc.meta.polyglotcv.cvs.length === 3), 'edits in the source apply to the master');
-  await page.click('#json-dialog button[value=close]');
+  await page.waitForTimeout(400);
+  check(await page.evaluate(() => window.PCV.app.doc.basics.label !== 'Edited in source'), 'Edit source: nothing applies while typing');
+  await page.click('#json-dialog button[value=apply]');
+  check(await page.locator('#json-dialog').count() === 0 && await page.evaluate(() => window.PCV.app.doc.basics.label === 'Edited in source' && window.PCV.app.doc.meta.polyglotcv.cvs.length === 3), 'Edit source: Apply applies the edit to the master');
+}
+// exports from the master view follow the CV privacy rules: no sensitive disclosures, no unprinted ◇ data (final review C1)
+{
+  const r = await page.evaluate(async () => {
+    const a = window.PCV.app, keep = JSON.parse(JSON.stringify(a.doc)), act = a.activeCv;
+    try {
+      a.doc = window.PCV.model.sample('ko'); a.switchTo(null);
+      a.doc.basics.application = Object.assign(a.doc.basics.application || {}, { veteranNumber: '12-345678', disability: { type: 'DISTYPE', degree: 'DISDEG', number: 'DISNUM' }, lowIncome: 'singleParent' });
+      a.doc.basics.gender = 'GENDERX';
+      a.refresh();
+      const { bytes } = await a.makePDF({ compress: 'fast' });
+      const files = await window.PCV.pdf.extract(bytes);
+      const text = files.map((f) => new TextDecoder().decode(f.data)).join('\n');
+      const secret = ['12-345678', 'DISTYPE', 'DISNUM', 'singleParent', 'GENDERX'];
+      return { n: files.length, json: files.some((f) => f.name === 'resume.json'), leak: secret.filter((x) => text.includes(x)), backup: secret.every((x) => window.PCV.cvs.backup(a.doc).includes(x)) };
+    } finally { a.doc = keep; a.switchTo(act); }
+  });
+  check(r.n === 5 && r.json && !r.leak.length && r.backup, 'master-view PDF: no sensitive or unprinted data in any embedded file (the backup keeps it)' + (r.leak.length ? ': ' + r.leak.join(', ') : ''));
 }
 await page.click('#more-btn'); await menuItem('#more-menu', 'About & agents');
 check(/llms\.txt/.test(await page.locator('dialog.ask[open]').innerHTML()), 'About & agents points agents to llms.txt');

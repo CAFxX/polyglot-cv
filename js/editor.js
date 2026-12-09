@@ -3,7 +3,8 @@
  * doc: the document (js/cvs.js); cvId: the CV being viewed (null = the master); lang: the UI language (names of languages
  * and countries in suggestions). onChange(structural) after every edit; structural = the form must be drawn again
  * (the caller calls render again). Typing edits the master; a CV's own switches (section shown / heading, photo shown,
- * sensitive data included) edit that CV.
+ * sensitive data included) and its order (↑/↓ on sections, entries and bullets: a CV view lists them in its own order)
+ * edit that CV.
  * In a CV view (cvField): each master field has "Tailor for this CV" (an override, marked "Edited for this CV", with "Use
  * master version"; when the master changed since: master then / now / yours with Keep mine / Take master); application
  * text (scope 'application') is the CV's own, badged "This CV only" (the master view shows only text left over there);
@@ -347,7 +348,9 @@
       onblur: (e) => {
         const v = e.target.value.trim();
         if (!v || v === cc) { if (cc) e.target.value = cc + ' '; return; }
-        if (/^(\+|00)/.test(v) || !country) return;
+        // a number in national form, or typed after the prefilled +cc (e.g. "+44 07700 900123": its trunk 0 goes)
+        const afterPrefix = !!cc && v.startsWith(cc) && /^0/.test(v.slice(cc.length).trim());
+        if (!afterPrefix && (/^(\+|00)/.test(v) || !country)) return;
         const r = PCV.codes.splitPhone(v, { country });
         if (r && r.international && r.international !== v) { e.target.value = r.international; b.set(r.international); }
       } });
@@ -516,7 +519,8 @@
     const fd = { key: 'meta.polyglotcv.locale', label: 'Language of the master CV', scope: 'master', placeholder: 'en-GB',
       hint: 'The language your master text is written in, as a language code (e.g. en-GB, ja, pt-BR). A CV in another language shows this text until you translate it there.' };
     const ms = ctx.doc.meta.polyglotcv;
-    return h('div', { class: 'master-lang' }, localePicker(fd, 'f-meta-locale', fd.key, () => ms.locale || '', (v) => { ms.locale = v; changed(true); }));
+    return h('div', { class: 'master-lang' }, localePicker(fd, 'f-meta-locale', fd.key, () => ms.locale || '', (v) => { ms.locale = v; changed(true); }),
+      ms.locale ? null : h('p', { class: 'hint', id: 'f-meta-locale-unset' }, 'Not set — choose the language your master text is written in. A language is never guessed.'));
   }
 
   /** Sets this CV's include switch for sensitive data and keeps every switch for it (here and in Sensitive) in step. */
@@ -731,12 +735,13 @@
     const el = h('input', { id, type: 'text', dir: 'auto', list: 'pcv-languages', autocomplete: 'off', placeholder: fd.placeholder, oninput: (ev) => {
       const v = ev.target.value, code = codes.get(v.trim());
       e.language = v;
-      if (code) e.code = code; else delete e.code; // free text: no code is guessed
+      // a suggestion picked: its code; the field emptied: no code; edited text keeps the code it had (none is guessed)
+      if (code) e.code = code; else if (!v.trim()) delete e.code;
       note.textContent = codeText();
       changed(false);
     } });
     el.value = e.language || '';
-    const codeText = () => (e.code ? 'Language code: ' + e.code : 'No language code: pick a suggestion to add one (formats such as Europass use it).');
+    const codeText = () => (e.code ? 'Language code: ' + e.code + ' (pick another suggestion to change it; empty the field to remove it)' : 'No language code: pick a suggestion to add one (formats such as Europass use it).');
     const note = h('small', { class: 'lang-code', 'aria-live': 'polite' }, codeText());
     return wrapper(Object.assign({}, fd, { label: 'Language' }), id, path, [h('label', { for: id }, 'Language — pick a suggestion or type it as you name it'), el, note]);
   }
@@ -744,14 +749,21 @@
   /** A list of strings (highlights, courses) edited item by item: each keeps its id when moved or edited. In a CV view each
    * item has "Show in this CV", can be tailored or translated (cvField) and, when new in the master, asks "New — show here?". */
   function itemsField(fd, sec, e, name, id, path) {
-    const texts = Array.isArray(e[name]) ? e[name] : [], ids = (e._ids && e._ids[name]) || [];
+    const cv = ctx.cv, okey = `${sec}[${e.id}].${name}`; // okey: this list's key in a CV's order
+    let texts = Array.isArray(e[name]) ? e[name] : [], ids = (e._ids && e._ids[name]) || [];
+    if (cv && ids.length === texts.length) { // a CV view lists the items in this CV's order
+      const textOf = new Map(ids.map((x, k) => [x, texts[k]]));
+      ids = C.orderIn(ctx.doc, cv.id, okey, ids); texts = ids.map((x) => textOf.get(x));
+    }
     const noun = ITEM_NAMES[name] || 'item', label = fd.label.replace(/ — one per line$/, '');
     const hint = fd.hint ? tip(fd.hint, 'h-' + id, label) : null;
-    const cv = ctx.cv;
     const add = (at) => {
-      const nid = C.addItem(ctx.doc, sec, e.id, name, '', at);
+      const nid = C.addItem(ctx.doc, sec, e.id, name, '', cv ? undefined : at);
       if (!nid) return;
-      if (ctx.cv) C.setShown(ctx.doc, ctx.cv.id, nid, true); // added in this CV's view: shown here, not "new"
+      if (cv) { // added in this CV's view: shown here, not "new", and placed in this CV's order
+        C.setShown(ctx.doc, cv.id, nid, true);
+        if (at != null) C.moveInCV(ctx.doc, cv.id, okey, ids.concat(nid), nid, at);
+      }
       focusNext = `${id}-${nid}`; changed(true);
     };
     const itemFd = Object.assign({}, fd, { type: 'text' });
@@ -771,8 +783,14 @@
         } });
       inp.value = cvx.b.get() || '';
       dress(inp, cvx);
-      const mv = (to, sym, lab, dis) => h('button', { type: 'button', class: 'icon', title: lab, 'aria-label': `${lab}: ${noun} ${i + 1}`, disabled: dis,
-        onclick: () => { C.moveItem(ctx.doc, sec, e.id, name, iid, to); focusNext = cid; changed(true); } }, sym);
+      // ↑/↓: this CV's order in a CV view, the master's in the master view; the focus stays on the moved item's button
+      const mv = (d, sym, lab, dis) => h('button', { type: 'button', class: 'icon', id: `${cid}-${d < 0 ? 'up' : 'down'}`, title: lab, 'aria-label': `${lab}: ${noun} ${i + 1}`, disabled: dis,
+        onclick: () => {
+          const to = i + d;
+          if (cv) C.moveInCV(ctx.doc, cv.id, okey, ids, iid, to); else C.moveItem(ctx.doc, sec, e.id, name, iid, to);
+          const again = to + d >= 0 && to + d < n; // keep the focus on a button that stays enabled
+          focusNext = `${cid}-${(again ? d > 0 : d < 0) ? 'down' : 'up'}`; changed(true);
+        } }, sym);
       const hiddenHere = cv && cv.show && cv.show[iid] === false;
       let showBox = null;
       if (cv) {
@@ -784,7 +802,7 @@
       }
       const extra = [...cvx.below, ctx.cv && ctx.pending.has(iid) ? pendingPrompt([iid], `${label} ${i + 1}`, cid) : null].filter(Boolean);
       return h('li', { class: 'bullet' + (cvx.cls ? ' ' + cvx.cls : '') + (hiddenHere ? ' hidden-here' : ''), id: 'w-' + cid, 'data-path': ipath }, showBox, inp,
-        cvx.reveal.length ? h('span', { class: 'cv-reveal' }, cvx.reveal) : null, cvx.label, mv(i - 1, '↑', 'Move up', i === 0), mv(i + 1, '↓', 'Move down', i === n - 1),
+        cvx.reveal.length ? h('span', { class: 'cv-reveal' }, cvx.reveal) : null, cvx.label, mv(-1, '↑', 'Move up', i === 0), mv(1, '↓', 'Move down', i === n - 1),
         h('button', { type: 'button', class: 'icon danger', title: cv ? 'Remove from the master (all CVs)' : 'Remove',
           'aria-label': cv ? `Remove from the master (all CVs): ${noun} ${i + 1}` : `Remove ${noun} ${i + 1}`, onclick: () => {
           // in a CV view the bullet goes from the master and so from every CV (with any CV's tailored text of it)
@@ -822,11 +840,20 @@
     const spec = SECTIONS[sec], dataPath = (sec === 'profiles' ? 'basics.profiles' : sec) + `[${e.id}]`;
     const hiddenHere = ctx.cv && ctx.cv.show && ctx.cv.show[e.id] === false;
     const head = h('span', { class: 'item-title', dir: 'auto' }, spec.item(e));
-    const btn = (sym, lab, dis, fn, cls) => h('button', { type: 'button', class: 'icon' + (cls ? ' ' + cls : ''), title: lab, 'aria-label': lab, disabled: dis,
+    const btn = (sym, lab, dis, fn, cls, bid) => h('button', { type: 'button', id: bid || null, class: 'icon' + (cls ? ' ' + cls : ''), title: lab, 'aria-label': lab, disabled: dis,
       onclick: (ev) => { ev.preventDefault(); fn(); } }, sym);
+    // ↑/↓: this CV's order in a CV view (`list` is in that order), the master's in the master view; the focus stays on
+    // the moved entry (on the button that is still enabled)
+    const move = (d) => {
+      const to = i + d;
+      if (ctx.cv) C.moveInCV(ctx.doc, ctx.cv.id, sec, list.map((x) => x.id), e.id, to); else C.moveEntry(ctx.doc, sec, e.id, to);
+      const again = to + d >= 0 && to + d < list.length;
+      focusNext = `mv-${(again ? d > 0 : d < 0) ? 'down' : 'up'}-${e.id}`;
+      changed(true);
+    };
     const ctl = h('span', { class: 'item-ctl' },
-      btn('↑', 'Move up', i === 0, () => { C.moveEntry(ctx.doc, sec, e.id, i - 1); changed(true); }),
-      btn('↓', 'Move down', i === list.length - 1, () => { C.moveEntry(ctx.doc, sec, e.id, i + 1); changed(true); }),
+      btn('↑', 'Move up', i === 0, () => move(-1), '', 'mv-up-' + e.id),
+      btn('↓', 'Move down', i === list.length - 1, () => move(1), '', 'mv-down-' + e.id),
       btn('✕', 'Remove', false, () => { if (confirm(ctx.cv ? 'Remove this entry from the master CV, and so from every CV? (To leave it out of this CV only, untick “Show in this CV”.)' : 'Remove this entry?')) { C.removeEntry(ctx.doc, sec, e.id); openItems.delete(e.id); changed(true); } }, 'danger'));
     const d = h('details', { class: 'item', id: 'e-' + e.id, 'data-path': dataPath, open: !!openItems.get(e.id) });
     const my = ctx;
@@ -853,6 +880,8 @@
     const list = sec === 'profiles' ? (ctx.doc.basics.profiles = Array.isArray(ctx.doc.basics.profiles) ? ctx.doc.basics.profiles : [])
       : (ctx.doc[sec] = Array.isArray(ctx.doc[sec]) ? ctx.doc[sec] : []);
     const spec = SECTIONS[sec];
+    // a CV view lists the entries in this CV's order (PCV.cvs.orderIn), the master view in the master's
+    const shown = ctx.cv ? (() => { const objs = list.filter(U.isObj), byId = new Map(objs.map((x) => [x.id, x])); return C.orderIn(ctx.doc, ctx.cv.id, sec, objs.map((x) => x.id)).map((x) => byId.get(x)); })() : list;
     const add = h('button', { type: 'button', class: 'btn small', id: `add-${sec}`, onclick: () => {
       const nid = C.addEntry(ctx.doc, sec, {});
       if (ctx.cv) C.setShown(ctx.doc, ctx.cv.id, nid, true); // added in this CV's view: shown here, not "new"
@@ -862,7 +891,7 @@
       changed(true);
     } }, '+ ' + spec.add);
     return [spec.hint ? h('p', { class: 'hint' }, spec.hint) : null,
-      h('div', { class: 'items' }, list.map((e, i) => (U.isObj(e) ? entryEditor(sec, list, e, i, fields) : null))), add];
+      h('div', { class: 'items' }, shown.map((e, i) => (U.isObj(e) ? entryEditor(sec, shown, e, i, fields) : null))), add];
   }
 
   /** The online profiles list (group contact). */

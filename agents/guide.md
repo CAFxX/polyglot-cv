@@ -12,7 +12,8 @@ to show, can tailor single fields (a summary written for one job), prints transl
 own settings (layout, language, paper, accent, which name comes first, which sensitive disclosures to include) and
 its own application text (position, motivation, 自己PR, 자기소개서 answers). Typing in the form goes to the master;
 fixes there reach every CV. A CV that is open is exported on its own: its files contain only its content (no other
-CVs, no hidden entries, no sensitive field it does not include, no internal ids). "Back up everything" (⋯ menu)
+CVs, no hidden entries, no sensitive field it does not include, no internal ids); the master's own exports follow the
+same rules (never its sensitive disclosures, only what the Default layout prints). "Back up everything" (⋯ menu)
 is the only export that holds the master with all CVs and translations; importing it restores them.
 
 ## Two ways to help a person with their resume
@@ -20,7 +21,8 @@ is the only export that holds the master with all CVs and translations; importin
    `get_instructions`, `get_schema`, `get_model`, `list_formats`, `get_warnings`, `set_model`, `apply_patch`,
    `import_resume`, `set_settings`, `list_cvs`, `create_cv`, `switch_cv`, `tailor_field`, `export_format`, `download`.
    Reads and exports act on the CV that is open (the master or a derived CV, as plain JSON Resume);
-   `set_model`, `apply_patch` and `import_resume` change the master. See `webmcp.md`.
+   `set_model`, `apply_patch` and `import_resume` change the master's content in place (its settings, the CVs,
+   translations and the open CV stay; they never create a CV). See `webmcp.md`.
 2. **Without the page.** Write a JSON Resume file that follows `../schemas/polyglot-cv.schema.json` and tell the person
    to open it in the app (Import, or drag it onto the page). It becomes the master (or, when asked, one more CV).
    Every format is generated from that one file.

@@ -435,6 +435,20 @@
     if (list.length) cv.order[key] = list; else delete cv.order[key];
     return true;
   }
+  /** `ids` (a section's entry ids, or an entry's item ids) in the CV's order for `key` (as setOrder names it): its listed
+   * ids first, the rest after in the given (master) order. */
+  function orderIn(doc, cvId, key, ids) {
+    const cv = findCV(doc, cvId);
+    return ordered(ids.slice(), (x) => x, cv && U.isObj(cv.order) ? cv.order[key] : undefined);
+  }
+  /** Moves `id` to position `to` of the CV's order for `key` (this CV only; the master keeps its order). */
+  function moveInCV(doc, cvId, key, ids, id, to) {
+    const list = orderIn(doc, cvId, key, ids), i = list.indexOf(id);
+    if (i < 0 || !findCV(doc, cvId)) return false;
+    list.splice(i, 1);
+    list.splice(clampAt(to, list.length), 0, id);
+    return setOrder(doc, cvId, key, list);
+  }
   /** Master entries and items the CV has not seen yet and has no show decision for, in master order. A new entry is
    * listed alone (its items come with it); items of hidden entries and anything in a section the CV hides are not asked. */
   function pendingNew(doc, cvId) {
@@ -551,7 +565,9 @@
 
   /** Plain JSON Resume of the master (cvId null) or of one CV. Never changes the doc. With { ids: true } entries and list
    * items keep their ids (`id`, `_ids`) — the same content, for tools that point back at the master (warnings bound to a
-   * field); never export that. */
+   * field); never export that. The master is materialised with the same privacy rules as a CV (it has no include
+   * switches, so its sensitive disclosures are left out, and ◇ fields its own layout does not print are stripped); with
+   * { raw: true } it keeps everything, for internal callers that need the whole master (never export that either). */
   function materialize(doc, cvId, opts) {
     const cv = findCV(doc, cvId);
     if (cvId != null && !cv) throw new Error('Unknown CV: ' + cvId);
@@ -570,6 +586,11 @@
     } else {
       nameParts(m, doc, null); // the master's split of its name
       DOC_KEYS.forEach((k) => delete ms[k]);
+      if (!ms.locale) delete ms.locale; // no language set: the export states none
+      if (!(opts && opts.raw)) {
+        if (U.isObj(m.basics.application)) SENSITIVE.forEach((k) => delete m.basics.application[k]);
+        stripUnused(m, Object.assign(SETTING_DEFAULTS(), U.deepCopy(ms))); // the master's layout: Default
+      }
     }
     if (!(opts && opts.ids)) stripIds(m);
     return m;
@@ -582,6 +603,8 @@
     let x = anything;
     if (typeof x === 'string') { try { x = JSON.parse(x); } catch (e) { x = null; } }
     x = U.isObj(x) ? U.deepCopy(x) : {};
+    const xs = U.isObj(x.meta) && U.isObj(x.meta.polyglotcv) ? x.meta.polyglotcv : {};
+    const stated = typeof xs.locale === 'string' ? xs.locale.trim() : ''; // the file's language, when it names one
     (Array.isArray(x.certificates) ? x.certificates : []).forEach((c) => { if (U.isObj(c) && c.partialDate && !c.date) renameKey(c, 'partialDate', 'date'); });
     const m = M.normalize(x);
     const s = m.meta.polyglotcv;
@@ -606,8 +629,9 @@
       s.cvs.forEach((r) => { if (!r.reviewed) r.reviewed = allIds(m); }); // no marker: nothing counts as new
       return m;
     }
-    // a single resume: it becomes the master; its presentation settings, when not the defaults, become one CV
-    const master = Object.assign(M.defaults(), { locale: s.locale || 'en' });
+    // a single resume: it becomes the master; its presentation settings, when not the defaults, become one CV. A file
+    // that names no language leaves the master's language unset ('': the master view asks for it); none is guessed.
+    const master = Object.assign(M.defaults(), { locale: stated });
     for (const [k, v] of Object.entries(s)) if (!SETTING_KEYS.includes(k)) master[k] = v; // unknown keys are kept
     master.cvs = [];
     m.meta.polyglotcv = master;
@@ -785,19 +809,20 @@
     });
     [a, b] = left();
     a.forEach((e, i) => { if (b[i]) pairs.set(e, b[i]); });
-    pairs.forEach((o, e) => {
-      e.id = o.id;
-      const ids = {};
-      for (const name of LISTS) {
-        const now = e[name], was = o[name], wasIds = U.isObj(o._ids) && o._ids[name];
-        if (!Array.isArray(now) || !Array.isArray(was) || !Array.isArray(wasIds)) continue;
-        const free = was.map((t, k) => ({ t, id: wasIds[k] })), out = now.map(() => undefined);
-        now.forEach((t, k) => { const j = free.findIndex((x) => x.t === t); if (j >= 0) { out[k] = free[j].id; free.splice(j, 1); } });
-        out.forEach((id, k) => { if (id === undefined && free.length) out[k] = free.shift().id; });
-        ids[name] = out;
-      }
-      if (Object.keys(ids).length) e._ids = ids; else delete e._ids; // ensureIds fills the gaps
-    });
+    pairs.forEach((o, e) => { e.id = o.id; carryItems(e, o); });
+  }
+  /** Entry `e` continues the old entry `o`: its list items take the old items' ids, same text first, then by position. */
+  function carryItems(e, o) {
+    const ids = {};
+    for (const name of LISTS) {
+      const now = e[name], was = o[name], wasIds = U.isObj(o._ids) && o._ids[name];
+      if (!Array.isArray(now) || !Array.isArray(was) || !Array.isArray(wasIds)) continue;
+      const free = was.map((t, k) => ({ t, id: wasIds[k] })), out = now.map(() => undefined);
+      now.forEach((t, k) => { const j = free.findIndex((x) => x.t === t); if (j >= 0) { out[k] = free[j].id; free.splice(j, 1); } });
+      out.forEach((id, k) => { if (id === undefined && free.length) out[k] = free.shift().id; });
+      ids[name] = out;
+    }
+    if (Object.keys(ids).length) e._ids = ids; else delete e._ids; // ensureIds fills the gaps
   }
   /** The file as an object, with the doc's language when it names none (a language is never guessed). */
   function withLocale(file, doc) {
@@ -805,9 +830,10 @@
     if (typeof f === 'string') { try { f = JSON.parse(f); } catch (e) { f = null; } }
     f = U.isObj(f) ? U.deepCopy(f) : {};
     const s = U.isObj(f.meta) && U.isObj(f.meta.polyglotcv) ? f.meta.polyglotcv : null;
-    if (!(s && s.locale)) {
+    const dl = docMeta(U.deepCopy(doc)).locale;
+    if (!(s && s.locale) && dl) {
       f.meta = U.isObj(f.meta) ? f.meta : {};
-      f.meta.polyglotcv = Object.assign(s || {}, { locale: docMeta(U.deepCopy(doc)).locale || M.defaults().locale });
+      f.meta.polyglotcv = Object.assign(s || {}, { locale: dl });
     }
     return f;
   }
@@ -840,6 +866,49 @@
       cvId = cvId || c.id;
     });
     return { doc: next, cvId };
+  }
+
+  /** The master's content (basics, sections, any other top-level key) becomes `model`'s, in place; for agents
+   * (set_model, apply_patch, import_resume). Kept: the master's settings (section order, accent, language… — `settings`
+   * replaces them, `locale` sets only the language), its CVs, translations and name splits, and `doc.meta` (`meta`
+   * replaces its other keys). Entries keep their ids where `model` names an id the master has (their items are paired
+   * again by text, as carryIds does); the others are paired like "Use as master" (carryIds), so CVs' tailoring and
+   * translations follow the entries. Nothing is rewritten (no https:// added). Mutates and returns `doc`. */
+  function setMasterContent(doc, model, { settings, locale, meta } = {}) {
+    const src = U.isObj(model) ? U.deepCopy(model) : {};
+    const old = U.deepCopy(doc), ms = docMeta(doc);
+    if (U.isObj(settings)) {
+      const own = Object.fromEntries(DOC_KEYS.filter((k) => k in ms).map((k) => [k, ms[k]]));
+      const next = U.deepCopy(settings);
+      DOC_KEYS.forEach((k) => delete next[k]);
+      doc.meta.polyglotcv = Object.assign(next, own);
+    }
+    if (typeof locale === 'string' && locale.trim()) doc.meta.polyglotcv.locale = locale.trim();
+    if (U.isObj(meta)) doc.meta = Object.assign(U.deepCopy(meta), { polyglotcv: doc.meta.polyglotcv });
+    for (const k of Object.keys(doc)) if (k !== 'meta') delete doc[k];
+    for (const [k, v] of Object.entries(src)) if (k !== 'meta') doc[k] = v;
+    const n = M.normalize(doc);
+    for (const k of Object.keys(doc)) delete doc[k];
+    Object.assign(doc, n);
+    SECTIONS.forEach((sec) => {
+      const olds = listOf(old, sec).filter(U.isObj), byId = new Map(olds.map((o) => [o.id, o])), used = new Set(), rest = [];
+      listOf(doc, sec).filter(U.isObj).forEach((e) => {
+        const o = byId.get(e.id);
+        if (o && !used.has(o)) { used.add(o); carryItems(e, o); } else { delete e.id; delete e._ids; rest.push(e); }
+      });
+      carryIds(sec, rest, olds.filter((o) => !used.has(o)));
+    });
+    return ensureIds(doc);
+  }
+  /** Edits the master as stored (ids kept, settings without CVs or translations) with fn(copy) → the new master, then
+   * applies it with setMasterContent; fn may throw, and then nothing changes. Returns `doc`. */
+  function editMaster(doc, fn) {
+    const base = U.deepCopy(doc), s = docMeta(base);
+    DOC_KEYS.forEach((k) => delete s[k]);
+    const out = fn(base);
+    if (!U.isObj(out)) throw new Error('The master must be a JSON object.');
+    const om = U.isObj(out.meta) ? out.meta : {};
+    return setMasterContent(doc, out, { settings: U.isObj(om.polyglotcv) ? om.polyglotcv : s, meta: om });
   }
 
   /** "Add as a new CV": a new CV that prints what the file holds, on top of the master. Entries with the same content as a
@@ -898,7 +967,7 @@
         }
       }
     };
-    walk(materialize(doc, null).basics, src.basics, 'basics');
+    walk(materialize(doc, null, { raw: true }).basics, src.basics, 'basics');
     made.reverse().forEach(([o, k]) => { if (U.isObj(o[k]) && !Object.keys(o[k]).length) delete o[k]; }); // the master stays as it was
     return id;
   }
@@ -917,7 +986,7 @@
   }
 
   PCV.cvs = { SCHEMA_VERSION, STORAGE_KEY, SENSITIVE, APPLICATION_KEYS, ensureIds, migrate, createCV, duplicateCV, renameCV, deleteCV,
-    readPath, setText, getText, translatable, cvLanguage, tailorable, untranslated, staleTranslations, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, pendingNew, reviewCount,
-    materialize, backup, isBackup, useAsMaster, addAsCV, defaultTitle, load, save,
+    readPath, setText, getText, translatable, cvLanguage, tailorable, untranslated, staleTranslations, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, orderIn, moveInCV, pendingNew, reviewCount,
+    materialize, backup, isBackup, useAsMaster, addAsCV, setMasterContent, editMaster, defaultTitle, load, save,
     addEntry, removeEntry, moveEntry, addItem, removeItem, moveItem, setItemText, setItems };
 })();

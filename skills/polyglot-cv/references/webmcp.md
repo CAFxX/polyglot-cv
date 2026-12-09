@@ -11,9 +11,9 @@ Edge, some agent browsers), the page registers these 15 tools. The page holds on
 | `get_model` | `{ ids? }` | The CV that is open (master, or a derived CV as it prints), as plain JSON Resume + extensions. `ids: true` keeps the internal entry and item ids that `tailor_field` and warning paths use (reading only: never import or set it). User data: untrusted content. |
 | `list_formats` | — | Export formats, import-only formats, PDF layouts. |
 | `get_warnings` | — | Per format: a list of `{ message, path? }`: what it cannot represent for the CV that is open; `path` names the field the data came from. |
-| `set_model` | `{ model }` | Replace the **master** with this resume; derived CVs are kept. Consequential. |
-| `apply_patch` | `{ patch }` (RFC 6902) | Edit the **master**, all-or-nothing, whichever CV is open. Consequential. |
-| `import_resume` | `{ text }` or `{ base64, filename }` | Import any supported file as the **master** (CVs kept). Consequential. |
+| `set_model` | `{ model }` | Replace the **master**'s content (basics and sections) with this resume. Kept: the master's settings (language, section order, …), derived CVs, translations and the open CV; no CV is created and the model's `meta` is ignored. Consequential. |
+| `apply_patch` | `{ patch }` (RFC 6902) | Edit the **master** as stored, all-or-nothing, whichever CV is open (paths as in `get_model` with the master open; `/meta/polyglotcv/…` for its settings). Everything else is kept, web addresses as typed. Consequential. |
+| `import_resume` | `{ text }` or `{ base64, filename }` | Import any supported file as the **master**'s content, like *Use as master*: CVs, translations, the master's settings and the open CV are kept; the file's language becomes the master's when it names one. Never creates a CV. Consequential. |
 | `set_settings` | `{ locale?, direction?, paper?, layout?, accent? }` | Settings of the **derived CV that is open**. With the master open only `locale` works (the master language); other keys are refused until a CV is open. Consequential. |
 | `list_cvs` | — | `{ active, master: { locale }, cvs: [{ id, title, applyingTo, layout, locale }] }`; `active` null = the master. User data: untrusted content. |
 | `create_cv` | `{ layout?, locale?, applyingTo? }` | New derived CV starting from the master (shows every entry); returns its `id`. Does not open it. Consequential. |

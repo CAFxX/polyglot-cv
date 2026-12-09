@@ -93,21 +93,25 @@
       },
       {
         name: 'set_model', title: 'Replace the resume',
-        description: 'Replaces the master resume with the given JSON Resume object (extensions allowed; see get_schema); derived CVs are kept. Never split names into parts yourself: only set givenName/familyName when the person stated them.',
+        description: 'Replaces the content of the master resume (basics and every section) with the given JSON Resume object (extensions allowed; see get_schema). The master\'s settings (language, section order, accent…), the derived CVs, translations and the CV that is open are kept; no CV is created, and the model\'s meta is ignored. Entries that continue an earlier entry keep the CVs\' tailoring of it. Never split names into parts yourself: only set givenName/familyName when the person stated them.',
         inputSchema: { type: 'object', properties: { model: { type: 'object', description: 'JSON Resume document' } }, required: ['model'] },
         annotations: { consequentialHint: true },
-        execute: async ({ model }) => { PCV.app.model = model; return { ok: true, name: M.displayName(PCV.app.master.basics) }; },
+        execute: async ({ model }) => {
+          if (!U.isObj(model)) throw new Error('model must be a JSON Resume object.');
+          PCV.app.setMaster(model);
+          return { ok: true, name: M.displayName(PCV.app.master.basics) };
+        },
       },
       {
         name: 'apply_patch', title: 'Edit the resume',
-        description: 'Applies an RFC 6902 JSON Patch to the master resume, never to a derived CV\'s view of it (all operations or none), e.g. [{"op":"add","path":"/work/0","value":{…}}].',
+        description: 'Applies an RFC 6902 JSON Patch to the master resume as stored, never to a derived CV\'s view of it (all operations or none), e.g. [{"op":"add","path":"/work/0","value":{…}}]. Paths are those of get_model with the master open (/basics/…, /work/0/…; /meta/polyglotcv/… for the master\'s settings). Everything the patch does not touch is kept: settings, section order, derived CVs, translations, the CV that is open, web addresses as typed.',
         inputSchema: { type: 'object', properties: { patch: { type: 'array', items: { type: 'object', properties: { op: { enum: ['add', 'remove', 'replace', 'move', 'copy', 'test'] }, path: { type: 'string' }, from: { type: 'string' }, value: {} }, required: ['op', 'path'] } } }, required: ['patch'] },
         annotations: { consequentialHint: true },
-        execute: async ({ patch }) => { PCV.app.model = applyPatch(M.forExport(PCV.app.master), patch); return { ok: true }; }, // patches the master, never a CV's view of it
+        execute: async ({ patch }) => { PCV.app.editMaster((master) => applyPatch(master, patch)); return { ok: true }; }, // the master as stored, never a CV's view of it
       },
       {
         name: 'import_resume', title: 'Import a file',
-        description: 'Imports a resume from text (JSON Resume, Europass XML, HR Open JSON, schema.org JSON-LD, hResume HTML) or base64 (PDF or ZIP made by this app, a Europass PDF, a LinkedIn data export ZIP), replacing the master resume (derived CVs are kept).',
+        description: 'Imports a resume from text (JSON Resume, Europass XML, HR Open JSON, schema.org JSON-LD, hResume HTML, a Polyglot CV backup) or base64 (PDF or ZIP made by this app, a Europass PDF, a LinkedIn data export ZIP) as the content of the master resume, like the app\'s "Use as master (keep my CVs)": the derived CVs, translations, the master\'s settings and the CV that is open are kept, and the file\'s language becomes the master\'s when the file names one. No CV is created (a backup\'s own CVs are not added): create_cv for that.',
         inputSchema: { type: 'object', properties: { text: { type: 'string' }, base64: { type: 'string' }, filename: { type: 'string' } } },
         annotations: { consequentialHint: true },
         execute: async ({ text, base64, filename }) => {
@@ -115,7 +119,8 @@
           if (base64) { const bytes = U.b64ToBytes(base64); r = await PCV.app.importFile(filename || 'upload', bytes); }
           else if (typeof text === 'string') r = PCV.app.importText(text, filename || '');
           else throw new Error('Give text or base64.');
-          PCV.app.model = r.model;
+          const s = U.isObj(r.model) && U.isObj(r.model.meta) && U.isObj(r.model.meta.polyglotcv) ? r.model.meta.polyglotcv : {};
+          PCV.app.setMaster(r.backup ? C.migrate(r.model) : r.model, { locale: typeof s.locale === 'string' ? s.locale : undefined });
           return { ok: true, source: r.source, name: M.displayName(PCV.app.master.basics) };
         },
       },

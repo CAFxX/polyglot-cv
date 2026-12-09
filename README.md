@@ -34,13 +34,13 @@ There is no login and no backend. Your data stays in `localStorage` and never le
 - **chooses what to show:** each entry and each bullet has *Show in this CV*; entries you add to the master later are offered as *New — show here?* and shown until you decide;
 - **tailors fields:** hover or focus a field and press **Tailor** to write a version for this CV only (*Edited for this CV*, with *Use master version* to go back). If the master text changes afterwards, the tailored field is flagged *to review*;
 - **translates:** a CV in another language prints the master's translations; **Translate** on a field adds one (untranslated fields show the master text greyed). A translation made from text that has since changed is flagged for review;
-- **has its own settings:** the **This CV** panel holds its layout and its options (paper, accent, photo, address detail, section order and headings, the Japanese, Korean, US and German form options), which name comes first, the sensitive disclosures it may print (off by default: the person decides per CV), and the application text (position, motivation, 自己PR, 자기소개서 answers, …).
+- **has its own settings:** the **This CV** panel holds its layout and its options (paper, accent, photo, address detail, section order and headings, the Japanese, Korean, US and German form options), which name comes first, and the sensitive disclosures it may print (off by default: the person decides per CV). The application text (position, motivation, 自己PR, 자기소개서 answers, …) belongs to the CV too: it is edited in the form where the CV's layout prints it, marked *This CV only*.
 
-Typing in the form goes to the master by default, so a fix reaches every CV; moving an entry in a CV view edits the master (you are told), and removing one does too, after you confirm. The master's language is set in the master view.
+Typing in the form goes to the master by default, so a fix reaches every CV. Moving an entry or a bullet (↑/↓) in a CV view changes that CV's order only (the master view moves the master's); removing one in a CV view removes it from the master, after you confirm. The master's language is set in the master view.
 
 **Preview.** The *Preview* tab is the PDF itself, drawn with PDF.js and rebuilt after every edit; it keeps its scroll position and zoom. *Formats* shows every file the CV produces, with its validation result and warnings.
 
-**Export menu.** Everything exported is the **open CV** only: its materialised content, never the other CVs, hidden entries, excluded sensitive fields, unused form-specific data or internal ids. Choose a PDF layout, a ZIP of everything, or one format. **Share PDF…** appears where the device can share files (phones, tablets, some desktops). **⋯ → Back up everything** saves the master with every CV and translation as one JSON file (valid JSON Resume); *Import* reads it back and asks before replacing. Everything stays in this browser until you export.
+**Export menu.** Everything exported is the **open CV** only: its materialised content, never the other CVs, hidden entries, excluded sensitive fields, unused form-specific data or internal ids. Exporting from the master view follows the same rules (its sensitive disclosures are never exported; the master prints in the Default layout). Choose the PDF (in the CV's layout), a ZIP of everything, or one format. **Share PDF…** appears where the device can share files (phones, tablets, some desktops). **⋯ → Back up everything** saves the master with every CV and translation as one JSON file (valid JSON Resume); *Import* reads it back and asks before replacing. Everything stays in this browser until you export.
 
 **Field hints and warnings.** Every field has a placeholder showing the form to type (with a fictitious example: `2021-04`, `+44 20 7946 0000`, `https://…`, `de-CH`), and most have a hint (the **(i)** button next to it, readable by keyboard and screen reader) saying what it is for, where it prints and what is optional. Warnings about what a format or layout cannot hold ("Europass cannot hold pronouns", "履歴書 has room for 6 history rows", "exceeds 2 pages") appear as a small marked note under the field they come from, with no pop-up and no change of focus; warnings with no single field stay in the Warnings list, which links to the field.
 
@@ -48,10 +48,10 @@ Typing in the form goes to the master by default, so a fix reaches every CV; mov
 
 ## Running it
 
-- **Single file:** `dist/polyglot-cv.html`, built by `npm run build` (or download the `polyglot-cv` artifact of any CI run). Open it directly or host it anywhere; everything is inlined (about 4.8 MB, 1.8 MB gzipped).
+- **Single file:** `dist/polyglot-cv.html`, built by `npm run build` (or download the `polyglot-cv` artifact of any CI run). Open it directly or host it anywhere; everything is inlined (about 6.5 MB, 2.3 MB gzipped).
 - **From source:** serve the folder with any static server, or open `index.html` from disk. There is no build step.
 - **Examples:** `examples/` holds PDFs generated from the built-in samples, one per layout. Each has the five data files attached.
-- **Export menu:** the open CV as one PDF per layout (Default, 履歴書, 職務経歴書, 이력서, US federal, Lebenslauf), a ZIP of everything (with the PDF in the selected layout), or any single format; *Share PDF…* where the device can share files. It works with the keyboard (arrow keys, Escape).
+- **Export menu:** the open CV as a PDF in its layout (Default, 履歴書, 職務経歴書, 이력서, US federal or Lebenslauf, chosen in *This CV*), a ZIP of everything (with that PDF), or any single format; *Share PDF…* where the device can share files. It works with the keyboard (arrow keys, Escape).
 - **Rebuild the single file:**
   ```bash
   node tools/build-single.mjs
@@ -115,7 +115,7 @@ JSON Resume forbids extra keys at the root, but allows them inside `basics`, ins
 
 ## PDF layouts
 
-Choose the layout in the *This CV* panel (at the end of the form; the *This CV* button in the bar jumps to it) → *Layout*; the Preview shows its PDF, and the Export menu has one PDF item per layout (the ZIP contains the selected one). A national form's labels are in that form's language, whatever the resume language. Every layout embeds the five data files and keeps the note listing them at the bottom of the last page.
+Choose the layout in the *This CV* panel (at the end of the form; the *This CV* button in the bar jumps to it) → *Layout*; the Preview shows its PDF, and the Export menu's PDF item (and the ZIP) use it. A national form's labels are in that form's language, whatever the resume language. Every layout embeds the five data files and keeps the note listing them at the bottom of the last page.
 
 | Layout | What it follows | Never printed |
 |---|---|---|

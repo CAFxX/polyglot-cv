@@ -59,8 +59,8 @@ test('migration keeps everything', async () => {
   eq(doc.meta.polyglotcv.locale, 'ja-JP', 'master keeps the locale');
   assert(!doc.meta.polyglotcv.layout || doc.meta.polyglotcv.layout === 'default', 'master settings reset');
   const cvOut = JSON.stringify(C.materialize(doc, cvs[0].id));
-  const masterOut = JSON.stringify(C.materialize(doc, null));
-  // ◇ fields the 履歴書 doesn't print (work[].employmentType) are left out of the CV; the master still has them.
+  const masterOut = JSON.stringify(C.materialize(doc, null, { raw: true }));
+  // ◇ fields the 履歴書 doesn't print (work[].employmentType) are left out of the CV; the master (raw view) still has them.
   const UNUSED = ['正社員'];
   for (const s of strings(legacy)) {
     const j = JSON.stringify(s).slice(1, -1);
@@ -156,8 +156,9 @@ test('materialize strips private data', () => {
   cv.order.work = ['nope', doc.work[1].id, doc.work[0].id];
   cv.show[hiddenWork.id] = true;
   eq(C.materialize(doc, id).work.map((w) => w.name), [doc.work[1].name, doc.work[0].name]);
-  // the master view keeps everything
-  assert(JSON.stringify(C.materialize(doc, null)).includes('DISTYPE'), 'master keeps sensitive data');
+  // the master keeps everything (raw view); a master export leaves sensitive data out like a CV (final review C1)
+  assert(JSON.stringify(C.materialize(doc, null, { raw: true })).includes('DISTYPE'), 'master keeps sensitive data');
+  assert(!JSON.stringify(C.materialize(doc, null)).includes('DISTYPE'), 'master export leaves sensitive data out');
 });
 
 test('materialize leaves out a photo the CV does not print', () => {
@@ -185,7 +186,10 @@ test('materialize honours blind hiring (kr-standard)', () => {
   const out = C.materialize(doc, cv.id), text = JSON.stringify(out);
   assert(!text.includes(school.institution) && !text.includes(school.area), 'blind: no 학력사항');
   eq(out.education.length, 1, 'training kept');
-  assert(!('institution' in out.education[0]), 'blind: no training provider'); // (the same body may still appear as a certificate issuer, which the form prints) eq(out.education[0].area, training.area); eq(out.education[0].credits, training.credits);
+  // (the same body may still appear as a certificate issuer, which the form prints)
+  assert(!('institution' in out.education[0]), 'blind: no training provider');
+  eq(out.education[0].area, training.area, 'blind: training keeps its area');
+  eq(out.education[0].credits, training.credits, 'blind: training keeps its credits');
   // blind is a kr-standard option: other layouts print education as usual
   const d = C.duplicateCV(doc, cv.id), dc = doc.meta.polyglotcv.cvs.find((c) => c.id === d);
   dc.settings.layout = 'default';
@@ -1118,10 +1122,12 @@ test('form: languages store a code only for a chosen suggestion', () => {
   assert(!root.querySelector('#f-languages-' + l.id + '-code'), 'no separate code box');
   const opts = [...root.querySelectorAll('#' + inp.getAttribute('list') + ' option')].map((o) => o.value);
   assert(opts.includes('Japanese') && opts.includes('Portuguese'), 'names in the UI locale');
+  inp.value = 'Kansai-ben'; inp.dispatchEvent(new Event('input'));
+  eq([l.language, l.code], ['Kansai-ben', undefined], 'free text → no code');
   inp.value = 'Japanese'; inp.dispatchEvent(new Event('input'));
   eq([l.language, l.code], ['Japanese', 'ja'], 'suggestion → name + code');
   inp.value = 'Japanese (Kansai)'; inp.dispatchEvent(new Event('input'));
-  eq([l.language, l.code], ['Japanese (Kansai)', undefined], 'free text → no code');
+  eq([l.language, l.code], ['Japanese (Kansai)', 'ja'], 'edited after: the code is kept (final review N3)');
 });
 
 test('form: removing the first of three highlights focuses the next one', async () => {
@@ -1539,6 +1545,201 @@ test('form fix 3: removing a bullet in a CV view says it goes from every CV and 
   PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
   const m = root.querySelector(`#w-f-work-${wk.id}-highlights-${wk._ids.highlights[0]} button.danger`);
   assert(!/all CVs/.test(m.getAttribute('aria-label')), 'master view: plain Remove');
+});
+
+/* ---------- final review fixes ---------- */
+test('final C1: a master export leaves out sensitive disclosures and ◇ data the master’s layout does not print', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('us'));
+  const cv = doc.meta.polyglotcv.cvs[0];
+  doc.basics.gender = 'female'; doc.basics.nameReading = 'reading';
+  Object.assign(doc.basics.application, { veteranNumber: '12-345678', disability: { type: 'x', degree: 'y', number: '1' }, lowIncome: 'singleParent', motivation: 'Left in the master' });
+  const before = JSON.stringify(doc);
+  const raw = C.materialize(doc, null, { raw: true });
+  eq(raw.basics.application.veteransPreference, '5-point (TP)', 'raw view: everything');
+  eq(raw.basics.gender, 'female', 'raw view: gender');
+  for (const m of [C.materialize(doc, null), C.materialize(doc, null, { ids: true })]) {
+    const app = m.basics.application || {};
+    ['veteransPreference', 'citizenship', 'veteranNumber', 'disability', 'lowIncome', 'motivation'].forEach((k) => assert(!(k in app), 'master export has no ' + k));
+    assert(!('gender' in m.basics) && !('nameReading' in m.basics), 'master export (Default layout): no gender, no reading');
+    assert(m.basics.name && m.work.length, 'master content still there');
+  }
+  eq(JSON.stringify(doc), before, 'doc untouched');
+  const c = C.materialize(doc, cv.id);
+  eq(c.basics.application.veteransPreference, '5-point (TP)', 'the US federal CV with its switch on still prints it');
+  eq(c.basics.application.citizenship, 'U.S. Citizen', 'and the citizenship its layout prints');
+  assert(C.backup(doc).includes('12-345678') && C.backup(doc).includes('female'), 'the backup stays lossless');
+  // the app's master view exports the stripped model
+  const app = PCV.app, keep = PCV.util.deepCopy(app.doc), act = app.activeCv;
+  try {
+    app.doc = doc; app.switchTo(null);
+    const jr = PCV.formats.jsonresume.export(app.model);
+    assert(!/veteransPreference|U\.S\. Citizen|12-345678|female/.test(jr), 'master-view JSON Resume export leaks nothing');
+  } finally { app.doc = keep; app.switchTo(act); }
+});
+
+test('final I1: Edit source applies only on Apply, refuses non-objects, asks before removing CVs; Cancel reverts', async () => {
+  const app = PCV.app, keep = PCV.util.deepCopy(app.doc), act = app.activeCv;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const open = () => { [...document.querySelectorAll('#more-menu [role^=menuitem]')].find((b) => /Edit source/.test(b.textContent)).click(); return document.querySelector('#json-edit'); };
+  const type = (ta, v) => { ta.value = v; ta.dispatchEvent(new Event('input', { bubbles: true })); };
+  const btn = (v) => document.querySelector(`#json-dialog button[value="${v}"]`);
+  const orig = window.confirm;
+  try {
+    app.doc = PCV.model.sample('ja'); // one CV
+    const snap = JSON.stringify(app.doc);
+    let ta = open();
+    for (const v of ['1', '[]', 'null']) { type(ta, v); await wait(400); eq(JSON.stringify(app.doc), snap, 'typing ' + v + ' changes nothing'); }
+    btn('').click(); await wait(50);
+    assert(!document.querySelector('#json-dialog'), 'Cancel closes');
+    eq(JSON.stringify(app.doc), snap, 'Cancel: everything intact');
+    ta = open();
+    type(ta, '[]'); btn('apply').click(); await wait(50);
+    assert(document.querySelector('#json-dialog'), 'Apply on [] refused: the dialog stays');
+    assert(/object/i.test(document.querySelector('#json-status').textContent), 'inline error: ' + document.querySelector('#json-status').textContent);
+    eq(JSON.stringify(app.doc), snap, 'Apply on []: nothing changed');
+    type(ta, '{ bad json'); btn('apply').click(); await wait(50);
+    assert(document.querySelector('#json-dialog') && JSON.stringify(app.doc) === snap, 'invalid JSON refused');
+    const j = JSON.parse(PCV.cvs.backup(app.doc)); j.meta.polyglotcv.cvs = []; j.basics.label = 'No CVs';
+    let asked = '';
+    window.confirm = (q) => { asked = q; return false; };
+    type(ta, JSON.stringify(j)); btn('apply').click(); await wait(50);
+    assert(/1 CV/.test(asked) && document.querySelector('#json-dialog') && JSON.stringify(app.doc) === snap, 'asked before removing a CV; declined: nothing applied — ' + asked);
+    window.confirm = () => true;
+    btn('apply').click(); await wait(50);
+    assert(!document.querySelector('#json-dialog') && app.doc.basics.label === 'No CVs' && app.doc.meta.polyglotcv.cvs.length === 0, 'confirmed: applied');
+    ta = open(); const k = JSON.parse(ta.value); k.basics.label = 'Edited';
+    asked = ''; window.confirm = (q) => { asked = q; return true; };
+    type(ta, JSON.stringify(k)); await wait(400);
+    eq(app.doc.basics.label, 'No CVs', 'not applied while typing');
+    btn('apply').click(); await wait(50);
+    assert(app.doc.basics.label === 'Edited' && !asked, 'Apply with no CV removed: applied without asking');
+  } finally { window.confirm = orig; document.querySelectorAll('#json-dialog').forEach((d) => d.close()); app.doc = keep; app.switchTo(act); }
+});
+
+test('final I2: agent set_model / apply_patch / import_resume edit the master in place', async () => {
+  const C = PCV.cvs, app = PCV.app, T = Object.fromEntries(PCV.agent.tools().map((t) => [t.name, t])), call = (n, a) => T[n].execute(a, {});
+  const keep = PCV.util.deepCopy(app.doc), act = app.activeCv;
+  try {
+    const d = C.migrate(PCV.model.sample('en'));
+    const ms = d.meta.polyglotcv;
+    ms.order = ms.order.slice().reverse(); ms.accent = '#123456';
+    d.basics.url = 'minhkhai.example';
+    const cvId = C.createCV(d, { layout: 'de-lebenslauf', locale: 'de' });
+    const w0 = d.work[0].id, h1 = d.work[0]._ids.highlights[1], t1 = d.work[0].highlights[1];
+    C.setOverride(d, cvId, `work[${w0}].summary`, 'Tailored');
+    C.setOverride(d, cvId, `work[${w0}].highlights[${h1}]`, 'Tailored bullet');
+    C.setText(d, 'basics.summary', 'de', 'Deutsch');
+    app.doc = d; app.switchTo(null);
+    const keepMeta = () => { const s = PCV.util.deepCopy(app.doc.meta.polyglotcv); return JSON.stringify([s.order, s.accent, s.locale, s.i18n, s.cvs.length, s.layout]); };
+    const meta0 = keepMeta();
+    const same = (what) => {
+      eq(keepMeta(), meta0, what + ': master settings, order, translations and CVs kept');
+      eq(app.doc.meta.polyglotcv.cvs.length, 1, what + ': no new CV');
+    };
+    await call('apply_patch', { patch: [{ op: 'replace', path: '/basics/label', value: 'Patched' }] });
+    same('apply_patch'); eq(app.activeCv, null, 'apply_patch: no switch');
+    eq(app.doc.basics.label, 'Patched'); eq(app.doc.basics.url, 'minhkhai.example', 'apply_patch: no https:// added');
+    await call('apply_patch', { patch: [{ op: 'add', path: '/work/0', value: { name: 'New Co', position: 'Lead' } }, { op: 'add', path: '/work/1/highlights/0', value: 'First!' }] });
+    same('apply_patch add');
+    eq(app.doc.work[1].id, w0, 'the existing entry keeps its id');
+    eq(app.doc.work[1]._ids.highlights[app.doc.work[1].highlights.indexOf(t1)], h1, 'its items keep their ids by text');
+    const cvm = C.materialize(app.doc, cvId);
+    assert(cvm.work.some((w) => w.summary === 'Tailored' && w.highlights.includes('Tailored bullet')), 'the CV’s tailoring still applies');
+    app.switchTo(cvId);
+    await call('apply_patch', { patch: [{ op: 'replace', path: '/basics/label', value: 'In a CV' }] });
+    eq(app.activeCv, cvId, 'apply_patch in a CV view: the CV stays open'); same('apply_patch in a CV');
+    const model = PCV.model.sample('ja'); model.basics.label = 'Set';
+    await call('set_model', { model });
+    same('set_model'); eq(app.activeCv, cvId, 'set_model: no switch');
+    eq(app.doc.basics.label, 'Set'); assert(!app.doc.meta.polyglotcv.layout || app.doc.meta.polyglotcv.layout === 'default', 'set_model: the master takes no layout');
+    const ja = PCV.model.sample('ja');
+    assert(app.doc.basics.application && app.doc.basics.application.motivation === ja.basics.application.motivation, 'set_model: application text stays in the master');
+    const de = PCV.model.sample('de'); de.basics.label = 'Imported';
+    await call('import_resume', { text: JSON.stringify(de), filename: 'de.json' });
+    eq(app.doc.meta.polyglotcv.cvs.length, 1, 'import_resume: no new CV'); eq(app.activeCv, cvId, 'import_resume: no switch');
+    eq(app.doc.basics.label, 'Imported');
+    eq(app.doc.meta.polyglotcv.locale, 'de-DE', 'import_resume: the file’s language, as Use as master');
+    const s = app.doc.meta.polyglotcv;
+    eq([s.order, s.accent], [JSON.parse(meta0)[0], '#123456'], 'import_resume: the master’s other settings kept');
+  } finally { app.doc = keep; app.switchTo(act); }
+});
+
+test('final I3: ↑/↓ in a CV view change that CV’s order only; the form shows it; focus stays on the button', async () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  document.body.append(root);
+  try {
+    const id = C.createCV(doc, { layout: 'default', locale: doc.meta.polyglotcv.locale });
+    const draw = (cvId) => PCV.editor.render(root, { doc, cvId, lang: 'en' }, (s) => { if (s) draw(cvId); });
+    draw(id);
+    const master = doc.work.map((w) => w.id), w0 = master[0];
+    root.querySelector(`#e-${w0} button[aria-label="Move down"]`).click();
+    eq(doc.work.map((w) => w.id), master, 'master order unchanged');
+    eq(C.materialize(doc, id, { ids: true }).work.map((w) => w.id), [master[1], master[0], ...master.slice(2)], 'the CV prints its own order');
+    eq(C.materialize(doc, null, { ids: true }).work.map((w) => w.id), master, 'the master prints its order');
+    eq([...root.querySelectorAll('details.item[id^="e-w-"]')].map((d) => d.id.slice(2)).slice(0, 2), [master[1], master[0]], 'the form lists the CV’s order');
+    const f = document.activeElement;
+    assert(f && f.closest(`#e-${w0}`) && /Move/.test(f.getAttribute('aria-label')), 'focus stays on the moved entry’s button: ' + (f && f.outerHTML.slice(0, 80)));
+    // bullets
+    const wk = doc.work.find((w) => w.highlights && w.highlights.length > 1), hs = wk._ids.highlights.slice(), texts = wk.highlights.slice();
+    root.querySelector(`#sum-${wk.id}`).click(); await new Promise((r) => setTimeout(r, 20)); // open the entry, as a person would
+    root.querySelector(`#w-f-work-${wk.id}-highlights-${hs[0]} button[aria-label^="Move down"]`).click();
+    eq(wk._ids.highlights, hs, 'master bullet order unchanged');
+    const cw = C.materialize(doc, id).work[C.materialize(doc, id, { ids: true }).work.findIndex((w) => w.id === wk.id)];
+    eq(cw.highlights.slice(0, 2), [texts[1], texts[0]], 'the CV prints its bullet order');
+    const rows = [...root.querySelectorAll(`#w-f-work-${wk.id}-highlights li.bullet`)].map((li) => li.id);
+    eq(rows.slice(0, 2), [`w-f-work-${wk.id}-highlights-${hs[1]}`, `w-f-work-${wk.id}-highlights-${hs[0]}`], 'the form lists the CV’s bullet order');
+    const g = document.activeElement;
+    assert(g && g.closest(`#w-f-work-${wk.id}-highlights-${hs[0]}`) && /Move/.test(g.getAttribute('aria-label') || ''), 'focus stays on the moved bullet’s button: ' + (g && g.outerHTML.slice(0, 120)));
+    // master view: moves the master
+    draw(null);
+    root.querySelector(`#e-${master[0]} button[aria-label="Move down"]`).click();
+    eq(doc.work.map((w) => w.id).slice(0, 2), [master[1], master[0]], 'master view moves the master');
+    assert(document.activeElement && document.activeElement.closest(`#e-${master[0]}`), 'master view: focus kept too');
+  } finally { root.remove(); }
+});
+
+test('final N2: a file that states no language keeps the master language unset (never en)', () => {
+  const C = PCV.cvs;
+  const plain = { basics: { name: 'No Language' }, work: [{ name: 'X', position: 'Y' }] };
+  const doc = C.migrate(PCV.util.deepCopy(plain));
+  assert(!doc.meta.polyglotcv.locale, 'master language not set: ' + doc.meta.polyglotcv.locale);
+  const m = C.materialize(doc, null);
+  assert(!m.meta.polyglotcv.locale, 'the export states no language either');
+  eq(C.migrate({ basics: { name: 'A' }, meta: { polyglotcv: { locale: 'fr' } } }).meta.polyglotcv.locale, 'fr', 'a stated language is kept');
+  const root = document.createElement('div');
+  PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+  assert(/not set/i.test(root.querySelector('.master-lang').textContent), 'the master view says the language is not set');
+  const x = C.useAsMaster(doc, PCV.util.deepCopy(plain));
+  assert(!x.doc.meta.polyglotcv.locale, 'Use as master into a doc with no language: still none');
+});
+
+test('final N3: editing a language name keeps its code; emptying the field removes it', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  doc.languages = [{ language: '日本語', code: 'ja', fluency: 'Native' }]; C.ensureIds(doc);
+  const draw = () => PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, (s) => { if (s) draw(); });
+  draw();
+  const inp = root.querySelector(`#f-languages-${doc.languages[0].id}-language`);
+  assert(inp, 'language input');
+  const type = (v) => { inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); };
+  type('日本語 (business)');
+  eq(doc.languages[0].code, 'ja', 'typo fixed: code kept');
+  type('Japanese');
+  eq(doc.languages[0].code, 'ja', 'a suggestion picked: its code');
+  type('');
+  assert(!('code' in doc.languages[0]), 'emptied: code removed');
+});
+
+test('final N4: a national number typed after the prefilled +cc is normalised on blur', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  doc.basics.phone = ''; doc.basics.location = Object.assign({}, doc.basics.location, { countryCode: 'GB' });
+  PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+  const inp = root.querySelector('input[type=tel]');
+  eq(inp.value, '+44 ', 'prefilled');
+  inp.value = '+44 07700 900123'; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('blur'));
+  eq(doc.basics.phone, '+44 7700 900123', 'trunk 0 dropped');
+  eq(inp.value, '+44 7700 900123');
+  inp.value = '+33 6 12 34 56 78'; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('blur'));
+  eq(doc.basics.phone, '+33 6 12 34 56 78', 'another country’s number is left as typed');
 });
 
 const browser = await chromium.launch();

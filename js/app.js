@@ -22,7 +22,7 @@
   /** Nothing to lose: no CVs and an empty master. */
   function isEmpty() {
     if (cvs().length) return false;
-    const m = C.materialize(doc, null);
+    const m = C.materialize(doc, null, { raw: true });
     return U.isBlank(m.basics) && M.ARRAYS.every((k) => U.isBlank(m[k]));
   }
 
@@ -429,26 +429,42 @@
     if (!r || !(await replaceOk('The sample'))) return;
     replaceAll(M.sample(r.value), true);
   }
+  /** The whole doc as JSON. Nothing applies while typing: Apply applies a JSON object that is a resume or a doc (asking
+   * first when that would remove CVs); Cancel leaves everything as it was. */
   function editSource() {
     const ta = h('textarea', { id: 'json-edit', spellcheck: 'false', 'aria-label': 'Source of the master CV (JSON)' });
     ta.value = C.backup(doc);
     const st = h('span', { id: 'json-status', role: 'status' });
+    const say = (text, ok) => { st.textContent = text; st.className = ok ? 'ok' : 'bad'; };
+    /** The doc the text describes, or a reason it cannot be applied. */
+    const parse = () => {
+      let j;
+      try { j = JSON.parse(ta.value); } catch (e) { return { error: e.message }; }
+      if (!U.isObj(j)) return { error: 'Not applied: the source must be a JSON object (the master CV), not ' + (Array.isArray(j) ? 'a list' : j === null ? 'null' : 'a ' + typeof j) + '.' };
+      if (!U.isObj(j.basics) && !(U.isObj(j.meta) && U.isObj(j.meta.polyglotcv))) return { error: 'Not applied: this object has no basics and no meta.polyglotcv, so it is not a resume.' };
+      return { next: C.migrate(j) };
+    };
     let t;
     ta.addEventListener('input', () => {
       clearTimeout(t);
-      t = setTimeout(() => {
-        try {
-          const j = JSON.parse(ta.value);
-          doc = C.migrate(j);
-          if (!cvs().some((c) => c.id === activeCv)) activeCv = null;
-          refreshAll();
-          st.textContent = 'Valid JSON — applied'; st.className = 'ok';
-        } catch (e) { st.textContent = e.message; st.className = 'bad'; }
-      }, 250);
+      t = setTimeout(() => { const r = parse(); if (r.error) say(r.error, false); else say('Valid — press Apply to use it', true); }, 250);
     });
     ask({ id: 'json-dialog', title: 'Source (JSON) of the master CV', wide: true,
-      body: [h('p', { class: 'hint' }, 'JSON Resume v1.0.0 plus a few optional extensions; your CVs and translations are in meta.polyglotcv. Edits apply live while the JSON is valid. ', st), ta],
-      buttons: [['close', 'Close', 'primary']], cancel: null });
+      body: [h('p', { class: 'hint' }, 'JSON Resume v1.0.0 plus a few optional extensions; your CVs and translations are in meta.polyglotcv. Nothing changes until you press Apply; Cancel leaves everything as it was. ', st), ta],
+      buttons: [['apply', 'Apply', 'primary']],
+      validate: () => {
+        clearTimeout(t);
+        const r = parse();
+        if (r.error) { say(r.error, false); ta.focus(); return false; }
+        const keep = new Set((r.next.meta.polyglotcv.cvs || []).map((c) => c.id)), gone = cvs().filter((c) => !keep.has(c.id));
+        if (gone.length && !confirm(`Applying this removes ${gone.length} CV${gone.length === 1 ? '' : 's'} (${gone.map((c) => '“' + c.title + '”').join(', ')}) with ${gone.length === 1 ? 'its' : 'their'} tailoring. Remove ${gone.length === 1 ? 'it' : 'them'}?`)) {
+          say('Not applied: your CVs are kept.', false); return false;
+        }
+        doc = r.next;
+        if (!cvs().some((c) => c.id === activeCv)) activeCv = null;
+        refreshAll();
+        return true;
+      } });
   }
   function about() {
     const a = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
@@ -512,6 +528,10 @@
       let how = 'replace';
       if (!isEmpty()) {
         const a = await ask({ title: `Import “${name}”`, text: `Read from ${r.source}. What should it become?`, list: true,
+          body: h('ul', { class: 'hint import-choices' },
+            h('li', null, 'Use as master: the file’s content replaces your master CV’s entries — entries it lacks are removed from the master (your CVs and their tailoring stay).'),
+            h('li', null, 'Add as a new CV: one more CV that prints what the file holds; your master keeps its entries.'),
+            h('li', null, 'Replace everything: the file replaces your master CV and all your CVs.')),
           buttons: [['master', 'Use as master (keep my CVs)'], ['cv', 'Add as a new CV'], ['replace', 'Replace everything', 'danger']] });
         if (!a) return;
         how = a.value;
@@ -631,8 +651,14 @@
     get model() { return C.materialize(doc, activeCv); },
     /** Replaces the master ("Use as master (keep my CVs)"); a CV the model's settings describe is added and shown. */
     set model(m) { const x = C.useAsMaster(doc, m); doc = x.doc; switchTo(x.cvId || activeCv); },
-    /** The master CV as plain JSON Resume (a copy). */
-    get master() { return C.materialize(doc, null); },
+    /** The whole master CV as plain JSON Resume (a copy), sensitive and ◇ data included: never export it (the master
+     * view's exports are `model`). */
+    get master() { return C.materialize(doc, null, { raw: true }); },
+    /** The master's content becomes `model`'s, in place (PCV.cvs.setMasterContent): its settings, the CVs, translations
+     * and the open CV stay; no CV is made. For agents. */
+    setMaster(model, opts) { C.setMasterContent(doc, model, opts); refreshAll(); },
+    /** Edits the master as stored with fn(copy) → new master (PCV.cvs.editMaster); all or nothing; the open CV stays. */
+    editMaster(fn) { C.editMaster(doc, fn); refreshAll(); },
     /** The document itself (master + CVs); after changing it in place call refresh(). Setting it replaces everything. */
     get doc() { return doc; },
     set doc(d) { replaceAll(d); },
