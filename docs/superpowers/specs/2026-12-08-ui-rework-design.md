@@ -98,9 +98,11 @@ label, scope, which layouts print it, print position, translatable or not).
 - First-visit welcome stays (samples offered there).
 
 ## Preview *[call, accepted]*
-- Preview shows the actual PDF of the active CV: the browser's own viewer where it can show PDFs inline (desktop),
-  otherwise pages drawn with PDF.js (lazy-loaded; same-origin on the deployed site; fake worker under `file://`),
-  with scroll and pinch-zoom. National layouts therefore preview correctly everywhere.
+- Preview shows the actual PDF of the active CV, drawn with PDF.js on every device (lazy-loaded; same-origin on the
+  deployed site; inlined in the single-file build; fake worker under `file://`), with scroll and pinch-zoom kept
+  across rebuilds. National layouts therefore preview correctly everywhere. *(Amended 2026-12-09: the browser's own
+  viewer reset to page 1 on every rebuild.)*
+- "Share PDF…" in the Export menu wherever the device can share files.
 - Formats tab keeps each format with its validation; the HTML page becomes "Web page (hResume)" there. Print is
   dropped (the PDF covers it). The warnings strip stays above the preview.
 
