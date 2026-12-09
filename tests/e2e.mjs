@@ -45,7 +45,7 @@ const check = (cond, msg) => { if (!cond) { failures++; console.log('  ✗ ' + m
 
 // 'en-extras': the English sample plus what the samples leave out because a format cannot hold it as such (pronouns,
 // projects, awards, interests, a national phone number), so their round trips stay covered.
-for (const sample of ['en', 'en-extras', 'ar', 'ja', 'ko', 'de', 'us']) {
+for (const sample of ['en', 'en-extras', 'ar', 'ja', 'ko', 'de', 'us', 'all']) {
   console.log(`\n== sample ${sample}`);
   const res = await page.evaluate(async (sample) => {
     const { PCV } = window; const M = PCV.model;
@@ -110,10 +110,19 @@ for (const sample of ['en', 'en-extras', 'ar', 'ja', 'ko', 'de', 'us']) {
 // One true limit is allowed, and only where the name is family-first: Europass keeps a given and a family part and its
 // editor shows them given-first, so a Japanese or Korean name cannot be shown as written there (without the parts it
 // would warn that they are missing instead). Writing these names given-first would be false.
+// The last sample, "Everything", fills every field on purpose: it must show exactly the true warnings listed below, no
+// other, and its files must still validate.
 console.log('\n== samples are warning-free');
 {
   const ALLOWED = { '日本語 — Japanese (履歴書)': [/^Europass CV \(XML\): Europass stores only given and family name parts, not how your full name is written; the Europass editor will display it as “花子 佐藤”\./],
     '한국어 — Korean (표준이력서)': [/^Europass CV \(XML\): Europass stores only given and family name parts, not how your full name is written; the Europass editor will display it as “하린 남궁”\./] };
+  const EVERYTHING = 'Everything (shows format warnings)';
+  const pronouns = 'Europass CV (XML): Europass has no field for pronouns; they are left out of the Europass file.';
+  const EXPECTED = { // the warnings list, and the notes under fields
+    list: [pronouns,
+      'HR Open Standards 4.3 (JSON): HR Open 4.3 has no property for projects or interests; they are kept under the extension keys “x-projects” and “x-interests”, which other HR Open software will ignore.',
+      'HR Open Standards 4.3 (JSON): HR Open has no awards list; awards are exported as certifications of type “award”.'],
+    notes: [pronouns] };
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   await serveFonts(ctx);
   await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
@@ -124,7 +133,7 @@ console.log('\n== samples are warning-free');
   await sp.locator('dialog.ask[open]').waitFor({ timeout: 10000 });
   const offered = await sp.locator('dialog.ask[open] .ask-actions button:not(.ghost)').allInnerTexts();
   await sp.click('dialog.ask[open] button.ghost');
-  check(offered.length >= 6, 'the Samples dialog offers ' + offered.length + ' samples');
+  check(offered.length >= 7 && offered.at(-1) === EVERYTHING, 'the Samples dialog offers ' + offered.length + ' samples, “Everything” last');
   for (const label of offered) {
     await sp.evaluate(() => { window.PCV.app.doc = window.PCV.model.empty(); });
     await sp.waitForFunction(() => !/Typesetting/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 60000 });
@@ -156,6 +165,13 @@ console.log('\n== samples are warning-free');
         invalid,
       };
     });
+    if (label === EVERYTHING) {
+      const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+      check(settled && same(r.list, EXPECTED.list) && same(r.notes, EXPECTED.notes) && !r.invalid.length,
+        `${label} — ${r.name} in ${r.layout} (${r.status}): exactly the expected ${EXPECTED.list.length} warnings (${EXPECTED.notes.length} under a field), every file valid` +
+        (same(r.list, EXPECTED.list) && same(r.notes, EXPECTED.notes) && !r.invalid.length ? '' : '\n      ' + [...r.list.map((x) => 'list: ' + x), ...r.notes.map((x) => 'field: ' + x), ...r.invalid.map((x) => 'invalid: ' + x)].join('\n      ')));
+      continue;
+    }
     const allowed = (x) => (ALLOWED[label] || []).some((re) => re.test(x));
     r.list.concat(r.notes).filter(allowed).forEach((x) => console.log('    (allowed, a true limit) ' + x));
     const all = [...r.list.filter((x) => !allowed(x)).map((x) => 'list: ' + x), ...r.notes.filter((x) => !allowed(x)).map((x) => 'field: ' + x), ...r.invalid.map((x) => 'invalid: ' + x)];
@@ -411,7 +427,7 @@ check(mcp.jrValid === true && mcp.pdf === 'JVBERi0x' && mcp.annotated >= 5, 'Web
   else {
     const docs = await page.evaluate(() => {
       const { PCV } = window, out = {};
-      for (const k of ['en', 'ar', 'ja', 'ko', 'de', 'us']) {
+      for (const k of ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all']) {
         PCV.app.doc = PCV.model.sample(k);
         const d = PCV.app.doc;
         d.meta.polyglotcv.i18n = { 'fr': { 'basics.summary': { text: 'Résumé', from: d.basics.summary } } };
@@ -1430,7 +1446,7 @@ if (process.env.PCV_PAGE) {
 // Optional PDF/A validation: PDFA_CHECK=/path/to/checker (called as `checker file.pdf`, exit 0 = compliant), e.g. a veraPDF wrapper.
 if (process.env.PDFA_CHECK) {
   const { spawnSync } = await import('node:child_process');
-  for (const f of ['en/resume.pdf', 'ar/resume.pdf', 'ja/resume.pdf', 'ko/resume.pdf', 'de/resume.pdf', 'us/resume.pdf', 'torture.pdf', 'exported.pdf', 'exported-rirekisho.pdf', 'no-language.pdf'].map((n) => join(out, n)).concat(layoutPdfs).filter(existsSync)) {
+  for (const f of ['en/resume.pdf', 'ar/resume.pdf', 'ja/resume.pdf', 'ko/resume.pdf', 'de/resume.pdf', 'us/resume.pdf', 'all/resume.pdf', 'en-extras/resume.pdf', 'torture.pdf', 'exported.pdf', 'exported-rirekisho.pdf', 'no-language.pdf'].map((n) => join(out, n)).concat(layoutPdfs).filter(existsSync)) {
     const r = spawnSync(process.env.PDFA_CHECK, [f], { encoding: 'utf8' });
     check(r.status === 0, `PDF/A-3u valid: ${f.slice(out.length + 1)}` + (r.status ? '\n' + r.stdout.trim() : ''));
   }

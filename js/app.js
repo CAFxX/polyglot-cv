@@ -7,7 +7,7 @@
   const PCV = window.PCV, U = PCV.util, M = PCV.model, C = PCV.cvs, { h } = PCV.editor;
   const ACTIVE = C.STORAGE_KEY + ':active'; // the CV last viewed in this browser
   const FORMAT_IDS = ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume'];
-  const SAMPLES = [['en', 'English (Vietnamese name, UK)'], ['ar', 'العربية — Arabic (RTL)'], ['ja', '日本語 — Japanese (履歴書)'], ['ko', '한국어 — Korean (표준이력서)'], ['de', 'Deutsch — German (Lebenslauf)'], ['us', 'English — US federal resume']];
+  const SAMPLES = [['en', 'English (Vietnamese name, UK)'], ['ar', 'العربية — Arabic (RTL)'], ['ja', '日本語 — Japanese (履歴書)'], ['ko', '한국어 — Korean (표준이력서)'], ['de', 'Deutsch — German (Lebenslauf)'], ['us', 'English — US federal resume'], ['all', 'Everything (shows format warnings)']];
   const LOCALES = ['en', 'en-GB', 'en-US', 'en-IN', 'en-NG', 'ar', 'ar-EG', 'bn', 'de', 'el', 'es', 'es-MX', 'fa', 'fr', 'he', 'hi', 'id', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'pt-BR', 'ru', 'sv', 'sw', 'ta', 'th', 'tr', 'uk', 'ur', 'vi', 'yo', 'zh-Hans', 'zh-Hant'];
   const $ = (s) => document.querySelector(s);
 

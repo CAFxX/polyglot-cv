@@ -296,6 +296,48 @@
       languages: [{ language: 'English', code: 'en', native: true }, { language: 'Spanish', code: 'es', native: true }],
       meta: { polyglotcv: { locale: 'en-US', paper: 'Letter', layout: 'us-federal' } },
     },
+    // Every field the app has (but a photo), to look around with. Some of it no format can hold as such, so this sample
+    // shows those warnings on purpose; London numbers come from Ofcom's drama range 020 7946 0000–0999.
+    all: {
+      basics: {
+        name: 'Robin Ashford', givenName: 'Robin', familyName: 'Ashford', altName: 'Ρόμπιν Άσφορντ', nameReading: 'ロビン アシュフォード', pronouns: 'they/them',
+        label: 'Urban Data Analyst', email: 'robin.ashford@example.com', phone: '+44 20 7946 0123', url: 'https://robin.example.com',
+        summary: 'Data analyst for city transport and housing, eight years in local government and a planning consultancy.\n\n- Open data and reproducible analysis\n- Plain-language reports for councillors and residents',
+        location: { address: 'Flat 2, 10 Example Street', postalCode: 'ZZ1 0AA', city: 'London', region: 'Greater London', countryCode: 'GB', addressReading: 'イグザンプル ストリート' },
+        contactAddress: { postalCode: 'ZZ2 0BB', address: '4 Sample Mews, London', addressReading: 'サンプル ミューズ', phone: '+44 20 7946 0456', email: 'robin.post@example.com' },
+        profiles: [{ network: 'Code hosting', username: 'robin-ashford', url: 'https://code.example.com/robin-ashford' }],
+        birthDate: '1990-03-14', nationalities: ['GB', 'IE'], gender: 'Non-binary',
+        application: {
+          position: 'Senior Data Analyst', announcementNumber: 'EX-2026-0042', applicantType: 'experienced', citizenship: 'British and Irish citizen',
+          federalStatus: 'Not a current federal employee', veteransPreference: 'None',
+          motivation: 'I want to make transport data useful to the people who use the buses.', selfPR: 'I turn messy data into decisions people can check.',
+          requests: 'Hybrid working, two days in the office.', expertise: 'Built the council’s open bus-reliability dashboard.',
+          resourcefulness: 'Replaced a paid reporting tool with a small open-source pipeline.', challenge: 'Cut the time to publish monthly figures from ten days to two.',
+          collaboration: 'Ran a joint data group with three neighbouring councils.',
+        },
+      },
+      work: [
+        { name: 'Example City Council', department: 'Transport Planning', position: 'Data Analyst', employmentType: 'Full-time', category: 'Data analysis', location: 'London, United Kingdom', url: 'https://council.example.org', startDate: '2021-05', startNote: 'Joined', description: 'Local authority, 4,000 staff', summary: 'Analysis of bus, cycling and road-safety data for the transport committee.', highlights: ['Published the open bus-reliability dashboard', 'Trained 30 colleagues in reproducible analysis'], hoursPerWeek: 37, payGrade: 'Grade 8', salary: '£48,000 per year', supervisor: { name: 'Jordan Example', phone: '+44 20 7946 0789', mayContact: 'yes' }, occupationCode: '2511' },
+        { name: 'Sample Planning Partners', position: 'Junior Analyst', employmentType: 'Full-time', location: 'Manchester, United Kingdom', startDate: '2018-09', endDate: '2021-04', endNote: 'Left to join the council', highlights: ['Housing-need models for six local plans'], hoursPerWeek: 40 },
+      ],
+      education: [
+        { institution: 'University of Example', location: 'Leeds, United Kingdom', url: 'https://university.example.ac.uk', area: 'Geography', studyType: 'BSc', level: 'bachelor', status: 'completed', startDate: '2009-09', endDate: '2012-06', score: 'First-class honours', credits: '360 credits', courses: ['Spatial statistics', 'Urban geography'], summary: 'Dissertation on bus routes and school attendance.' },
+        { institution: 'Example Data Academy', area: 'Data engineering bootcamp', level: 'nonFormal', status: 'completed', startDate: '2019-01', endDate: '2019-03', credits: '120 hours' },
+      ],
+      skills: [{ name: 'Data analysis', level: 'Advanced', keywords: ['R', 'Python', 'SQL', 'QGIS'] }],
+      languages: [
+        { language: 'English', code: 'en', native: true },
+        { language: 'Irish', code: 'ga', fluency: 'Intermediate', cefr: { listening: 'B1', reading: 'B2', spokenInteraction: 'B1', spokenProduction: 'B1', writing: 'A2' } },
+      ],
+      certificates: [{ name: 'Certified Example Data Professional', issuer: 'Example Data Institute', number: 'EDP-004211', date: '2022-11-04', url: 'https://certs.example.org/edp-004211' }],
+      projects: [{ name: 'Open bus-reliability dashboard', entity: 'Example City Council', roles: ['Lead developer'], url: 'https://buses.example.org', startDate: '2022-01', endDate: '2022-09', description: 'Monthly reliability figures for every route, published as open data.', highlights: ['Used by 12,000 residents a month'], keywords: ['R', 'Shiny'] }],
+      awards: [{ title: 'Open Data Award', awarder: 'Example Open Data Society', date: '2023-06', summary: 'For the bus-reliability dashboard.' }],
+      publications: [{ name: 'Measuring bus reliability with open data', publisher: 'Example Journal of Transport Analysis', releaseDate: '2023-02', url: 'https://journal.example.org/2023/bus-reliability', summary: 'A method any council can reuse.' }],
+      volunteer: [{ organization: 'Example Coding Club', position: 'Volunteer mentor', url: 'https://club.example.org', startDate: '2019', summary: 'Weekly data sessions for teenagers.', highlights: ['Mentored 40 students'] }],
+      interests: [{ name: 'Cycling', keywords: ['route mapping'] }, { name: 'Choir singing' }],
+      references: [{ name: 'Jordan Example, Head of Transport Planning, Example City Council', reference: 'Robin makes complicated data clear and trustworthy.' }],
+      meta: { polyglotcv: { locale: 'en-GB' } },
+    },
   };
 
   PCV.model = { SECTION_ORDER, ARRAYS, defaults, entryPath, empty, normalize, imported, forExport, isFullDate, needsScheme, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']) };
