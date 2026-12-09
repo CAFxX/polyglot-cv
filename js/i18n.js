@@ -47,6 +47,8 @@
     return Object.assign({}, TABLE.en, baseLabels(s.locale), s.headings || {});
   }
   const hasBuiltIn = (locale) => baseLabels(locale) !== TABLE.en || /^en\b/i.test(locale || 'en');
+  /** Language of the built-in labels used for `locale` ('en' when they fall back to English). */
+  const labelLang = (locale) => Object.keys(TABLE).find((k) => TABLE[k] === baseLabels(locale)) || 'en';
 
-  window.PCV.i18n = { KEYS, TABLE, labels, baseLabels, hasBuiltIn };
+  window.PCV.i18n = { KEYS, TABLE, labels, baseLabels, hasBuiltIn, labelLang };
 })();

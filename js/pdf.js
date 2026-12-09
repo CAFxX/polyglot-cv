@@ -283,6 +283,18 @@
     catch (e) { return Array.from(s); }
   };
 
+  /** The text a glyph stands for in the PDF (its ToUnicode entry). No-break spaces (NBSP, figure space, narrow NBSP)
+   *  keep words together on the page; in the text they are a plain space, so that text extraction (and the dumbest
+   *  résumé parser) sees words separated by real spaces. A glyph that stands for no character (a mark the font adds,
+   *  such as an Arabic dot) is a WORD JOINER: invisible text, never a stray control character. */
+  const NB_SPACES = new Set([0xA0, 0x2007, 0x202F]), NO_TEXT = 0x2060;
+  const plainSpace = (g) => {
+    const cps = g.codePoints || [];
+    if (!cps.length) return Object.create(g, { codePoints: { value: [NO_TEXT] } });
+    return cps.some((c) => NB_SPACES.has(c)) ? Object.create(g, { codePoints: { value: cps.map((c) => (NB_SPACES.has(c) ? 0x20 : c)) } }) : g;
+  };
+  const noText = (g) => g.codePoints.length === 1 && g.codePoints[0] === NO_TEXT;
+
   /* ---------------- Typesetter ---------------- */
   class Typesetter {
     constructor(doc, faces, fallbacks, locale) {
@@ -391,21 +403,23 @@
       }
       if (cur) pushLine(cur.a, cur.b);
       const out = lines.map(([a, b]) => {
+        const end = b;
         while (b > a && RE_SPACE.test(cps[b - 1])) b--;
+        const trail = b < end && RE_BREAK_SPACE.test(cps[b]); // the line broke at a space (drawn, invisible, so the text keeps it)
         const runs = []; let i = a;
         while (i < b) {
           let j = i + 1; while (j < b && levels[j] === levels[i] && meta[j] === meta[i] && fonts[j] === fonts[i]) j++;
           const st = styleOf(i);
           const text = cps.slice(i, j).join('');
           const sh = this.shape(fonts[i], text, levels[i] % 2 === 1);
-          runs.push({ text, font: fonts[i], size: st.size, color: st.color, tracking: st.tracking || 0, link: st.link, fake: BOLD.has(st.face) && this.fakeBold.has(fonts[i]), level: levels[i], shaped: sh, width: (sh.adv * st.size) / sh.upm + (st.tracking || 0) * sh.glyphs.length });
+          runs.push({ text, font: fonts[i], size: st.size, color: st.color, tracking: st.tracking || 0, link: st.link, fake: BOLD.has(st.face) && this.fakeBold.has(fonts[i]), level: levels[i], shaped: sh, width: (sh.adv * st.size) / sh.upm + (st.tracking || 0) * sh.glyphs.length, order: runs.length });
           i = j;
         }
         const maxSize = Math.max(...runs.map((r) => r.size), 0) || Math.max(...spans.map((s) => s.size));
         const vis = reorderRuns(runs), ed = PCV.micro.edges(vis);
         // The characters at the line's visual edges hang into the margins (right-to-left runs mirror the tables).
         const edge = (e) => (e && protrude ? this.protrudeAt(e.ch, e.run.font, e.run.size, e.side) : 0);
-        return { runs: vis, width: runs.reduce((s, r) => s + r.width, 0), size: maxSize, height: maxSize * lead, protL: edge(ed.left), protR: edge(ed.right) };
+        return { runs: vis, width: runs.reduce((s, r) => s + r.width, 0), size: maxSize, height: maxSize * lead, protL: edge(ed.left), protR: edge(ed.right), trail, rtl: base === 1 };
       });
       return { lines: out, height: out.reduce((s, l) => s + l.height, 0) };
     }
@@ -416,7 +430,20 @@
       const baseline = top - (line.height - line.size) / 2 - line.size * 0.8;
       const atRight = (align === 'end') !== (dir === 'rtl'), pl = line.protL || 0, pr = line.protR || 0;
       let x = align === 'center' ? (box.x0 + box.x1 - line.width + pr - pl) / 2 : atRight ? box.x1 - line.width + pr : box.x0 - pl;
-      for (const r of line.runs) { this.drawRun(page, r, x, baseline); x += r.width; }
+      const xs = line.runs.map((r) => { const at = x; x += r.width; return at; });
+      const tg = this.tagger, kids = [];
+      const draw = () => {
+        line.runs.forEach((r, i) => { if (tg) tg.lastKid = null; this.drawRun(page, r, xs[i], baseline); if (tg && tg.lastKid) kids.push([tg.lastKid, r.order ?? i]); });
+        if (tg && kids.some(([, o], i) => i && o < kids[i - 1][1])) tg.reorder(kids);
+        // the space the line broke at, at the line's logical end (no ink): extracted text keeps its word break
+        const last = line.runs.reduce((a, r) => (!a || (r.order ?? 0) > (a.order ?? 0) ? r : a), null);
+        if (line.trail && last) {
+          const font = this.covers(last.font, 32) ? last.font : this.faces.serif, sh = this.shape(font, ' ', last.level % 2 === 1), w = (sh.adv * last.size) / sh.upm;
+          const left = Math.min(...xs), right = xs.length ? xs[xs.length - 1] + line.runs[xs.length - 1].width : left;
+          this.drawRun(page, { text: ' ', font, size: last.size, color: last.color, tracking: 0, level: last.level, shaped: sh, width: w, trail: true }, line.rtl ? left - w : right, baseline);
+        }
+      };
+      if (this.tagger) this.tagger.line(draw); else draw();
       this.inkBottom = Math.min(this.inkBottom, baseline - line.size * 0.22); // lowest descender drawn (for layouts)
       return baseline;
     }
@@ -429,8 +456,12 @@
       // get ActualText so copy/paste yields logical text. RTL runs are reordered by viewers from ToUnicode.
       const glyphText = glyphs.map((g) => String.fromCodePoint(...(g.codePoints || []))).join('');
       const actual = r.level % 2 === 0 && (glyphText !== r.text || positions.some((p) => p.xOffset || p.yOffset));
-      const ops = [pushGraphicsState()];
-      if (actual) ops.push(PDFOperator.of(Op.BeginMarkedContentSequence, [PDFName.of('Span'), this.doc.context.obj({ ActualText: PDFHexString.fromText(r.text) })]));
+      // Tagged: the run is marked content of the open element (a Link of its own when it is a link), or an artifact.
+      const tg = this.tagger, link = tg && r.link && !tg.artifacts ? tg.link(page, null, r.text) : null;
+      const ops = [];
+      if (tg) ops.push(tg.begin(page, actual ? r.text : null, link));
+      ops.push(pushGraphicsState());
+      if (actual && !tg) ops.push(PDFOperator.of(Op.BeginMarkedContentSequence, [PDFName.of('Span'), this.doc.context.obj({ ActualText: PDFHexString.fromText(r.text) })]));
       ops.push(setFillingRgbColor(c[0], c[1], c[2]));
       // Synthetic bold for scripts whose font has no bold weight: fill + stroke the outlines.
       if (r.fake) ops.push(PDFLib.setStrokingRgbColor(c[0], c[1], c[2]), PDFLib.setLineWidth(r.size * 0.035));
@@ -440,10 +471,22 @@
       ops.push(setTextMatrix(1, 0, 0, 1, x, y));
       let pen = x, arr = [], cur = null;
       const flush = () => { if (arr.length) { ops.push(PDFOperator.of(Op.ShowTextAdjusted, [this.doc.context.obj(arr)])); arr = []; } };
+      // one font instance per word where possible: a word split between instances reads as pieces to text extraction
+      const inst = this.wordInstances(r.font, glyphs), marks = [];
       for (let i = 0; i < glyphs.length; i++) {
-        const g = glyphs[i], p = positions[i];
+        const g = plainSpace(glyphs[i]), p = positions[i];
         if (!g.id) { this.missing = true; pen += p.xAdvance * scale + r.tracking; flush(); ops.push(setTextMatrix(1, 0, 0, 1, pen, y)); continue; } // PDF/A forbids drawing .notdef
-        const font = this.instanceFor(r.font, g);
+        const font = inst[i] || this.instanceFor(r.font, g);
+        if (noText(g)) {
+          const hex = this.encode(font, g);
+          // a glyph that stands for no character (an Arabic dot, a hamza drawn as a mark): drawn after the run, so that
+          // the characters of the run stay one unbroken sequence for text extraction; the flow skips it
+          marks.push([font, hex, pen + p.xOffset * scale, y + p.yOffset * scale]);
+          const skip = -((p.xAdvance * scale + r.tracking) * 1000) / r.size;
+          if (Math.abs(skip) > 0.01) arr.push(Math.round(skip * 100) / 100);
+          pen += p.xAdvance * scale + r.tracking;
+          continue;
+        }
         if (font !== cur) { flush(); page.setFont(font); ops.push(setFontAndSize(page.fontKey, r.size)); cur = font; }
         const hex = this.encode(font, g);
         if (p.xOffset || p.yOffset) {
@@ -459,28 +502,71 @@
         pen += p.xAdvance * scale + r.tracking;
       }
       flush();
-      ops.push(endText()); if (actual) ops.push(PDFOperator.of(Op.EndMarkedContent)); ops.push(popGraphicsState());
+      ops.push(endText()); if (actual && !tg) ops.push(PDFOperator.of(Op.EndMarkedContent)); ops.push(popGraphicsState());
+      if (tg) ops.push(tg.end());
+      if (marks.length) {
+        // The marks without characters: no text of their own, so (tagged) an artifact beside the text they dot.
+        if (tg) ops.push(tg.artifactOp(this.doc.context));
+        ops.push(pushGraphicsState(), setFillingRgbColor(c[0], c[1], c[2]));
+        if (r.fake) ops.push(PDFLib.setStrokingRgbColor(c[0], c[1], c[2]), PDFLib.setLineWidth(r.size * 0.035));
+        ops.push(beginText());
+        if (r.fake) ops.push(PDFLib.setTextRenderingMode(PDFLib.TextRenderingMode.FillAndOutline));
+        cur = null;
+        for (const [font, hex, mx, my] of marks) {
+          if (font !== cur) { page.setFont(font); ops.push(setFontAndSize(page.fontKey, r.size)); cur = font; }
+          ops.push(setTextMatrix(1, 0, 0, 1, mx, my), showText(hex));
+        }
+        ops.push(endText(), popGraphicsState());
+        if (tg) ops.push(tg.end());
+      }
       page.pushOperators(...ops);
-      if (r.link) {
+      if (r.link && !(tg && tg.artifacts)) {
         const ctx = this.doc.context;
         const annot = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [x, y - r.size * 0.22, x + r.width, y + r.size * 0.82], F: 4, Border: [0, 0, 0], A: { Type: 'Action', S: 'URI', URI: PDFString.of(asciiURI(r.link)) } })); // F 4 = print (PDF/A)
         page.node.addAnnot(annot);
+        if (link) tg.links[tg.links.length - 1].annot = annot;
       }
+    }
+    /** Font instances for the glyphs of a run, chosen per word (between spaces): an instance in which every glyph of the
+     *  word keeps its own text (see instanceFor), so that no word changes font midway. → array (null: glyph by glyph). */
+    wordInstances(font, glyphs) {
+      const out = new Array(glyphs.length).fill(null), list = this.instanceList(font);
+      const isSpace = (g) => (g.codePoints || []).some((c) => c === 32 || NB_SPACES.has(c));
+      for (let a = 0; a < glyphs.length;) {
+        let b = a; while (b < glyphs.length && !isSpace(glyphs[b])) b++; // the word is [a, b)
+        const want = new Map(); let ok = b - a > 1;
+        for (let i = a; ok && i < b; i++) {
+          const g = glyphs[i]; if (!g.id) continue;
+          const w = String(plainSpace(g).codePoints || []);
+          if (want.has(g.id) && want.get(g.id) !== w) ok = false; // one glyph, two texts in one word: glyph by glyph
+          want.set(g.id, w);
+        }
+        if (ok) {
+          const inst = list.find((x) => [...want].every(([id, w]) => { const v = x.cps.get(id); return v === undefined || v === w; })) || this.newInstance(font);
+          for (const [id, w] of want) inst.cps.set(id, w);
+          for (let i = a; i < b; i++) out[i] = inst.font;
+          // the space after the word too, when it can (no font change between words)
+          const sp = glyphs[b];
+          if (sp && sp.id) { const w = String(plainSpace(sp).codePoints || []), v = inst.cps.get(sp.id); if (v === undefined || v === w) { inst.cps.set(sp.id, w); out[b] = inst.font; } }
+        }
+        a = b + 1;
+      }
+      return out;
+    }
+    instanceList(font) { let list = this.instances.get(font); if (!list) { list = [{ font, cps: new Map() }]; this.instances.set(font, list); } return list; }
+    newInstance(font) {
+      const emb = new PDFLib.CustomFontSubsetEmbedder(font.embedder.font, font.embedder.fontData);
+      const f = PDFLib.PDFFont.of(this.doc.context.nextRef(), this.doc, emb);
+      this.doc.fonts.push(f);
+      const inst = { font: padGlyphs(f), cps: new Map() };
+      this.instanceList(font).push(inst);
+      return inst;
     }
     /** A PDF font maps each glyph to ONE text string (ToUnicode). When a glyph must stand for different characters
      *  (shared Arabic skeletons, for instance), use another embedded instance of the same font for that occurrence. */
     instanceFor(font, glyph) {
-      let list = this.instances.get(font);
-      if (!list) { list = [{ font, cps: new Map() }]; this.instances.set(font, list); }
       const want = String(glyph.codePoints || []);
-      let inst = list.find((i) => { const v = i.cps.get(glyph.id); return v === undefined || v === want; });
-      if (!inst) {
-        const emb = new PDFLib.CustomFontSubsetEmbedder(font.embedder.font, font.embedder.fontData);
-        const f = PDFLib.PDFFont.of(this.doc.context.nextRef(), this.doc, emb);
-        this.doc.fonts.push(f);
-        inst = { font: padGlyphs(f), cps: new Map() };
-        list.push(inst);
-      }
+      const inst = this.instanceList(font).find((i) => { const v = i.cps.get(glyph.id); return v === undefined || v === want; }) || this.newInstance(font);
       inst.cps.set(glyph.id, want);
       return inst.font;
     }
@@ -491,12 +577,172 @@
     }
   }
 
+  /* ---------------- Tagged PDF (PDF/UA-1, PDF/A-3a, WTPDF 1.0) ----------------
+   * The logical structure is built while the layout draws: a layout opens elements (Sect, H1…H6, P, L/LI/Lbl/LBody,
+   * Table/TR/TH/TD, Figure, …) around what it draws, and every text run drawn inside one becomes a marked-content
+   * sequence (BDC/EMC with an MCID) owned by it. Whatever else is drawn on a page (rules, frames, shading) and whatever a
+   * layout draws inside tag.artifact() (page numbers, running footers, a repeated table header) is an Artifact.
+   * Text drawn where no element takes content directly gets a P of its own (one per line), so nothing is ever untagged. */
+  const GROUPING = new Set(['Document', 'Part', 'Art', 'Sect', 'Div', 'L', 'LI', 'Table', 'THead', 'TBody', 'TFoot', 'TR', 'TOC', 'TOCI', 'Index', 'NonStruct', 'Private']);
+  const KEEP_EMPTY = new Set(['TD', 'TH']); // a table keeps its blank cells (regular rows and columns)
+  const DRAWS = ['drawLine', 'drawRectangle', 'drawSquare', 'drawEllipse', 'drawCircle', 'drawSvgPath', 'drawImage'];
+  class Tagger {
+    constructor() {
+      this.root = { type: 'Document', attrs: {}, kids: [], parent: null };
+      this.stack = [this.root]; this.artifacts = 0; this.mcids = new Map(); this.links = []; this.figure = null;
+    }
+    get cur() { return this.stack[this.stack.length - 1]; }
+    /** A detached element; it joins the element open when it is first entered (tag.into) or opened. */
+    node(type, attrs) { return { type, attrs: Object.assign({}, attrs || {}), kids: [], parent: null }; }
+    attach(n) { if (!n.parent) { n.parent = this.cur; this.cur.kids.push(n); } return n; }
+    open(type, attrs) { const n = this.attach(this.node(type, attrs)); this.stack.push(n); return n; }
+    close(n) { const i = n ? this.stack.lastIndexOf(n) : this.stack.length - 1; if (i > 0) this.stack.length = i; }
+    /** Run fn inside a new element of `type` (child of the open one). */
+    el(type, attrs, fn) { const n = this.open(type, attrs); try { return fn ? fn(n) : n; } finally { this.close(n); } }
+    /** Run fn inside element n (made earlier with node(), e.g. when a layout prepares rows it draws later). */
+    into(n, fn) { if (!n) return fn(); this.attach(n); this.stack.push(n); try { return fn(n); } finally { this.close(n); } }
+    /** Run fn with everything it draws marked as an artifact (o: { type: 'Pagination' | 'Layout' | …, subtype }). */
+    artifact(fn, o) { const prev = this.artKind; this.artifacts++; this.artKind = o || prev; try { return fn(); } finally { this.artifacts--; this.artKind = prev; } }
+    /** Element that takes text directly (one per line where the open element only groups others). */
+    line(fn) {
+      if (this.artifacts || !GROUPING.has(this.cur.type)) return fn();
+      return this.el(this.cur.type === 'LI' ? 'LBody' : 'P', null, fn);
+    }
+    /** Next MCID on `page` for the open element (or for `owner`). */
+    content(page, owner) {
+      let n = owner || this.cur;
+      if (GROUPING.has(n.type)) n = this.attach(this.node(n.type === 'LI' ? 'LBody' : 'P'));
+      let list = this.mcids.get(page); if (!list) this.mcids.set(page, list = []);
+      const mcid = list.length, kid = { mcid, page, parent: n }; list.push(n); n.kids.push(kid);
+      this.lastKid = n.type === 'Link' && n.kids.length === 1 ? n : kid;
+      return { mcid, node: n };
+    }
+    /** Marked-content operators opening a run on `page`: artifact, or real content with an MCID (+ ActualText). */
+    begin(page, actualText, owner) {
+      const { PDFOperator, PDFOperatorNames: Op, PDFName, PDFHexString } = PDFLib, ctx = page.doc.context;
+      if (this.artifacts) return this.artifactOp(ctx);
+      const { mcid, node } = this.content(page, owner);
+      const props = { MCID: mcid };
+      if (actualText) props.ActualText = PDFHexString.fromText(actualText);
+      return PDFOperator.of(Op.BeginMarkedContentSequence, [PDFName.of(/^H\d$|^(P|Span|Lbl|LBody|TD|TH|Link|Figure|Caption|Note|Quote)$/.test(node.type) ? node.type : 'Span'), ctx.obj(props)]);
+    }
+    artifactOp(ctx) {
+      const { PDFOperator, PDFOperatorNames: Op, PDFName } = PDFLib, k = this.artKind;
+      if (!k) return PDFOperator.of(Op.BeginMarkedContent, [PDFName.of('Artifact')]);
+      return PDFOperator.of(Op.BeginMarkedContentSequence, [PDFName.of('Artifact'), ctx.obj(Object.assign({ Type: k.type || 'Layout' }, k.subtype ? { Subtype: k.subtype } : {}))]);
+    }
+    end() { return PDFLib.PDFOperator.of(PDFLib.PDFOperatorNames.EndMarkedContent); }
+    /** The runs of a line are drawn left to right (as PDF readers expect of right-to-left text too); their content
+     *  items are put back in reading order in the structure. kids: [[kid, logical index]] in drawing order. */
+    reorder(kids) {
+      const groups = new Map();
+      for (const [k, at] of kids) { const p = k.parent; if (!groups.has(p)) groups.set(p, []); groups.get(p).push([k, at]); }
+      for (const [p, list] of groups) {
+        const slots = list.map(([k]) => p.kids.indexOf(k)).filter((i) => i >= 0).sort((a, b) => a - b);
+        if (slots.length !== list.length) continue;
+        list.slice().sort((a, b) => a[1] - b[1]).forEach(([k], i) => { p.kids[slots[i]] = k; });
+      }
+    }
+    /** A link annotation drawn for text of `owner`: it nests in a Link element with that text (PDF/UA 7.18.5). */
+    link(page, annot, text) { const n = this.attach(this.node('Link')); this.links.push({ node: n, page, annot, text }); return n; }
+    /** Watch a new page: everything pdf-lib draws on it (rules, frames, fills, images) is an artifact unless it is drawn
+     *  for a Figure (tag.figure). */
+    page(pg) {
+      const tg = this;
+      for (const k of DRAWS) {
+        const orig = pg[k];
+        pg[k] = function (...a) {
+          const fig = k === 'drawImage' && tg.figure && !tg.artifacts ? tg.figure : null;
+          pg.pushOperators(fig ? tg.begin(pg, null, fig) : tg.artifactOp(pg.doc.context));
+          try { return orig.apply(this, a); } finally { pg.pushOperators(tg.end()); }
+        };
+      }
+      return pg;
+    }
+    /** Drop elements without content (a blank table cell stays), then renumber headings so that none skips a level
+     *  (PDF/UA-1 7.4.2): the first is H1 and each is at most one level below the one before. */
+    normalize() {
+      const prune = (n) => { n.kids = n.kids.filter((k) => !k.type || (prune(k), k.kids.length || KEEP_EMPTY.has(k.type))); };
+      prune(this.root);
+      let prev = 0;
+      const walk = (n) => n.kids.forEach((k) => {
+        if (!k.type) return;
+        const h = /^H([1-6])$/.exec(k.type);
+        if (h) { const lv = Math.min(+h[1], prev + 1); k.type = 'H' + lv; prev = lv; }
+        walk(k);
+      });
+      walk(this.root);
+      return this.root;
+    }
+    /** For tests: [type, ...kids] with MCIDs as numbers and link annotations as 'OBJR'. */
+    outline(n = this.root) { return [n.type, ...n.kids.map((k) => (k.type ? this.outline(k) : k.annot ? 'OBJR' : k.mcid))]; }
+    /** Write the structure tree (StructTreeRoot, ParentTree, MarkInfo, StructParent(s), Tabs) into the document. */
+    finalize(doc, pages) {
+      const { PDFName, PDFString, PDFHexString, PDFNumber } = PDFLib, c = doc.context;
+      this.links.forEach((l) => l.node.kids.push({ annot: l.annot, page: l.page }));
+      this.normalize();
+      const refs = new Map(), all = [];
+      const collect = (n) => { refs.set(n, c.nextRef()); all.push(n); n.kids.forEach((k) => k.type && collect(k)); };
+      collect(this.root);
+      const rootRef = c.nextRef();
+      for (const n of all) {
+        const first = n.kids.find((k) => !k.type);
+        const pg = first && first.page;
+        const K = n.kids.map((k) => {
+          if (k.type) return refs.get(k);
+          if (k.annot) return c.obj({ Type: 'OBJR', Obj: k.annot, Pg: k.page.ref });
+          return k.page === pg ? PDFNumber.of(k.mcid) : c.obj({ Type: 'MCR', Pg: k.page.ref, MCID: k.mcid });
+        });
+        const d = c.obj({ Type: 'StructElem', S: n.type, P: n.parent ? refs.get(n.parent) : rootRef, K });
+        if (pg) d.set(PDFName.of('Pg'), pg.ref);
+        const a = n.attrs;
+        if (a.lang) d.set(PDFName.of('Lang'), PDFString.of(a.lang));
+        if (a.alt) d.set(PDFName.of('Alt'), PDFHexString.fromText(a.alt));
+        if (a.actualText) d.set(PDFName.of('ActualText'), PDFHexString.fromText(a.actualText));
+        if (a.title) d.set(PDFName.of('T'), PDFHexString.fromText(a.title));
+        if (a.A) d.set(PDFName.of('A'), c.obj(a.A));
+        c.assign(refs.get(n), d);
+      }
+      // Parent tree: page i (StructParents i) → its MCIDs' elements; then one key per link annotation (StructParent).
+      const nums = [];
+      pages.forEach((p, i) => {
+        p.node.set(PDFName.of('Tabs'), PDFName.of('S'));
+        const list = this.mcids.get(p);
+        if (!list) return;
+        p.node.set(PDFName.of('StructParents'), PDFNumber.of(i));
+        nums.push(PDFNumber.of(i), c.obj(list.map((n) => refs.get(n))));
+      });
+      let key = pages.length;
+      for (const l of this.links) {
+        const ad = c.lookup(l.annot);
+        ad.set(PDFName.of('StructParent'), PDFNumber.of(key));
+        ad.set(PDFName.of('Contents'), PDFHexString.fromText(l.text));
+        nums.push(PDFNumber.of(key++), refs.get(l.node));
+      }
+      c.assign(rootRef, c.obj({ Type: 'StructTreeRoot', K: [refs.get(this.root)], ParentTree: c.obj({ Nums: nums }), ParentTreeNextKey: key }));
+      doc.catalog.set(PDFName.of('StructTreeRoot'), rootRef);
+      doc.catalog.set(PDFName.of('MarkInfo'), c.obj({ Marked: true }));
+    }
+  }
+  /** Column spans of a ruled table whose rows are given as cell widths: the columns are every cell edge of every row
+   *  (so that rows and columns are regular, as PDF/UA asks). → [[colSpan per cell] per row] */
+  function tableSpans(rows, eps = 0.5) {
+    const edges = [];
+    rows.forEach((r) => { let x = 0; r.forEach((w) => { x += w; if (!edges.some((e) => Math.abs(e - x) < eps)) edges.push(x); }); });
+    edges.sort((a, b) => a - b);
+    const col = (x) => edges.findIndex((e) => Math.abs(e - x) < eps);
+    return rows.map((r) => { let x = 0, at = 0; return r.map((w) => { x += w; const to = col(x) + 1, n = to - at; at = to; return n; }); });
+  }
+
   /** For tests: a Typesetter with the built-in faces only (Latin, Greek, Cyrillic; no downloads). */
-  api._typesetter = async (locale = 'en') => {
+  api._typesetter = async (locale = 'en', o = {}) => {
     const doc = await PDFLib.PDFDocument.create(); doc.registerFontkit(window.fontkit);
     const faces = {}; for (const k of Object.keys(BASE_FACES)) faces[k] = await embed(doc, getBaseBytes()[k]);
-    return new Typesetter(doc, faces, [], locale);
+    const T = new Typesetter(doc, faces, [], locale);
+    if (o.tagged) T.tagger = new Tagger();
+    return T;
   };
+  Object.assign(api, { _Tagger: Tagger, _tableSpans: tableSpans, _plainSpace: (cps) => plainSpace({ codePoints: cps }).codePoints });
 
   /* ---------------- Document layout ---------------- */
   const hex = (h) => { const m = /^#?([0-9a-f]{6})$/i.exec(h || '') || [0, '1f5f6b']; const n = parseInt(m[1], 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
@@ -602,6 +848,14 @@
     }
 
     const T = new Typesetter(doc, faces, fallbacks, fontLocale);
+    const tg = T.tagger = new Tagger();
+    /* Languages: the document's is the CV's (or "und", undetermined, when none is set: PDF/UA asks that the language of
+     * all text be determinable, and RFC 5646 reserves "und" for exactly this case). Text in another language gets its own
+     * Lang: built-in headings that fall back to English, and the fixed texts of a national form (layout.lang). */
+    const docLang = s.locale || 'und';
+    const primary = (t) => String(t || '').split('-')[0].toLowerCase();
+    const otherLang = (t) => (t && primary(t) !== primary(docLang) ? t : undefined);
+    const labelLang = otherLang(PCV.i18n.labelLang ? PCV.i18n.labelLang(s.locale) : null);
     const files = opts.attachments === false ? [] : attachmentsFor(opts.data || model);
     const now = new Date(Math.floor(Date.now() / 1000) * 1000);
     // The files are document-level attachments only (EmbeddedFiles + AF). No FileAttachment annotation on the page: viewers
@@ -616,7 +870,29 @@
       st: (face, size, color, extra) => Object.assign({ face, size, color }, extra || {}),
       P: (text, style) => [Object.assign({ text }, style)],
       pages: [],
-      addPage(size) { const pg = doc.addPage(size); ctx.pages.push(pg); return pg; },
+      addPage(size) { const pg = tg.page(doc.addPage(size)); ctx.pages.push(pg); return pg; },
+      /** Logical structure (see Tagger): el(type, attrs, fn) draws inside a new element; node() + into() for rows drawn
+       *  later; rows(node, rows) wraps the rows of a flow; artifact(fn, kind) for decoration and pagination. attrs:
+       *  { lang, alt, actualText, A (attribute object, e.g. { O: 'Table', Scope: 'Row' }) }. */
+      tag: {
+        el: (type, attrs, fn) => tg.el(type, attrs, fn), open: (type, attrs) => tg.open(type, attrs), close: (n) => tg.close(n),
+        node: (type, attrs) => tg.node(type, attrs), into: (n, fn) => tg.into(n, fn), artifact: (fn, kind) => tg.artifact(fn, kind),
+        pagination: (fn) => tg.artifact(fn, { type: 'Pagination' }),
+        rows: (n, rows) => rows.map((r) => Object.assign({}, r, { draw: (pg, top, first) => tg.into(n, () => r.draw(pg, top, first)) })),
+        /** Lang for a built-in label (headings, "Page" …) of this CV: set when the labels fall back to another language. */
+        label: (key) => (key && (s.headings || {})[key] ? undefined : labelLang),
+        /** Lang for the fixed texts of a layout written in one language (a national form): set when the CV's differs. */
+        form: () => otherLang(layout.lang),
+        spans: tableSpans,
+      },
+      /** Alternative text of the photo (it shows the person: content, not decoration). */
+      photoAlt: (M.displayName(b) ? 'Photo of ' + M.displayName(b) : 'Photo'),
+      /** The photo: a Figure with alternative text (PDF/UA 7.3), in English (Lang set when the CV's language differs). */
+      figure(pg, image, o, alt) {
+        tg.el('Figure', { alt, lang: otherLang('en'), A: { O: 'Layout', Placement: 'Block', BBox: [o.x, o.y, o.x + o.width, o.y + o.height].map((v) => Math.round(v * 100) / 100) } }, (n) => {
+          tg.figure = n; try { pg.drawImage(image, o); } finally { tg.figure = null; }
+        });
+      },
       /** The "machine-readable versions" line: the standards' names as plain text (the files are in the attachments panel). */
       noteLayout(width, style) {
         if (!files.length) return null;
@@ -624,7 +900,7 @@
         files.forEach((f, i) => { if (i) spans.push(Object.assign({ text: '  ·  ' }, style)); spans.push(Object.assign({ text: f.standard.replace(/ /g, '\u00a0') }, style)); });
         return T.layout(spans, width, { dir });
       },
-      drawNote(pg, note, top, box) { let yy = top; for (const l of note.lines) { T.drawLine(pg, l, yy, box, 'start', dir); yy -= l.height; } },
+      drawNote(pg, note, top, box) { tg.el('P', { lang: ctx.tag.label('embedded') }, () => { let yy = top; for (const l of note.lines) { T.drawLine(pg, l, yy, box, 'start', dir); yy -= l.height; } }); },
 
       /* ---- Helpers for form-style layouts (js/layouts/*): geometry, ruled boxes, text in boxes, page flow. ---- */
       mm: (v) => (v * 72) / 25.4,
@@ -722,6 +998,7 @@
     };
     await layout.render(ctx);
     const pages = ctx.pages, nameText = M.displayName(b);
+    tg.finalize(doc, pages);
 
     if (T.missing) warnings.push('Some characters have no glyph in any available font and were left out of the PDF. Install a font that covers them on this device (in a browser that can use local fonts, the app then asks to read it), or write that text in another script.');
 
@@ -735,11 +1012,12 @@
     doc.setKeywords(keywords);
     doc.setCreator(PCV.GENERATOR);
     doc.setProducer(PCV.GENERATOR + ' (pdf-lib, fontkit, Zopfli)');
-    if (s.locale) doc.setLanguage(s.locale); // no language set: none stated (/Lang is optional in PDF/A-3u); `locale` ('en') only formats
+    doc.setLanguage(docLang); // `locale` ('en') only formats; with no language set the PDF says "und" (see docLang)
     doc.setCreationDate(now); doc.setModificationDate(now);
     if (dir === 'rtl') doc.catalog.getOrCreateViewerPreferences().setReadingDirection(ReadingDirection.R2L);
     addXMP(doc, { title, author: nameText, description: subject, locale: s.locale, date: now, keywords, keywordText: keywords.join(' ') });
-    /* PDF/A-3u: sRGB output intent, document ID (the XMP above declares pdfaid part 3, conformance U). */
+    /* PDF/A-3a + PDF/UA-1: sRGB output intent, document ID (the XMP above declares pdfaid part 3, conformance A, and
+     * pdfuaid part 1); the structure tree is written by tg.finalize. */
     const dc = doc.context;
     const icc = dc.register(dc.flateStream(U.b64ToBytes(SRGB_ICC), { N: 3 }));
     doc.catalog.set(PDFName.of('OutputIntents'), dc.obj([dc.obj({ Type: 'OutputIntent', S: 'GTS_PDFA1', OutputConditionIdentifier: PDFString.of('sRGB IEC61966-2.1'), RegistryName: PDFString.of('http://www.color.org'), Info: PDFString.of('sRGB IEC61966-2.1'), DestOutputProfile: icc })]));
@@ -856,7 +1134,31 @@ ${locale ? `   <dc:language><rdf:Bag><rdf:li>${x(locale)}</rdf:li></rdf:Bag></dc
   </rdf:Description>
   <rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">
    <pdfaid:part>3</pdfaid:part>
-   <pdfaid:conformance>U</pdfaid:conformance>
+   <pdfaid:conformance>A</pdfaid:conformance>
+  </rdf:Description>
+  <rdf:Description rdf:about="" xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/">
+   <pdfuaid:part>1</pdfuaid:part>
+  </rdf:Description>
+  <rdf:Description rdf:about="" xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/" xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#" xmlns:pdfaProperty="http://www.aiim.org/pdfa/ns/property#">
+   <pdfaExtension:schemas>
+    <rdf:Bag>
+     <rdf:li rdf:parseType="Resource">
+      <pdfaSchema:schema>PDF/UA Universal Accessibility Schema</pdfaSchema:schema>
+      <pdfaSchema:namespaceURI>http://www.aiim.org/pdfua/ns/id/</pdfaSchema:namespaceURI>
+      <pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>
+      <pdfaSchema:property>
+       <rdf:Seq>
+        <rdf:li rdf:parseType="Resource">
+         <pdfaProperty:name>part</pdfaProperty:name>
+         <pdfaProperty:valueType>Integer</pdfaProperty:valueType>
+         <pdfaProperty:category>internal</pdfaProperty:category>
+         <pdfaProperty:description>Indicates, which part of ISO 14289 standard is followed</pdfaProperty:description>
+        </rdf:li>
+       </rdf:Seq>
+      </pdfaSchema:property>
+     </rdf:li>
+    </rdf:Bag>
+   </pdfaExtension:schemas>
   </rdf:Description>
  </rdf:RDF>
 </x:xmpmeta>

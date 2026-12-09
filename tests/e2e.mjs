@@ -522,7 +522,7 @@ check(mcp.jrValid === true && mcp.pdf === 'JVBERi0x' && mcp.annotated >= 5, 'Web
   check(r.kept === 'U.S. Citizen|10-point (CPS)|reading' && r.same === true, 'WebMCP: get_model → set_model keeps the master’s private data; get_model { master: true } → set_model round-trips');
   check(/master: ?true/.test(r.refused || '') && r.edited[0] === 'Edited' && r.edited.slice(1).every((p) => p !== 'Edited'), 'WebMCP: with a CV open, indexed apply_patch paths need master: true (then master entry 0 is edited)');
   check(r.euLang === 'und' && r.euValid === true && r.euWarn && !r.hrLang, 'No master language: Europass says und (required, XSD-valid, warned); hResume states none');
-  check(r.none.lang === null && r.none.dc === '' && r.fr.lang === 'fr' && /fr/.test(r.fr.dc), 'No master language: the PDF has no /Lang and no dc:language (a set language is stated)');
+  check(r.none.lang === 'und' && r.none.dc === '' && r.fr.lang === 'fr' && /fr/.test(r.fr.dc), 'No master language: the PDF says /Lang (und) — undetermined, as PDF/UA needs a language and RFC 5646 reserves und for this — and no dc:language (a set language is stated)');
 }
 
 // The model schema (schemas/polyglot-cv.schema.json) accepts what the app writes: every sample as the document with
@@ -1556,12 +1556,13 @@ if (process.env.PCV_PAGE) {
   }
 }
 
-// Optional PDF/A validation: PDFA_CHECK=/path/to/checker (called as `checker file.pdf`, exit 0 = compliant), e.g. a veraPDF wrapper.
+// Optional PDF/A-3a + PDF/UA-1 validation: PDFA_CHECK=/path/to/checker (called as `checker file.pdf`, exit 0 = compliant with
+// both), e.g. tests/validators/pdfa-check.sh (veraPDF).
 if (process.env.PDFA_CHECK) {
   const { spawnSync } = await import('node:child_process');
   for (const f of ['en/resume.pdf', 'ar/resume.pdf', 'ja/resume.pdf', 'ko/resume.pdf', 'de/resume.pdf', 'us/resume.pdf', 'all/resume.pdf', 'en-extras/resume.pdf', 'torture.pdf', 'exported.pdf', 'exported-rirekisho.pdf', 'no-language.pdf'].map((n) => join(out, n)).concat(layoutPdfs).filter(existsSync)) {
     const r = spawnSync(process.env.PDFA_CHECK, [f], { encoding: 'utf8' });
-    check(r.status === 0, `PDF/A-3u valid: ${f.slice(out.length + 1)}` + (r.status ? '\n' + r.stdout.trim() : ''));
+    check(r.status === 0, `PDF/A-3a + PDF/UA-1 valid: ${f.slice(out.length + 1)}` + (r.status ? '\n' + r.stdout.trim() : ''));
   }
 }
 

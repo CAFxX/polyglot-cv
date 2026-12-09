@@ -1,0 +1,244 @@
+/* What a résumé parser gets out of our PDFs, checked against the model (used by tests/e2e.mjs).
+ *
+ * expectations(model, layoutId) runs IN THE PAGE (it formats dates with the app's own helpers): the values each layout
+ * prints, as { head: [name, contact…], sections: [{ key, entries: [{ values: [...], dates: [...] }] }] }.
+ * checkText(text, exp) runs in Node on extracted text (pdftotext -raw: content-stream order, no tags, as a plain ATS
+ * parser reads; or the structure tree's order) → a list of problems:
+ *  - every value appears, complete (whitespace and case aside); values in a spaced script also with real spaces
+ *    between their words (a line break counts as one; a word is never cut, but at a hyphen or slash it was written with);
+ *  - dates appear as the layout writes them (unbroken);
+ *  - the name comes first, then the contact details, before every entry;
+ *  - the values of one entry are together: no entry's values are interleaved with another entry's of its section;
+ *  - no ligature or presentation-form code points, no private-use or replacement characters. */
+
+export function expectations(m, layoutId) {
+  const { PCV } = window, U = PCV.util, M = PCV.model;
+  const s = M.settings(m), b = m.basics || {}, app = b.application || {}, L = PCV.i18n.labels(m), locale = s.locale || 'en';
+  const hidden = new Set(s.hidden || []);
+  const paras = (t) => U.paragraphs(t || '').flatMap((p) => p.split('\n')).map((l) => l.replace(/^\s*[-•*]\s+/, '').trim()).filter(Boolean);
+  const v = (...a) => a.flat().filter((x) => x != null && String(x).trim() !== '').map(String);
+  const sec = (key, items, fn) => (hidden.has(key) || !(items || []).length ? null : { key, entries: items.map(fn) });
+  const name = M.displayName(b);
+  const P = U.parseDate, pad = (n) => String(n).padStart(2, '0');
+  let out;
+  if (layoutId === 'default') {
+    const range = (a, e) => U.fmtRange(a, e, locale, L), date = (d) => (d ? U.fmtDate(d, locale) : '');
+    // the headline is set letter-spaced (in capitals): extractors see gaps between its letters, so it is checked whole only
+    out = { tracked: v(b.label), head: v(name, b.label, b.email, b.phone), sections: [
+      b.summary && !hidden.has('summary') ? { key: 'summary', entries: [{ values: paras(b.summary) }] } : null,
+      sec('work', m.work, (w) => ({ values: v(w.position, w.name, w.location, paras(w.summary || w.description), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('volunteer', m.volunteer, (w) => ({ values: v(w.position, w.organization, w.location, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('education', m.education, (e) => ({ values: v(e.studyType, e.area, e.institution, e.score, e.courses, paras(e.summary)), dates: v(range(e.startDate, e.endDate)) })),
+      sec('projects', m.projects, (p) => ({ values: v(p.name, p.roles, p.entity, paras(p.description), p.highlights, p.keywords), dates: v(range(p.startDate, p.endDate)) })),
+      sec('skills', m.skills, (k) => ({ values: v(k.name, k.level, k.keywords) })),
+      sec('languages', m.languages, (l) => ({ values: v(l.language || l.code, l.native ? L.native : l.fluency) })),
+      sec('certificates', m.certificates, (c) => ({ values: v(c.name, c.issuer), dates: v(date(c.date)) })),
+      sec('awards', m.awards, (a) => ({ values: v(a.title, a.awarder, paras(a.summary)), dates: v(date(a.date)) })),
+      sec('publications', m.publications, (p) => ({ values: v(p.name, p.publisher, paras(p.summary)), dates: v(date(p.releaseDate)) })),
+      sec('interests', m.interests, (i) => ({ values: v(i.name, i.keywords) })),
+      sec('references', m.references, (r) => ({ values: v(paras(r.reference), r.name) })),
+    ] };
+  } else if (layoutId === 'us-federal') {
+    const mm = (d) => { const p = P(d); return !p ? String(d || '') : p.m ? `${pad(p.m)}/${p.y}` : String(p.y); };
+    const range = (a, e) => (a || e ? `${a ? mm(a) : ''} – ${e ? mm(e) : 'Present'}` : '');
+    out = { head: v(name, b.phone, b.email), sections: [
+      b.summary ? { key: 'summary', entries: [{ values: paras(b.summary) }] } : null,
+      sec('work', m.work, (w) => ({ values: v(w.position, w.payGrade, w.name, w.department, w.location, w.employmentType, w.salary, (w.supervisor || {}).name, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('education', m.education, (e) => ({ values: v(e.studyType, e.area, e.institution, e.location, e.score, e.credits, e.courses), dates: v(e.endDate && mm(e.endDate)) })),
+      sec('certificates', m.certificates, (c) => ({ values: v(c.name, c.issuer, c.number), dates: v(c.date && mm(c.date)) })),
+      sec('languages', m.languages, (l) => ({ values: v(l.language || l.code) })),
+      sec('skills', m.skills, (k) => ({ values: v(k.name, k.level, k.keywords) })),
+      sec('awards', m.awards, (a) => ({ values: v(a.title, a.awarder, paras(a.summary)), dates: v(a.date && mm(a.date)) })),
+      sec('volunteer', m.volunteer, (w) => ({ values: v(w.position, w.organization, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('publications', m.publications, (p) => ({ values: v(p.name, p.publisher) })),
+      sec('projects', m.projects, (p) => ({ values: v(p.name, paras(p.description), p.highlights), dates: v(range(p.startDate, p.endDate)) })),
+      sec('references', m.references, (r) => ({ values: v(r.name, paras(r.reference)) })),
+    ] };
+  } else if (layoutId === 'de-lebenslauf') {
+    const mm = (d) => { const p = P(d); return !p ? String(d || '') : p.m ? `${pad(p.m)}/${p.y}` : String(p.y); };
+    const range = (a, e) => (!a && !e ? '' : a && !e ? `seit ${mm(a)}` : !a ? mm(e) : mm(a) === mm(e) ? mm(a) : `${mm(a)} – ${mm(e)}`);
+    out = { head: v(name, b.phone, b.email), sections: [
+      b.summary ? { key: 'summary', entries: [{ values: paras(b.summary) }] } : null,
+      sec('work', m.work, (w) => ({ values: v(w.position, w.name, w.department, w.location, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('education', m.education, (e) => ({ values: v(e.studyType, e.area, e.institution, e.location, e.score, e.courses, paras(e.summary)), dates: v(range(e.startDate, e.endDate)) })),
+      sec('certificates', m.certificates, (c) => ({ values: v(c.name, c.issuer, c.number), dates: v(c.date && mm(c.date)) })),
+      sec('skills', m.skills, (k) => ({ values: v(k.name, k.level, k.keywords) })),
+      sec('languages', m.languages, (l) => ({ values: v(l.language || l.code) })),
+      sec('projects', m.projects, (p) => ({ values: v(p.name, p.roles, p.entity, paras(p.description), p.highlights), dates: v(range(p.startDate, p.endDate)) })),
+      sec('volunteer', m.volunteer, (w) => ({ values: v(w.position, w.organization, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('awards', m.awards, (a) => ({ values: v(a.title, a.awarder), dates: v(a.date && mm(a.date)) })),
+      sec('publications', m.publications, (p) => ({ values: v(p.name, p.publisher) })),
+      sec('interests', m.interests, (i) => ({ values: v(i.name, i.keywords) })),
+      sec('references', m.references, (r) => ({ values: v(r.name, paras(r.reference)) })),
+    ] };
+  } else if (layoutId === 'jp-shokumu') {
+    const JP = PCV.layouts['jp-rirekisho'].jp, cal = s.calendar === 'japanese' ? 'japanese' : 'gregorian';
+    const range = (a, e) => (a || e ? `${a ? JP.dateText(a, cal, false) : ''}～${e ? JP.dateText(e, cal, false) : '現在'}` : '');
+    out = { head: v(name, b.phone, b.email), sections: [
+      app.position ? { key: 'position', entries: [{ values: v(app.position) }] } : null,
+      b.summary ? { key: 'summary', entries: [{ values: paras(b.summary) }] } : null,
+      sec('work', m.work, (w) => ({ values: v(w.name, w.employmentType, w.description, w.department, w.position, paras(w.summary), w.highlights, w.endDate && w.endNote, w.location), dates: v(range(w.startDate, w.endDate)) })),
+      sec('skills', m.skills, (k) => ({ values: v(k.name, k.level, k.keywords) })),
+      sec('languages', m.languages, (l) => ({ values: v(l.language || l.code) })),
+      sec('certificates', m.certificates, (c) => ({ values: v(c.name), dates: v(c.date && JP.dateText(c.date, cal, false)) })),
+      sec('projects', m.projects, (p) => ({ values: v(p.name, paras(p.description)) })),
+      sec('awards', m.awards, (a) => ({ values: v(a.title, a.awarder) })),
+      app.selfPR ? { key: 'selfPR', entries: [{ values: paras(app.selfPR) }] } : null,
+    ] };
+  } else if (layoutId === 'jp-rirekisho') {
+    const JP = PCV.layouts['jp-rirekisho'].jp, cal = s.calendar === 'japanese' ? 'japanese' : 'gregorian';
+    const ym = (d) => { const p = P(d); return p ? JP.yearText(p, cal) + (p.m ? ' ' + p.m : '') : ''; }; // the 年 and 月 cells of a row
+    out = { head: v(b.nameReading, name), sections: [
+      { key: 'contact', entries: [{ values: v(b.location && b.location.address, b.phone, b.email) }] },
+      sec('education', m.education, (e) => ({ values: v([e.institution, e.area, e.studyType].filter(Boolean).join(' ')), dates: v(ym(e.startDate)) })),
+      sec('work', m.work, (w) => ({ values: v(w.name, [w.department, w.position].filter(Boolean).join(' ')), dates: v(ym(w.startDate)) })),
+      sec('certificates', m.certificates, (c) => ({ values: v(c.name), dates: v(ym(c.date)) })),
+      app.motivation || app.selfPR ? { key: 'motivation', entries: [{ values: paras([app.motivation, app.selfPR].filter(Boolean).join('\n\n')) }] } : null,
+      app.requests ? { key: 'requests', entries: [{ values: paras(app.requests) }] } : null,
+    ] };
+  } else if (layoutId === 'kr-standard') {
+    const ym = (d) => { const p = P(d); return p ? `${p.y}년${p.m ? ' ' + p.m + '월' : ''}` : ''; };
+    const span = (a, e) => (a || e ? `${a ? ym(a) : ''} ~ ${e ? ym(e) : '현재'}`.trim() : '');
+    const dot = (d) => { const p = P(d); return p ? `${p.y}.${p.m ? p.m + '.' : ''}${p.m && p.d ? p.d + '.' : ''}` : ''; };
+    out = { head: v(name, b.altName, b.phone, b.email), sections: [
+      sec('work', m.work, (w) => ({ values: v(w.name, w.summary || w.department, w.position), dates: v(span(w.startDate, w.endDate)) })),
+      sec('certificates', m.certificates, (c) => ({ values: v(c.name, c.number, c.issuer), dates: v(dot(c.date)) })),
+    ] };
+  } else throw new Error('no expectations for layout ' + layoutId);
+  out.sections = out.sections.filter(Boolean).map((x) => Object.assign(x, { entries: x.entries.filter((e) => (e.values || []).length || (e.dates || []).length) }));
+  return out;
+}
+
+const SPACED = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{Zs}\p{S}]+$/u;
+const squash = (t) => String(t).normalize('NFC').replace(/[\s\u200b-\u200f\u2060\u061c\u202a-\u202e\u2066-\u2069]+/gu, '').toLowerCase();
+/** Text as a reader takes it: a line break after a hyphen or slash joins (the word was written with it), other line
+ *  breaks are spaces. */
+const spaced = (t) => String(t).normalize('NFC').replace(/([-‐–—/])\n/g, '$1').replace(/\u2060/g, '').replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu, ' ').toLowerCase();
+
+/** o.rtl: a right-to-left document. Its dates are checked word by word: text is drawn in visual order, and extractors
+ *  rebuild the order of numbers and dashes inside right-to-left text each their own way (each word, each number intact). */
+export function checkText(text, exp, o = {}) {
+  const problems = [], sq = squash(text), sp = spaced(text);
+  const bad = text.match(/[\uFB00-\uFB4F\uE000-\uF8FF\uFFFD\uFE70-\uFEFF\u0000-\u0008\u000B\u000E-\u001F]/gu);
+  if (bad) problems.push('ligature, presentation-form, private-use, control or replacement characters: ' + [...new Set(bad)].map((c) => 'U+' + c.codePointAt(0).toString(16).toUpperCase()).join(' '));
+  const all = (needle) => { const out = []; for (let i = sq.indexOf(needle); i >= 0; i = sq.indexOf(needle, i + 1)) out.push(i); return out; };
+  const tracked = new Set(exp.tracked || []);
+  const present = (val, what, letterSpaced) => {
+    const n = squash(val);
+    if (!n) return null;
+    const at = all(n);
+    if (!at.length) { problems.push(`${what} missing: “${val}”`); return null; }
+    if (!letterSpaced && SPACED.test(val) && /\s/.test(val.trim()) && !sp.includes(spaced(val.trim()))) problems.push(`${what} without real spaces between its words: “${val}”`);
+    return at;
+  };
+  const head = exp.head.map((h) => ({ h, at: present(h, 'header value', tracked.has(h)) }));
+  const entries = [];
+  for (const sec of exp.sections) {
+    sec.entries.forEach((e, i) => {
+      const dates = o.rtl ? (e.dates || []).flatMap((d) => d.split(/\s+/)).filter((d) => !/^[–-]$/.test(d)) : e.dates || [];
+      const vals = e.values.map((x) => ({ x, at: present(x, `${sec.key} ${i + 1}`, tracked.has(x)) })).concat(dates.map((x) => ({ x, at: present(x, `${sec.key} ${i + 1} date`) })));
+      const found = vals.filter((x) => x.at);
+      if (!found.length) return;
+      // anchor: the value found least often (then the longest); every other value at its occurrence nearest the anchor
+      const anchor = found.slice().sort((a, b) => a.at.length - b.at.length || squash(b.x).length - squash(a.x).length)[0];
+      const pos = anchor.at[0];
+      const spans = found.map((f) => { const p = f.at.reduce((best, q) => (Math.abs(q - pos) < Math.abs(best - pos) ? q : best), f.at[0]); return [p, p + squash(f.x).length]; });
+      entries.push({ sec: sec.key, i, from: Math.min(...spans.map((s) => s[0])), to: Math.max(...spans.map((s) => s[1])), anchor: pos });
+    });
+  }
+  // name first, contact before every entry
+  const first = entries.length ? Math.min(...entries.map((e) => e.from)) : Infinity;
+  const nameAt = head[0] && head[0].at ? head[0].at[0] : null;
+  if (nameAt != null) {
+    const before = squash(text).slice(0, nameAt);
+    if (before.length > 40) problems.push(`the name is not at the start (${before.length} characters before it: “${before.slice(0, 40)}…”)`);
+  }
+  head.forEach(({ h, at }) => { if (at && at[0] > first) problems.push(`header value after the first entry: “${h}”`); });
+  // entries of one section are not interleaved
+  const bySec = {};
+  entries.forEach((e) => (bySec[e.sec] = bySec[e.sec] || []).push(e));
+  for (const list of Object.values(bySec)) {
+    for (const a of list) for (const b of list) {
+      if (a === b) continue;
+      if (b.anchor > a.from && b.anchor < a.to) problems.push(`${a.sec} ${a.i + 1} and ${b.sec} ${b.i + 1} are interleaved`);
+    }
+  }
+  return [...new Set(problems)];
+}
+
+/** IN THE PAGE (with tagText / streamText): text items → text in reading order. Right-to-left text is drawn in visual
+ *  order (as PDF readers expect); like any extractor, take its pieces in reading order (PDF.js gives each item's own text
+ *  in logical order): a run without left-to-right letters backwards, and in a mixed one each stretch of right-to-left
+ *  items (with the numbers and neutrals between them). */
+export function rtlLogical() {
+  const strongL = (t) => /\p{L}/u.test(t.replace(/[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/gu, ''));
+  const logical = (list) => {
+    if (list.some((x) => x.dir === 'rtl') && !list.some((x) => strongL(x.str))) return list.slice().reverse().map((x) => x.str).join('');
+    const o = [];
+    for (let i = 0; i < list.length;) {
+      if (list[i].dir !== 'rtl') { o.push(list[i].str); i++; continue; }
+      let j = i; while (j < list.length && (list[j].dir === 'rtl' || !strongL(list[j].str))) j++;
+      while (j > i + 1 && list[j - 1].dir !== 'rtl') j--;
+      o.push(...list.slice(i, j).reverse().map((x) => x.str)); i = j;
+    }
+    return o.join('');
+  };
+  return logical;
+}
+
+/** IN THE PAGE: text of a PDF in the order of its structure tree (PDF.js: getStructTree + marked content), with a line
+ *  break after each block element and between content items on different lines (PDF.js keeps no line-end space).
+ *  bytes: array of numbers. */
+export async function tagText(bytes, rtlLogical) {
+  const L = await window.PCV.preview.load();
+  const doc = await L.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;
+  const content = new Map(), out = [];
+  const BLOCK = /^(H\d?|P|LI|Lbl|TD|TH|TR|Caption|Figure|Div|Sect|Table|L|Document)$/;
+  let prev = null;
+  const walk = (n) => {
+    if (!n) return;
+    if (n.type === 'content') {
+      const c = content.get(n.id);
+      if (!c) return;
+      if (prev && (prev.page !== c.page || Math.abs(prev.y - c.y) > 1)) out.push('\n');
+      out.push(c.text); prev = c; return;
+    }
+    (n.children || []).forEach(walk);
+    if (n.role && BLOCK.test(n.role)) { out.push('\n'); prev = null; }
+  };
+  const logical = rtlLogical();
+  for (let i = 1; i <= doc.numPages; i++) {
+    const p = await doc.getPage(i);
+    const tc = await p.getTextContent({ includeMarkedContent: true });
+    const stack = [], items = new Map();
+    for (const it of tc.items) {
+      if (it.type === 'beginMarkedContentProps' || it.type === 'beginMarkedContent') stack.push(it.id || null);
+      else if (it.type === 'endMarkedContent') stack.pop();
+      else if (it.str != null) { const id = stack.filter(Boolean).pop(); if (id) { if (!items.has(id)) items.set(id, []); items.get(id).push(it); } }
+    }
+    for (const [id, list] of items) content.set(id, { text: logical(list), page: i, y: list[0].transform[5] });
+    prev = null;
+    walk(await p.getStructTree());
+  }
+  await doc.destroy();
+  return out.join('').replace(/[ \t]*\n[\s]*/g, '\n').replace(/ +/g, ' ');
+}
+
+/** IN THE PAGE: text of a PDF in content-stream order, without the tags (PDF.js getTextContent, as a plain parser reads
+ *  it): a new line where the baseline moves, right-to-left lines in reading order. bytes: array of numbers. */
+export async function streamText(bytes, rtlLogical) {
+  const L = await window.PCV.preview.load(), logical = rtlLogical();
+  const doc = await L.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;
+  const lines = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const p = await doc.getPage(i);
+    let cur = null;
+    for (const it of (await p.getTextContent()).items) {
+      if (it.str == null) continue;
+      if (!cur || Math.abs(it.transform[5] - cur.y) > 1) lines.push(cur = { y: it.transform[5], items: [] });
+      cur.items.push(it);
+    }
+  }
+  await doc.destroy();
+  return lines.map((l) => logical(l.items)).join('\n');
+}

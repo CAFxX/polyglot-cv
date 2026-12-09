@@ -4,7 +4,7 @@
   'use strict';
   const PCV = window.PCV;
   async function render(ctx) {
-    const { PDFLib, doc, T, m, b, s, L, locale, dir, warnings, PAPER, INK, MUTED, RULE, hex, href, bare, trackable, loadImage, nf, st, P, U, M } = ctx;
+    const { PDFLib, doc, T, m, b, s, L, locale, dir, warnings, PAPER, INK, MUTED, RULE, hex, href, bare, trackable, loadImage, nf, st, P, U, M, tag } = ctx;
     const RULE_GAP = 8, RULE_AFTER = 11, HEAD_RULE_GAP = 11, HEAD_RULE_AFTER = 17;
     const HEADING_CAP = 7.6 * 0.25 + 7.6 * 0.1; // line-box top → cap top of the gutter heading (7.6 pt, lead 1.5)
     const [PW, PH] = PAPER[s.paper] || PAPER.A4;
@@ -38,14 +38,16 @@
     const headBox = photo ? (dir === 'rtl' ? { x0: full.x0 + PHOTO_W + 16, x1: full.x1 } : { x0: full.x0, x1: full.x1 - PHOTO_W - 16 }) : full;
     const headTop = y;
     const nameText = M.displayName(b);
-    if (nameText) drawLines(T.layout(P(nameText, st('serifLight', 25, INK)), headBox.x1 - headBox.x0, { lead: 1.15, dir }).lines, headBox);
-    if (b.altName) drawLines(T.layout(P(b.altName, st('serif', 11, MUTED)), headBox.x1 - headBox.x0, { dir }).lines, headBox);
+    // Structure: H1 name, P (other name, headline, contact), Figure (photo); a Sect per section (H2 heading, a Div per
+    // entry: H3 title, P dates, P organisation, P / L body); the end note a P; rules and running footers are artifacts.
+    if (nameText) tag.el('H1', null, () => drawLines(T.layout(P(nameText, st('serifLight', 25, INK)), headBox.x1 - headBox.x0, { lead: 1.15, dir }).lines, headBox));
+    if (b.altName) tag.el('P', null, () => drawLines(T.layout(P(b.altName, st('serif', 11, MUTED)), headBox.x1 - headBox.x0, { dir }).lines, headBox));
     if (b.label || b.pronouns) {
       y -= 2;
       const spans = [];
       if (b.label) spans.push({ text: b.label, ...st('sansSemi', 9, accent, trackable(b.label) ? { tracking: 1.1, upper: true } : {}) });
       if (b.pronouns) spans.push({ text: (b.label ? '   ' : '') + '(' + b.pronouns + ')', ...st('sans', 8.6, MUTED) });
-      drawLines(T.layout(spans, headBox.x1 - headBox.x0, { dir }).lines, headBox);
+      tag.el('P', null, () => drawLines(T.layout(spans, headBox.x1 - headBox.x0, { dir }).lines, headBox));
     }
     const contact = [];
     const LRM = '\u200E'; // keep phone numbers, emails and URLs left-to-right inside RTL text
@@ -59,12 +61,12 @@
       y -= 4;
       const spans = [];
       contact.forEach((c, i) => { if (i) spans.push({ text: '  ·  ', ...st('sans', 8.4, RULE.map((v) => v * 0.8)) }); spans.push({ text: c.text.replace(/ /g, '\u00a0'), link: c.link || undefined, ...st('sans', 8.4, MUTED) }); });
-      drawLines(T.layout(spans, headBox.x1 - headBox.x0, { dir, lead: 1.5 }).lines, headBox);
+      tag.el('P', null, () => drawLines(T.layout(spans, headBox.x1 - headBox.x0, { dir, lead: 1.5 }).lines, headBox));
     }
     if (photo) {
       const ratio = photo.height / photo.width, h = Math.min(PHOTO_W * ratio, 88);
       const w = h / ratio;
-      page.drawImage(photo, { x: dir === 'rtl' ? full.x0 : full.x1 - w, y: headTop - h, width: w, height: h });
+      ctx.figure(page, photo, { x: dir === 'rtl' ? full.x0 : full.x1 - w, y: headTop - h, width: w, height: h }, ctx.photoAlt);
       y = Math.min(y, headTop - h);
       T.inkBottom = Math.min(T.inkBottom, headTop - h);
     }
@@ -89,10 +91,15 @@
     const SEP_GAP = 7;
     const layoutBody = (blocks) => blocks.map((bl) => (bl.sep ? { sep: true, lay: { lines: [] } } : { bullet: bl.bullet, lay: T.layout(bl.spans, CW - (bl.bullet ? BULLET_IND : 0), { dir }) }));
     const drawBody = (body) => {
+      let list = null; // consecutive bullets: one list (L > LI > Lbl + LBody)
       body.forEach((bl, bi) => {
         if (bl.sep) { y -= SEP_GAP; return; }
         if (bi && !bl.bullet) y -= 3;
         const n = bl.lay.lines.length;
+        if (!bl.bullet) list = null;
+        else if (!list) list = tag.node('L', { A: { O: 'List', ListNumbering: 'None' } });
+        const item = bl.bullet ? tag.node('LI') : null, lbl = tag.node('Lbl'), lbody = tag.node('LBody'), para = tag.node(bl.tag || 'P');
+        const within = (fn) => (item ? tag.into(list, () => tag.into(item, () => tag.into(lbody, fn))) : tag.into(para, fn));
         bl.lay.lines.forEach((l, li) => {
           // no single line of a paragraph alone at the foot of a page (orphan) or at the head of the next (widow):
           // a paragraph of 2 or 3 lines stays whole; a longer one breaks with at least 2 lines on each side
@@ -101,13 +108,12 @@
           ensure(l.height);
           if (bl.bullet) {
             const box = dir === 'rtl' ? { x0: content.x0, x1: content.x1 - BULLET_IND } : { x0: content.x0 + BULLET_IND, x1: content.x1 };
-            const top = y;
-            T.drawLine(page, l, y, box, 'start', dir);
-            if (li === 0) {
+            if (li === 0) { // the label first, then its text (the order a reader and a parser take them in)
               const ml = T.layout(P('–', st('serif', l.size, accent)), BULLET_IND, { dir, protrude: false }).lines[0]; // a list label, not text: no protrusion
-              T.drawLine(page, Object.assign({}, ml, { height: l.height, size: l.size }), top, dir === 'rtl' ? { x0: content.x1 - BULLET_IND + 2, x1: content.x1 } : { x0: content.x0, x1: content.x0 + BULLET_IND }, 'start', dir);
+              tag.into(list, () => tag.into(item, () => tag.into(lbl, () => T.drawLine(page, Object.assign({}, ml, { height: l.height, size: l.size }), y, dir === 'rtl' ? { x0: content.x1 - BULLET_IND + 2, x1: content.x1 } : { x0: content.x0, x1: content.x0 + BULLET_IND }, 'start', dir))));
             }
-          } else T.drawLine(page, l, y, content, 'start', dir);
+            within(() => T.drawLine(page, l, y, box, 'start', dir));
+          } else within(() => T.drawLine(page, l, y, content, 'start', dir));
           y -= l.height;
         });
       });
@@ -116,21 +122,22 @@
     const drawHeading = (top) => {
       if (!pendingHeading) return;
       let yy = top;
-      pendingHeading.lines.forEach((l) => { T.drawLine(page, l, yy, gutter, 'start', dir); yy -= l.height; });
+      const h = pendingHeading;
+      tag.el('H2', { lang: h.lang }, () => h.lines.forEach((l) => { T.drawLine(page, l, yy, gutter, 'start', dir); yy -= l.height; }));
       pendingHeading = null;
     };
     /** Generic entry: title (+dates at end), subtitle, body blocks. Laid out first (so sections can be measured), drawn later. */
     const bodyHeight = (bl) => bl.reduce((h, b2, bi) => h + (b2.sep ? SEP_GAP : (bi && !b2.bullet ? 3 : 0) + b2.lay.lines.reduce((a2, l) => a2 + l.height, 0)), 0);
-    const prepare = ({ title, dates, sub, body, gapAfter = 9 }) => {
+    const prepare = ({ title, dates, sub, body, gapAfter = 9, head = 'H3' }) => {
       const dl = dates ? T.layout(P(dates, META), CW * 0.45, { dir }).lines[0] : null;
       const tl = title && title.length ? T.layout(title, CW - (dl ? dl.width + 12 : 0), { dir }).lines : [];
       const sl = sub && sub.length ? T.layout(sub, CW, { dir }).lines : [];
       const bl = layoutBody(body || []);
       const headH = tl.reduce((a2, l) => a2 + l.height, 0) + sl.reduce((a2, l) => a2 + l.height, 0) + (!tl.length && dl ? dl.height : 0);
       const firstBody = bl.length ? bl[0].lay.lines.slice(0, bl[0].lay.lines.length <= 3 ? 3 : 2).reduce((a2, l) => a2 + l.height, 0) : 0; // (see drawBody)
-      return { dl, tl, sl, bl, headH, firstBody, gapAfter, height: headH + (bl.length ? 1.5 + bodyHeight(bl) : 0) };
+      return { dl, tl, sl, bl, headH, firstBody, gapAfter, head, height: headH + (bl.length ? 1.5 + bodyHeight(bl) : 0) };
     };
-    const drawEntry = ({ dl, tl, sl, bl, headH, firstBody, gapAfter, height }) => {
+    const drawEntry = ({ dl, tl, sl, bl, headH, firstBody, gapAfter, height, head }) => {
       const headingH = pendingHeading ? pendingHeading.height : 0;
       // An entry keeps its head with the first lines of its body. It moves whole to the next page only when it would
       // fit there and little room is left here; a longer one flows on (no page is left mostly empty).
@@ -138,12 +145,16 @@
       else ensure(Math.max(headH + firstBody, headingH));
       const top = y, topPage = page;
       drawHeading(top);
-      if (tl.length) {
-        if (dl) T.drawLine(page, Object.assign({}, dl, { height: tl[0].height, size: tl[0].size }), y, content, 'end', dir);
-        tl.forEach((l) => { T.drawLine(page, l, y, content, 'start', dir); y -= l.height; });
-      } else if (dl) { T.drawLine(page, dl, y, content, 'end', dir); y -= dl.height; }
-      sl.forEach((l) => { T.drawLine(page, l, y, content, 'start', dir); y -= l.height; });
-      if (bl.length) { y -= 1.5; drawBody(bl); }
+      // the title first, then its dates (drawn at the end of its first line), so the text reads title, dates, organisation, body
+      const draw = () => {
+        if (tl.length) {
+          tag.el(head, null, () => tl.forEach((l) => { T.drawLine(page, l, y, content, 'start', dir); y -= l.height; }));
+          if (dl) tag.el('P', null, () => T.drawLine(page, Object.assign({}, dl, { height: tl[0].height, size: tl[0].size }), top, content, 'end', dir));
+        } else if (dl) { tag.el('P', null, () => T.drawLine(page, dl, y, content, 'end', dir)); y -= dl.height; }
+        if (sl.length) tag.el('P', null, () => sl.forEach((l) => { T.drawLine(page, l, y, content, 'start', dir); y -= l.height; }));
+        if (bl.length) { y -= 1.5; drawBody(bl); }
+      };
+      if (tl.length || dl || sl.length) tag.el('Div', null, draw); else draw();
       if (page === topPage) y = Math.min(y, top - headingH); // (a page break moved y to the new page)
       y -= gapAfter;
     };
@@ -170,6 +181,7 @@
       if (!items.length) continue;
       const heading = L[key] || key;
       const headLay = T.layout(P(heading, st('sansSemi', 7.6, accent, trackable(heading) ? { tracking: 1.15, upper: true } : {})), GUT, { dir, lead: 1.5 });
+      headLay.lang = tag.label(key);
       entries = [];
       switch (key) {
         case 'summary': entry({ body: rich(b.summary, BODY), gapAfter: 6 }); break;
@@ -194,12 +206,12 @@
         case 'skills': case 'interests': runs(items, (k) => !k.level && !(k.keywords || []).length).forEach((run) => {
           // names alone print inline, wrapping between names; a skill with a level or keywords keeps its own entry
           if (run.plain) { entry({ body: [{ spans: inline(run.items.map((k) => k.name)) }], gapAfter: 5 }); return; }
-          run.items.forEach((k) => entry({ title: [{ text: k.name || '', ...st('serifSemi', 9.6, INK) }, ...(k.level ? [{ text: '   ' + k.level, ...META }] : [])], body: (k.keywords || []).length ? [{ spans: P(k.keywords.join('  ·  '), st('serif', 9.2, MUTED)) }] : [], gapAfter: 5 }));
+          run.items.forEach((k) => entry({ head: 'P', title: [{ text: k.name || '', ...st('serifSemi', 9.6, INK) }, ...(k.level ? [{ text: '   ' + k.level, ...META }] : [])], body: (k.keywords || []).length ? [{ spans: P(k.keywords.join('  ·  '), st('serif', 9.2, MUTED)) }] : [], gapAfter: 5 }));
         }); break;
         case 'languages': items.forEach((l) => {
           const lvl = l.native ? L.native : l.fluency;
           const dims = PCV.codes.CEFR_DIMS.filter(([k2]) => l.cefr && l.cefr[k2]).map(([k2]) => `${L[k2]} ${l.cefr[k2]}`);
-          entry({ title: [{ text: l.language || l.code || '', ...st('serifSemi', 9.6, INK) }, ...(lvl ? [{ text: '   ' + lvl, ...META }] : [])], body: dims.length ? [{ spans: P(dims.join('  ·  '), st('sans', 7.9, MUTED)) }] : [], gapAfter: 5 });
+          entry({ head: 'P', title: [{ text: l.language || l.code || '', ...st('serifSemi', 9.6, INK) }, ...(lvl ? [{ text: '   ' + lvl, ...META }] : [])], body: dims.length ? [{ spans: P(dims.join('  ·  '), st('sans', 7.9, MUTED)) }] : [], gapAfter: 5 });
         }); break;
         case 'references': items.forEach((r) => entry({ body: [...rich(r.reference, st('serifItalic', 9.4, INK)), { spans: P('— ' + (r.name || ''), META) }], gapAfter: 7 })); break;
         default: break;
@@ -222,7 +234,7 @@
       T.inkBottom = Infinity;
       firstSection = false;
       pendingHeading = headLay;
-      entries.forEach(drawEntry);
+      tag.el('Sect', null, () => entries.forEach(drawEntry));
       pendingHeading = null;
       y -= 2;
     }
@@ -234,15 +246,15 @@
       ctx.drawNote(page, note, MB - 6 + note.height, full);
     }
 
-    /* Footers */
-    pages.forEach((pg, i) => {
+    /* Footers (running artifacts: the name and page number repeat what the document says once) */
+    tag.pagination(() => pages.forEach((pg, i) => {
       const fy = MB - 26;
       pg.drawLine({ start: { x: full.x0, y: fy + 12 }, end: { x: full.x1, y: fy + 12 }, thickness: 0.4, color: PDFLib.rgb(...RULE) });
       const left = T.layout(P(nameText + (b.label ? ' — ' + b.label : ''), st('sans', 7, MUTED)), (full.x1 - full.x0) * 0.7, { dir }).lines[0];
       const right = T.layout(P(`${L.page} ${nf(i + 1)} / ${nf(pages.length)}`, st('sans', 7, MUTED)), (full.x1 - full.x0) * 0.3, { dir }).lines[0];
       if (left) T.drawLine(pg, left, fy + 8, full, 'start', dir);
       if (right) T.drawLine(pg, right, fy + 8, full, 'end', dir);
-    });
+    }));
 
   }
   PCV.layouts = PCV.layouts || {};

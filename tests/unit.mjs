@@ -1927,7 +1927,7 @@ test('microtype: typesetter — kerning and ligatures on; protrusion hangs punct
   assert(/\.$/.test(lastRun.text), 'first line ends with a full stop: ' + lastRun.text);
   assert(Math.abs(first.protR - 0.7 * dot) < 1e-9, `full stop protrudes by 700/1000 of its width (${first.protR} vs ${0.7 * dot})`);
   // drawn flush right, the line ends past the right margin by exactly the protrusion
-  const xs = []; const orig = T.drawRun; T.drawRun = (pg, r, x) => xs.push([x, r.width]);
+  const xs = []; const orig = T.drawRun; T.drawRun = (pg, r, x) => { if (!r.trail) xs.push([x, r.width]); }; // (not the invisible space a line broke at)
   T.drawLine(null, first, 700, { x0: 100, x1: 100 + W }, 'end', 'ltr');
   T.drawRun = orig;
   const endX = xs[xs.length - 1][0] + xs[xs.length - 1][1];
@@ -2099,6 +2099,60 @@ test('LinkedIn: education without school or degree keeps what is there (nothing 
   const file = (name, rows) => ({ name, data: new TextEncoder().encode(csv(rows)) });
   const m = PCV.formats.linkedin.importFiles([file('Education.csv', [['School Name', 'Start Date', 'End Date', 'Notes', 'Degree Name', 'Activities'], ['', '2009', '2010', 'Exchange student', '', 'Chess club'], ['', '2004', '2009', '', 'BSc', '']])]);
   eq(m.education, [{ startDate: '2009', endDate: '2010', summary: 'Exchange student\n\nChess club' }, { studyType: 'BSc', startDate: '2004', endDate: '2009' }]);
+});
+
+/* ---------- Tagged PDF (PDF/UA-1, PDF/A-3a): the structure tree built while drawing (js/pdf.js, Tagger) ---------- */
+test('tagged PDF: headings never skip a level, empty elements are dropped (blank table cells stay), loose text gets a P', () => {
+  const tg = new PCV.pdf._Tagger(), pg = {};
+  tg.el('Sect', null, () => { tg.el('H2', null, () => tg.content(pg)); tg.el('H4', null, () => tg.content(pg)); tg.el('P', null, () => {}); tg.line(() => tg.content(pg)); });
+  tg.el('H3', null, () => tg.content(pg)); tg.el('H1', null, () => tg.content(pg)); tg.el('H3', null, () => tg.content(pg));
+  tg.el('Table', null, () => tg.el('TR', null, () => { tg.el('TH', null, () => tg.content(pg)); tg.el('TD', null, () => {}); }));
+  tg.el('L', null, () => tg.el('LI', null, () => { tg.el('Lbl', null, () => tg.content(pg)); tg.line(() => tg.content(pg)); }));
+  const later = tg.node('P', { lang: 'en' });
+  tg.el('Div', null, () => tg.into(later, () => tg.content(pg)));
+  tg.normalize();
+  eq(tg.outline(), ['Document', ['Sect', ['H1', 0], ['H2', 1], ['P', 2]], ['H3', 3], ['H1', 4], ['H2', 5],
+    ['Table', ['TR', ['TH', 6], ['TD']]], ['L', ['LI', ['Lbl', 7], ['LBody', 8]]], ['Div', ['P', 9]]]);
+  eq(later.attrs.lang, 'en');
+});
+
+test('tagged PDF: table columns are every cell edge of every row (regular rows for PDF/UA)', () => {
+  eq(PCV.pdf._tableSpans([[10, 20, 30], [30, 30], [60]]), [[1, 1, 1], [2, 1], [3]]);
+  eq(PCV.pdf._tableSpans([[6018, 13204, 23131], [6018, 36335]]), [[1, 1, 1], [1, 2]]);
+  eq(PCV.pdf._tableSpans([[5, 10], [10, 5]]), [[1, 2], [2, 1]]);
+});
+
+test('tagged PDF: no-break spaces are plain spaces in the text (words stay together on the page)', () => {
+  eq(PCV.pdf._plainSpace([0xa0]), [0x20]);
+  eq(PCV.pdf._plainSpace([0x202f]), [0x20]);
+  eq(PCV.pdf._plainSpace([]), [0x2060], 'a glyph for no character (an Arabic dot) is a word joiner, never a control character');
+  eq(PCV.pdf._plainSpace([0x66, 0x69]), [0x66, 0x69], 'a ligature keeps its characters');
+});
+
+test('tagged PDF: text is marked content of its element, decoration an artifact, a link nests in a Link element', async () => {
+  const T = await PCV.pdf._typesetter('en', { tagged: true }), tg = T.tagger, doc = T.doc, { PDFName } = window.PDFLib;
+  const pg = tg.page(doc.addPage([600, 800]));
+  const st = { face: 'serif', size: 10, color: [0, 0, 0] };
+  const line = T.layout([Object.assign({ text: 'Office work: ' }, st), Object.assign({ text: 'example.org', link: 'https://example.org/' }, st)], 400, {}).lines[0];
+  tg.el('Sect', null, () => {
+    tg.el('H1', null, () => T.drawLine(pg, T.layout([Object.assign({ text: 'Name' }, st)], 400, {}).lines[0], 760, { x0: 50, x1: 450 }, 'start', 'ltr'));
+    T.drawLine(pg, line, 740, { x0: 50, x1: 450 }, 'start', 'ltr');
+  });
+  pg.drawLine({ start: { x: 50, y: 700 }, end: { x: 450, y: 700 }, thickness: 1 });
+  tg.artifact(() => T.drawLine(pg, T.layout([Object.assign({ text: 'Page 1' }, st)], 400, {}).lines[0], 40, { x0: 50, x1: 450 }, 'start', 'ltr'), { type: 'Pagination' });
+  tg.finalize(doc, [pg]);
+  eq(tg.outline(), ['Document', ['Sect', ['H1', 0], ['P', 1, ['Link', 2, 'OBJR']]]]);
+  const ops = pg.getContentStream().operators.map((o) => o.name + (o.args && o.args[0] && o.args[0].asString ? o.args[0].asString() : ''));
+  eq(ops.filter((o) => /^(BDC|BMC|EMC)/.test(o)), ['BDC/H1', 'EMC', 'BDC/P', 'EMC', 'BDC/Link', 'EMC', 'BMC/Artifact', 'EMC', 'BDC/Artifact', 'EMC']);
+  const root = doc.catalog.lookup(PDFName.of('StructTreeRoot'));
+  assert(root && doc.catalog.lookup(PDFName.of('MarkInfo')).get(PDFName.of('Marked')).asBoolean(), 'StructTreeRoot and MarkInfo /Marked true');
+  const nums = root.lookup(PDFName.of('ParentTree')).lookup(PDFName.of('Nums'));
+  eq(nums.size(), 4, 'parent tree: the page (3 MCIDs) and the link annotation');
+  eq(pg.node.get(PDFName.of('StructParents')).asNumber(), 0);
+  eq(String(pg.node.get(PDFName.of('Tabs'))), '/S', 'tab order follows the structure');
+  const annot = doc.context.lookup(pg.node.Annots().get(0));
+  eq(annot.get(PDFName.of('StructParent')).asNumber(), 1);
+  eq(annot.get(PDFName.of('Contents')).decodeText(), 'example.org', 'the link annotation says where it goes');
 });
 
 const browser = await chromium.launch();
