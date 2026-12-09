@@ -2155,6 +2155,21 @@ test('tagged PDF: text is marked content of its element, decoration an artifact,
   eq(annot.get(PDFName.of('Contents')).decodeText(), 'example.org', 'the link annotation says where it goes');
 });
 
+test('tagged PDF: letter-spaced text carries its spacing in the glyph advances (no Tc gaps between letters for extractors)', async () => {
+  const T = await PCV.pdf._typesetter('en'), doc = T.doc, pg = doc.addPage([600, 800]);
+  const st = { face: 'sansSemi', size: 7.6, color: [0, 0, 0], tracking: 1.15, upper: true };
+  const l = T.layout([Object.assign({ text: 'Experience' }, st)], 400, {}).lines[0];
+  const xs = []; const orig = T.drawRun; T.drawRun = function (p, r, x, y) { if (!r.trail) xs.push([x, r.width]); return orig.call(this, p, r, x, y); };
+  T.drawLine(pg, l, 700, { x0: 50, x1: 450 }, 'start', 'ltr');
+  T.drawRun = orig;
+  const ops = pg.getContentStream().operators.map((o) => o.name);
+  assert(!ops.includes('Tc'), 'no character spacing operator: ' + ops.join(' '));
+  const font = T.tracked(T.faces.sansSemi, 7.6, 1.15);
+  assert(font !== T.faces.sansSemi && font.__track === Math.round(1.15 * 1000 / 7.6), 'a font instance with the spacing in its advances (' + font.__track + ' units)');
+  eq(xs.length, 1, 'one run');
+  assert(Math.abs(l.width - T.layout([Object.assign({ text: 'Experience' }, st, { tracking: 0 })], 400, {}).lines[0].width - 1.15 * 10) < 1e-6, 'the line keeps its letter-spaced width');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {

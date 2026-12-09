@@ -80,19 +80,20 @@
     const sum = (a) => a.reduce((t, r) => t + r.h, 0);
 
     /* ---------- Boxed rows in the HWP style ---------- */
-    /** Lines of a cell. A word of a spaced script wider than its cell (an English title in a narrow column) is set a
-     *  little smaller, down to 75 %, rather than cut in two (Korean breaks between syllables as the form does). */
-    const lay = (text, style, w) => {
-      if (!text) return [];
-      const at = (k) => ctx.textBox(null, String(text), { x0: 0, x1: w, top: 0 }, { style: Object.assign({}, style, { size: style.size * k }), lead: 1.4, draw: false }).lines;
-      let k = 1, ls = at(1);
-      if (/[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return ls;
-      while (ls.some((l) => l.cut) && k > 0.76) { k -= 0.05; ls = at(k); }
-      return ls.some((l) => l.cut) ? at(1) : ls;
+    const lay = (text, style, w, k = 1) => (text ? ctx.textBox(null, String(text), { x0: 0, x1: w, top: 0 }, { style: k === 1 ? style : Object.assign({}, style, { size: style.size * k }), lead: 1.4, draw: false }).lines : []);
+    /** Lines of a table cell. A word of a spaced script wider than its cell (an English title in a narrow column) is set
+     *  a little smaller, down to 75 %, rather than cut in two. Text in scripts written without spaces (Korean breaks
+     *  between syllables as the form does; Chinese, Japanese, Thai, Lao, Khmer, Myanmar, Tibetan) is left as it is. */
+    const UNSPACED = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+    const cellLay = (text, style, w) => {
+      let k = 1, ls = lay(text, style, w);
+      if (!text || UNSPACED.test(text)) return ls;
+      while (ls.some((l) => l.cut) && k > 0.76) { k -= 0.05; ls = lay(text, style, w, k); }
+      return ls.some((l) => l.cut) ? lay(text, style, w) : ls;
     };
     /** cells: [{ w (HWP units), text, label (bold, shaded, centred), head (centred), align, small }]; min height in HWP units. */
     const row = (cells, min = 2040) => {
-      const ls = cells.map((c) => lay(c.text, c.label ? LBL : c.small ? SMALL : VAL, c.w * K - 2 * PX));
+      const ls = cells.map((c) => cellLay(c.text, c.label ? LBL : c.small ? SMALL : VAL, c.w * K - 2 * PX));
       return { cells, ls, h: Math.max(min * K, ...ls.map((l) => sum(l.map((x) => ({ h: x.height }))) + 2 * PY)) };
     };
     const head = (cols, labels, min = 2040) => Object.assign(row(cols.map((w, i) => ({ w, text: labels[i], head: true })), min), { header: true });

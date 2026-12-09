@@ -331,8 +331,10 @@ console.log('\n== PDF text as parsers read it (content-stream order and tag orde
     }, { sample, lay, ex: expectations.toString(), tt: tagText.toString(), stt: streamText.toString(), rl: rtlLogical.toString() });
     const name = `${sample}-${r.layout}`, f = join(out, 'text', name + '.pdf');
     writeFileSync(f, Buffer.from(r.bytes)); layoutPdfs.push(f);
-    writeFileSync(f + '.tags.txt', r.tags); writeFileSync(f + '.stream.txt', r.stream);
-    const readings = [['PDF.js, content-stream order', r.stream], ['tag order', r.tags]];
+    writeFileSync(f + '.tags.txt', r.tags.text); writeFileSync(f + '.stream.txt', r.stream);
+    // the whole tree, from the StructTreeRoot: every piece of text drawn is reached once (nothing left out of the tags)
+    check(r.tags.refs > 0 && !r.tags.unreached.length && !r.tags.twice.length, `${name}: the structure tree, walked from its root, reaches each of the ${r.tags.refs} marked-content items once` + (r.tags.unreached.length || r.tags.twice.length ? ` — unreached: ${r.tags.unreached.slice(0, 5).join(' ')}; twice: ${r.tags.twice.slice(0, 5).join(' ')}` : ''));
+    const readings = [['PDF.js, content-stream order', r.stream], ['tag order (StructTreeRoot)', r.tags.text]];
     if (!r.rtl) {
       const raw = spawnL('pdftotext', ['-raw', '-enc', 'UTF-8', f, '-'], { encoding: 'utf8' }).stdout || '';
       writeFileSync(f + '.raw.txt', raw);

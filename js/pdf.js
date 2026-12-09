@@ -469,16 +469,20 @@
       if (r.fake) ops.push(PDFLib.setStrokingRgbColor(c[0], c[1], c[2]), PDFLib.setLineWidth(r.size * 0.035));
       ops.push(beginText());
       if (r.fake) ops.push(PDFLib.setTextRenderingMode(PDFLib.TextRenderingMode.FillAndOutline));
-      if (r.tracking) ops.push(setCharacterSpacing(r.tracking));
+      // Letter-spaced text: the spacing is part of each glyph's advance in a font instance of its own (see tracked), so
+      // text extraction finds the letters touching and reads whole words, where a Tc gap reads as spaces between letters.
+      const base = r.tracking ? this.tracked(r.font, r.size, r.tracking) : r.font;
+      if (r.tracking && base === r.font) ops.push(setCharacterSpacing(r.tracking));
+      const extra = base === r.font ? 0 : base.__track * scale; // advance added to every glyph by the instance (pt)
       ops.push(setTextMatrix(1, 0, 0, 1, x, y));
       let pen = x, arr = [], cur = null;
       const flush = () => { if (arr.length) { ops.push(PDFOperator.of(Op.ShowTextAdjusted, [this.doc.context.obj(arr)])); arr = []; } };
       // one font instance per word where possible: a word split between instances reads as pieces to text extraction
-      const inst = this.wordInstances(r.font, glyphs), marks = [];
+      const inst = this.wordInstances(base, glyphs), marks = [];
       for (let i = 0; i < glyphs.length; i++) {
         const g = plainSpace(glyphs[i]), p = positions[i];
         if (!g.id) { this.missing = true; pen += p.xAdvance * scale + r.tracking; flush(); ops.push(setTextMatrix(1, 0, 0, 1, pen, y)); continue; } // PDF/A forbids drawing .notdef
-        const font = inst[i] || this.instanceFor(r.font, g);
+        const font = inst[i] || this.instanceFor(base, g);
         if (noText(glyphs[i])) {
           const hex = this.encode(font, g);
           // a glyph that stands for no character (an Arabic dot, a hamza drawn as a mark): drawn after the run, so that
@@ -499,7 +503,7 @@
           continue;
         }
         arr.push(hex);
-        const adj = ((g.advanceWidth - p.xAdvance) * 1000) / upm;
+        const adj = extra ? ((g.advanceWidth * scale + extra - p.xAdvance * scale - r.tracking) * 1000) / r.size : ((g.advanceWidth - p.xAdvance) * 1000) / upm;
         if (Math.abs(adj) > 0.01) arr.push(Math.round(adj * 100) / 100);
         pen += p.xAdvance * scale + r.tracking;
       }
@@ -522,6 +526,8 @@
         if (tg) ops.push(tg.end());
       }
       page.pushOperators(...ops);
+      // (a link drawn inside tag.artifact gets no annotation: PDF/UA wants every link annotation in a Link element, and an
+      // artifact has none; running headers and footers are drawn without links)
       if (r.link && !(tg && tg.artifacts)) {
         const ctx = this.doc.context;
         const annot = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [x, y - r.size * 0.22, x + r.width, y + r.size * 0.82], F: 4, Border: [0, 0, 0], A: { Type: 'Action', S: 'URI', URI: PDFString.of(asciiURI(r.link)) } })); // F 4 = print (PDF/A)
@@ -557,12 +563,34 @@
     }
     instanceList(font) { let list = this.instances.get(font); if (!list) { list = [{ font, cps: new Map() }]; this.instances.set(font, list); } return list; }
     newInstance(font) {
-      const emb = new PDFLib.CustomFontSubsetEmbedder(font.embedder.font, font.embedder.fontData);
-      const f = PDFLib.PDFFont.of(this.doc.context.nextRef(), this.doc, emb);
-      this.doc.fonts.push(f);
-      const inst = { font: padGlyphs(f), cps: new Map() };
+      const inst = { font: this.embedCopy(font, font.__track || 0), cps: new Map() };
       this.instanceList(font).push(inst);
       return inst;
+    }
+    /** Another embedded subset of `font`; with `track` (font units) added to every glyph's advance, in the font program
+     *  (hmtx) and in the PDF widths alike, as PDF/A requires them to agree. */
+    embedCopy(font, track) {
+      const emb = new PDFLib.CustomFontSubsetEmbedder(font.embedder.font, font.embedder.fontData);
+      const f = padGlyphs(PDFLib.PDFFont.of(this.doc.context.nextRef(), this.doc, emb));
+      this.doc.fonts.push(f);
+      if (track) {
+        const sub = emb.subset, add = Object.getPrototypeOf(sub)._addGlyph, widths = emb.computeWidths;
+        sub._addGlyph = function (gid) { const r = add.call(this, gid); this.hmtx.metrics[this.hmtx.metrics.length - 1].advance += track; return r; };
+        emb.computeWidths = function () { return widths.call(this).map((x) => (Array.isArray(x) ? x.map((w) => w + track * this.scale) : x)); };
+        f.__track = track;
+      }
+      return f;
+    }
+    /** The instance of `font` for text letter-spaced by `tracking` pt at `size` (null-safe: CFF fonts keep Tc). */
+    tracked(font, size, tracking) {
+      const fk = font.embedder.font, sub = font.embedder.subset;
+      if (!sub || !fk.directory.tables.glyf) return font;
+      const track = Math.round((tracking * fk.unitsPerEm) / size);
+      if (!track) return font;
+      const key = font.name + '|' + track;
+      if (!this.trackedFonts) this.trackedFonts = new Map();
+      if (!this.trackedFonts.has(key)) this.trackedFonts.set(key, this.embedCopy(font, track));
+      return this.trackedFonts.get(key);
     }
     /** A PDF font maps each glyph to ONE text string (ToUnicode). When a glyph must stand for different characters
      *  (shared Arabic skeletons, for instance), use another embedded instance of the same font for that occurrence. */

@@ -23,8 +23,10 @@ export function expectations(m, layoutId) {
   let out;
   if (layoutId === 'default') {
     const range = (a, e) => U.fmtRange(a, e, locale, L), date = (d) => (d ? U.fmtDate(d, locale) : '');
-    // the headline is set letter-spaced (in capitals): extractors see gaps between its letters, so it is checked whole only
-    out = { tracked: v(b.label), head: v(name, b.label, b.email, b.phone), sections: [
+    // letter-spaced (in capitals): the headline and every section heading must still read as whole words
+    const order = (s.order || []).filter((k) => !hidden.has(k) && (k === 'summary' ? b.summary : (m[k] || []).length));
+    const caps = (t) => (/^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{Zs}\p{S}]*$/u.test(t) ? t.toLocaleUpperCase(locale) : t); // as printed
+    out = { labels: v(b.label, order.map((k) => L[k] || k)).map(caps), head: v(name, b.label, b.email, b.phone), sections: [
       b.summary && !hidden.has('summary') ? { key: 'summary', entries: [{ values: paras(b.summary) }] } : null,
       sec('work', m.work, (w) => ({ values: v(w.position, w.name, w.location, paras(w.summary || w.description), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
       sec('volunteer', m.volunteer, (w) => ({ values: v(w.position, w.organization, w.location, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
@@ -74,7 +76,7 @@ export function expectations(m, layoutId) {
   } else if (layoutId === 'jp-shokumu') {
     const JP = PCV.layouts['jp-rirekisho'].jp, cal = s.calendar === 'japanese' ? 'japanese' : 'gregorian';
     const range = (a, e) => (a || e ? `${a ? JP.dateText(a, cal, false) : ''}～${e ? JP.dateText(e, cal, false) : '現在'}` : '');
-    out = { head: v(name, b.phone, b.email), sections: [
+    out = { labels: ['職務経歴書'], head: v(name, b.phone, b.email), sections: [
       app.position ? { key: 'position', entries: [{ values: v(app.position) }] } : null,
       b.summary ? { key: 'summary', entries: [{ values: paras(b.summary) }] } : null,
       sec('work', m.work, (w) => ({ values: v(w.name, w.employmentType, w.description, w.department, w.position, paras(w.summary), w.highlights, w.endDate && w.endNote, w.location), dates: v(range(w.startDate, w.endDate)) })),
@@ -122,21 +124,23 @@ export function checkText(text, exp, o = {}) {
   const bad = text.match(/[\uFB00-\uFB4F\uE000-\uF8FF\uFFFD\uFE70-\uFEFF\u0000-\u0008\u000B\u000E-\u001F]/gu);
   if (bad) problems.push('ligature, presentation-form, private-use, control or replacement characters: ' + [...new Set(bad)].map((c) => 'U+' + c.codePointAt(0).toString(16).toUpperCase()).join(' '));
   const all = (needle) => { const out = []; for (let i = sq.indexOf(needle); i >= 0; i = sq.indexOf(needle, i + 1)) out.push(i); return out; };
-  const tracked = new Set(exp.tracked || []);
-  const present = (val, what, letterSpaced) => {
+  // labels set letter-spaced (headings, the headline, a form's title): verbatim, no space between their letters
+  const flat = String(text).replace(/\u2060/g, '').replace(/[ \t]+/g, ' ');
+  for (const l of exp.labels || []) if (!flat.includes(String(l))) problems.push(`letter-spaced label not read as whole words: “${l}”`);
+  const present = (val, what) => {
     const n = squash(val);
     if (!n) return null;
     const at = all(n);
     if (!at.length) { problems.push(`${what} missing: “${val}”`); return null; }
-    if (!letterSpaced && SPACED.test(val) && /\s/.test(val.trim()) && !sp.includes(spaced(val.trim()))) problems.push(`${what} without real spaces between its words: “${val}”`);
+    if (SPACED.test(val) && /\s/.test(val.trim()) && !sp.includes(spaced(val.trim()))) problems.push(`${what} without real spaces between its words: “${val}”`);
     return at;
   };
-  const head = exp.head.map((h) => ({ h, at: present(h, 'header value', tracked.has(h)) }));
+  const head = exp.head.map((h) => ({ h, at: present(h, 'header value') }));
   const entries = [];
   for (const sec of exp.sections) {
     sec.entries.forEach((e, i) => {
       const dates = o.rtl ? (e.dates || []).flatMap((d) => d.split(/\s+/)).filter((d) => !/^[–-]$/.test(d)) : e.dates || [];
-      const vals = e.values.map((x) => ({ x, at: present(x, `${sec.key} ${i + 1}`, tracked.has(x)) })).concat(dates.map((x) => ({ x, at: present(x, `${sec.key} ${i + 1} date`) })));
+      const vals = e.values.map((x) => ({ x, at: present(x, `${sec.key} ${i + 1}`) })).concat(dates.map((x) => ({ x, at: present(x, `${sec.key} ${i + 1} date`) })));
       const found = vals.filter((x) => x.at);
       if (!found.length) return;
       // anchor: the value found least often (then the longest); every other value at its occurrence nearest the anchor
@@ -186,27 +190,17 @@ export function rtlLogical() {
   return logical;
 }
 
-/** IN THE PAGE: text of a PDF in the order of its structure tree (PDF.js: getStructTree + marked content), with a line
- *  break after each block element and between content items on different lines (PDF.js keeps no line-end space).
- *  bytes: array of numbers. */
+/** IN THE PAGE: text of a PDF in the order of its structure tree, walked as a whole from the StructTreeRoot (pdf-lib:
+ *  elements, marked-content references and their pages, across page breaks), each reference's text from PDF.js (marked
+ *  content of getTextContent). A line break after each block element and between content items on different lines
+ *  (PDF.js keeps no line-end space). bytes: array of numbers.
+ *  → { text, refs (marked-content references in the tree), unreached (marked content no element refers to), twice
+ *  (references made more than once) } */
 export async function tagText(bytes, rtlLogical) {
-  const L = await window.PCV.preview.load();
+  const { PDFDocument, PDFName, PDFDict, PDFArray, PDFNumber, PDFRef } = window.PDFLib;
+  const L = await window.PCV.preview.load(), logical = rtlLogical();
   const doc = await L.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;
-  const content = new Map(), out = [];
-  const BLOCK = /^(H\d?|P|LI|TD|TH|TR|Caption|Figure|Div|Sect|Table|L|Document)$/;
-  let prev = null;
-  const walk = (n) => {
-    if (!n) return;
-    if (n.type === 'content') {
-      const c = content.get(n.id);
-      if (!c) return;
-      if (prev && (prev.page !== c.page || Math.abs(prev.y - c.y) > 1)) out.push('\n');
-      out.push(c.text); prev = c; return;
-    }
-    (n.children || []).forEach(walk);
-    if (n.role && BLOCK.test(n.role)) { out.push('\n'); prev = null; } else if (n.role === 'Lbl') { out.push(' '); prev = null; }
-  };
-  const logical = rtlLogical();
+  const content = new Map(); // "page:mcid" → { text, page, y }
   for (let i = 1; i <= doc.numPages; i++) {
     const p = await doc.getPage(i);
     const tc = await p.getTextContent({ includeMarkedContent: true });
@@ -216,12 +210,47 @@ export async function tagText(bytes, rtlLogical) {
       else if (it.type === 'endMarkedContent') stack.pop();
       else if (it.str != null) { const id = stack.filter(Boolean).pop(); if (id) { if (!items.has(id)) items.set(id, []); items.get(id).push(it); } }
     }
-    for (const [id, list] of items) content.set(id, { text: logical(list), page: i, y: list[0].transform[5] });
-    prev = null;
-    walk(await p.getStructTree());
+    for (const [id, list] of items) { const mc = /_mc(\d+)$/.exec(id); if (mc) content.set(`${i}:${mc[1]}`, { text: logical(list), page: i, y: list[0].transform[5] }); }
   }
   await doc.destroy();
-  return out.join('').replace(/[ \t]*\n[\s]*/g, '\n').replace(/ +/g, ' ');
+  const pd = await PDFDocument.load(new Uint8Array(bytes), { updateMetadata: false });
+  const pageOf = new Map(pd.getPages().map((pg, i) => [pg.ref.toString(), i + 1]));
+  const root = pd.catalog.lookup(PDFName.of('StructTreeRoot'), PDFDict);
+  const BLOCK = /^(H\d?|P|LI|TD|TH|TR|Caption|Figure|Div|Sect|Table|L|Document)$/;
+  const out = [], seen = new Map();
+  let prev = null;
+  const mcr = (page, mcid) => {
+    const key = `${page}:${mcid}`;
+    seen.set(key, (seen.get(key) || 0) + 1);
+    const c = content.get(key);
+    if (!c) return;
+    if (prev && (prev.page !== c.page || Math.abs(prev.y - c.y) > 1)) out.push('\n');
+    out.push(c.text); prev = c;
+  };
+  const kids = (k, pg, fn) => { // K: element, MCR dict, MCID number, OBJR, or an array of those
+    const v = k instanceof PDFRef ? pd.context.lookup(k) : k;
+    if (v instanceof PDFArray) { for (let i = 0; i < v.size(); i++) kids(v.get(i), pg, fn); return; }
+    fn(v, pg);
+  };
+  const walk = (v, pg) => {
+    if (v instanceof PDFNumber) { mcr(pg, v.asNumber()); return; }
+    if (!(v instanceof PDFDict)) return;
+    const type = v.get(PDFName.of('Type')), p2 = v.get(PDFName.of('Pg'));
+    const page = p2 ? pageOf.get(p2.toString()) : pg;
+    if (type && type.toString() === '/MCR') { mcr(page, v.lookup(PDFName.of('MCID'), PDFNumber).asNumber()); return; }
+    if (type && type.toString() === '/OBJR') return;
+    const role = String(v.get(PDFName.of('S')) || '').slice(1);
+    const k = v.get(PDFName.of('K'));
+    if (k) kids(k, page, walk);
+    if (BLOCK.test(role)) { out.push('\n'); prev = null; } else if (role === 'Lbl') { out.push(' '); prev = null; }
+  };
+  if (root) kids(root.get(PDFName.of('K')), null, walk);
+  return {
+    text: out.join('').replace(/[ \t]*\n[\s]*/g, '\n').replace(/ +/g, ' '),
+    refs: seen.size,
+    unreached: [...content.keys()].filter((k) => !seen.has(k)),
+    twice: [...seen].filter(([, n]) => n > 1).map(([k]) => k),
+  };
 }
 
 /** IN THE PAGE: text of a PDF in content-stream order, without the tags (PDF.js getTextContent, as a plain parser reads
