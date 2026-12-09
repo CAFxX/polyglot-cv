@@ -1891,7 +1891,7 @@ test('final N4: a national number typed after the prefilled +cc is normalised on
   eq(doc.basics.phone, '+33 6 12 34 56 78', 'another country’s number is left as typed');
 });
 
-/* ---------- Microtypography (js/microtype.js, js/pdf.js): protrusion, expansion, total-fit line breaking ---------- */
+/* ---------- Microtypography (js/microtype.js, js/pdf.js): margin protrusion on ragged-right text; kerning, ligatures ---------- */
 test('microtype: protrusion tables are microtype.cfg defaults, by script', () => {
   const p = PCV.micro.protrusion;
   eq([p('.', 'l'), p('.', 'r'), p(',', 'r'), p(':', 'r'), p(';', 'r'), p('-', 'l'), p('-', 'r')], [0, 0.7, 0.5, 0.5, 0.3, 0.5, 0.5], 'punctuation (default)');
@@ -1953,6 +1953,14 @@ test('microtype: typesetter — ragged text: protrusion only, text unchanged, ne
   const T = await PCV.pdf._typesetter('en');
   const st = { face: 'serif', size: 9.4, color: [0, 0, 0] };
   const text = 'Chartered structural engineer with twelve years of experience designing bridges and public buildings across three continents. I specialise in timber–concrete composite systems and in retrofitting ageing infrastructure for a changing climate. Comfortable leading multidisciplinary teams, mentoring juniors, and explaining engineering trade-offs to non‑specialists “without jargon”: 20 years, 3 continents.';
+  /** Draw lines for real on a page; record each run's x through drawRun. → { xs: [[x, width] per run, per line], ops } */
+  const draw = (lines, box, align, dir = 'ltr') => {
+    const pg = T.doc.addPage([600, 800]), xs = [], orig = T.drawRun;
+    T.drawRun = function (p, r, x, y) { xs[xs.length - 1].push([x, r.width]); return orig.call(this, p, r, x, y); };
+    lines.forEach((l, i) => { xs.push([]); T.drawLine(pg, l, 700 - 14 * i, box, align, dir); });
+    T.drawRun = orig;
+    return { xs, ops: pg.getContentStream().operators.map((o) => o.name) };
+  };
   for (const W of [379, 300, 241, 180]) {
     const lay = T.layout([Object.assign({ text }, st)], W, {}), plain = T.layout([Object.assign({ text }, st)], W, { protrude: false });
     // the lines, in order, are the text itself: only the spaces where lines break are left out
@@ -1960,11 +1968,32 @@ test('microtype: typesetter — ragged text: protrusion only, text unchanged, ne
     for (const l of lay.lines) { const t = l.runs.map((r) => r.text).join(''); assert(text.startsWith(t, pos), 'line text is the source text: ' + t); pos += t.length; if (text[pos] === ' ') pos++; }
     eq(pos, text.length, 'the text is unchanged (quotes, dashes, NBSP, narrow NBSP)');
     assert(lay.lines.length <= plain.lines.length, `no more lines than without protrusion (${lay.lines.length} vs ${plain.lines.length})`);
-    lay.lines.forEach((l, i) => {
-      assert(l.width <= W + l.protL + l.protR + 1e-6, `line ${i}: only protruding characters pass the measure`);
-      assert(l.runs.every((r) => !r.expand && !r.spaceExtra), `line ${i}: ragged, no expansion or stretched spaces`);
+    lay.lines.forEach((l, i) => assert(l.width <= W + l.protL + l.protR + 1e-6, `line ${i}: only protruding characters pass the measure`));
+    // drawn: each line starts protL left of the margin and its runs follow one another at their natural widths; no Tz
+    const { xs, ops } = draw(lay.lines, { x0: 100, x1: 100 + W }, 'start');
+    xs.forEach((runs, i) => {
+      assert(Math.abs(runs[0][0] - (100 - lay.lines[i].protL)) < 1e-9, `line ${i}: starts at the margin − protrusion`);
+      runs.slice(1).forEach(([x], k) => assert(Math.abs(x - (runs[k][0] + runs[k][1])) < 1e-9, `line ${i}: runs are set at their natural widths`));
+      assert(Math.abs(lay.lines[i].width - lay.lines[i].runs.reduce((a, r) => a + r.width, 0)) < 1e-9, `line ${i}: width is the sum of its runs`);
     });
+    assert(ops.includes('TJ') && !ops.includes('Tz') && !ops.includes('Tw'), 'no font expansion (Tz) or word spacing (Tw) is written');
   }
+  // only protrusion lets a line fit: a measure just below the natural width of a line ending with a full stop
+  const p1 = 'Designed the bridge.', nat = T.runWidth(T.faces.serif, p1, 9.4, 0), dotP = 0.7 * T.runWidth(T.faces.serif, '.', 9.4, 0);
+  const tight = nat - dotP / 2, two = [Object.assign({ text: p1 + ' Then built it.' }, st)];
+  eq(T.layout(two, tight, {}).lines[0].runs.map((r) => r.text).join(''), p1, 'with protrusion the line keeps its last word (the full stop hangs)');
+  assert(T.layout(two, tight, { protrude: false }).lines[0].runs.map((r) => r.text).join('') !== p1, 'without protrusion the same measure pushes “bridge.” to the next line');
+  // optical centring: the line is centred on what does not hang out
+  const c = T.layout([Object.assign({ text: '“AVA.”' }, st)], 300, {}).lines[0];
+  const cx = draw([c], { x0: 100, x1: 400 }, 'center').xs[0][0][0];
+  assert(c.protL > 0 && c.protR > 0 && Math.abs(cx - (250 - c.width / 2 + (c.protR - c.protL) / 2)) < 1e-9, `centred optically (x ${cx})`);
+  // Arabic: a line ending with the Arabic comma, drawn left-aligned on a right-to-left page, hangs it into the left margin
+  const ar = T.layout([Object.assign({ text: 'مرحبا،' }, st)], 200, { dir: 'rtl' }).lines[0];
+  assert(Math.abs(ar.protL - 0.5 * T.runWidth(T.faces.serif, '،', 9.4, 0)) < 1e-9 && ar.protR === 0, `Arabic comma at the logical end: protL ${ar.protL}, protR ${ar.protR}`);
+  const ax = draw([ar], { x0: 100, x1: 300 }, 'end', 'rtl').xs[0][0][0];
+  assert(Math.abs(ax - (100 - ar.protL)) < 1e-9, `the comma hangs past the left margin (x ${ax})`);
+  const ar2 = draw([ar], { x0: 100, x1: 300 }, 'start', 'rtl').xs[0][0];
+  assert(Math.abs(ar2[0] + ar2[1] - 300) < 1e-9, 'right-aligned: the line starts flush at the right margin (no protrusion for م)');
 });
 
 const browser = await chromium.launch();
