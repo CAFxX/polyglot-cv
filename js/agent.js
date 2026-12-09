@@ -93,13 +93,16 @@
       },
       {
         name: 'set_model', title: 'Replace the resume',
-        description: 'Replaces the content of the master resume (basics and every section) with the given JSON Resume object (extensions allowed; see get_schema). Start from get_model with master: true (the master as stored), not from get_model\'s exported view. The master\'s private fields that the model omits entirely are kept (sensitive disclosures, application text, readings, citizenship, gender and the other fields only some layouts print, also in entries the model continues): to delete one, give it explicitly empty or use apply_patch remove. The master\'s settings (section order, accent…), the derived CVs, translations and the CV that is open are kept; no CV is created. Of the model\'s meta only meta.polyglotcv.locale is used: a language it states becomes the master\'s (as import_resume does). Entries that continue an earlier entry keep the CVs\' tailoring of it. Never split names into parts yourself: only set givenName/familyName when the person stated them.',
+        description: 'Replaces the content of the master resume (basics and every section) with the given JSON Resume object (extensions allowed; see get_schema). Start from get_model with master: true (the master as stored), not from get_model\'s exported view. Fields that get_model\'s view leaves out and the model omits entirely are kept (sensitive disclosures, application text, readings, citizenship, gender, fields only some layouts print, a photo the master hides, street/postal code/region when it shows city and country only; also in entries the model continues): to delete one, give it explicitly empty or use apply_patch remove. The master\'s settings (section order, accent…), the derived CVs, translations and the CV that is open are kept; no CV is created. Of the model\'s meta only meta.polyglotcv.locale is used: a language it states (a BCP 47 tag, else an error) becomes the master\'s (as import_resume does). Entries that continue an earlier entry keep the CVs\' tailoring of it. Never split names into parts yourself: only set givenName/familyName when the person stated them.',
         inputSchema: { type: 'object', properties: { model: { type: 'object', description: 'JSON Resume document, best based on get_model { master: true }' } }, required: ['model'] },
         annotations: { consequentialHint: true },
         execute: async ({ model }) => {
           if (!U.isObj(model)) throw new Error('model must be a JSON Resume object.');
           const s = U.isObj(model.meta) && U.isObj(model.meta.polyglotcv) ? model.meta.polyglotcv : {};
-          const locale = typeof s.locale === 'string' && s.locale.trim() ? Intl.getCanonicalLocales(s.locale.trim())[0] : undefined;
+          let locale;
+          if (typeof s.locale === 'string' && s.locale.trim()) {
+            try { locale = Intl.getCanonicalLocales(s.locale.trim())[0]; } catch (e) { throw new Error('meta.polyglotcv.locale ' + JSON.stringify(s.locale) + ' is not a BCP 47 language tag (e.g. "en", "pt-BR", "ja-JP"); fix it or leave it out to keep the master\'s language. Nothing was changed.'); }
+          }
           PCV.app.setMaster(model, { locale, keepPrivate: true });
           return { ok: true, name: M.displayName(PCV.app.master.basics) };
         },

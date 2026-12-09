@@ -874,8 +874,8 @@
    * replaces its other keys). Entries keep their ids where `model` names an id the master has (their items are paired
    * again by text, as carryIds does); the others are paired like "Use as master" (carryIds), so CVs' tailoring and
    * translations follow the entries. Nothing is rewritten (no https:// added). With `keepPrivate` (set_model), the
-   * master's private fields — sensitive disclosures, application text and the other ◇ fields the master's view leaves
-   * out (keepPrivateFields) — that `model` omits entirely are kept: a model read from the privacy-stripped view does not
+   * fields the master's own view leaves out (keepPrivateFields: sensitive disclosures, application text, ◇ fields, a
+   * hidden photo, the parts of a city-and-country address…) that `model` omits entirely are kept: a model read from the privacy-stripped view does not
    * delete them (an explicitly empty value still does). Mutates and returns `doc`. */
   function setMasterContent(doc, model, { settings, locale, meta, keepPrivate } = {}) {
     const src = U.isObj(model) ? U.deepCopy(model) : {};
@@ -904,14 +904,22 @@
     if (keepPrivate) keepPrivateFields(doc, old);
     return ensureIds(doc);
   }
-  /** Paths (below basics, or below an entry of a section) of the master's private fields: the ◇ fields that the
-   * master's own view (Default layout) never prints — sensitive disclosures, application text, readings, citizenship,
-   * gender… — as [scope, path parts]. */
-  const privateFields = () => F.list.filter((fd) => fd.layouts && !fd.layouts.includes('default')).map((fd) => fd.key.split('.'))
-    .filter(([scope]) => scope === 'basics' || M.ARRAYS.includes(scope)).map(([scope, ...path]) => [scope, path])
-    .concat(SENSITIVE.map((k) => ['basics', ['application', k]]));
-  /** Copies into `to` each private field of `from` (the old master) that `to` lacks entirely; entries are matched by id. */
+  /** Paths (key lists) of the fields of object `raw` that object `view` lacks, at any depth (lists are not entered). */
+  function stripped(raw, view, path = [], out = []) {
+    if (!U.isObj(raw)) return out;
+    for (const [k, v] of Object.entries(raw)) {
+      if (k === 'id' || k === '_ids') continue;
+      if (!U.isObj(view) || !(k in view)) out.push(path.concat(k));
+      else if (U.isObj(v)) stripped(v, view[k], path.concat(k), out);
+    }
+    return out;
+  }
+  /** Copies back into `to` what the master's own view (materialize without raw: privacy rules, ◇ fields its layout does
+   * not print, a hidden photo, a city-and-country address, any later strip rule) leaves out of the old master `from`,
+   * where `to` lacks the key entirely. The fields are found by comparing `from` as stored with that view, so a model
+   * read from the view keeps them. basics as a whole; section entries matched by id. */
   function keepPrivateFields(to, from) {
+    const raw = masterAsStored(from, { ids: true }), view = materialize(from, null, { ids: true });
     const copy = (t, f, path) => {
       let a = t, b = f;
       for (const k of path.slice(0, -1)) {
@@ -929,15 +937,17 @@
         if (U.isObj(o) && U.isObj(o[k]) && !Object.keys(o[k]).length) delete o[k];
       }
     };
-    privateFields().forEach(([scope, path]) => {
-      if (scope === 'basics') {
-        const had = path.length > 1 && U.isObj(to.basics) && to.basics[path[0]] !== undefined;
-        copy(to.basics, from.basics, path);
-        if (!had) prune(to.basics, path);
-        return;
-      }
-      const olds = new Map(listOf(from, scope).filter(U.isObj).map((o) => [o.id, o]));
-      listOf(to, scope).filter(U.isObj).forEach((e) => { if (olds.has(e.id)) copy(e, olds.get(e.id), path); });
+    const restore = (t, f, v) => stripped(f, v).forEach((path) => {
+      const had = path.length > 1 && t[path[0]] !== undefined;
+      copy(t, f, path);
+      if (!had) prune(t, path);
+    });
+    if (!U.isObj(to.basics)) to.basics = {};
+    restore(to.basics, raw.basics, view.basics);
+    SECTIONS.forEach((sec) => {
+      const olds = new Map(listOf(raw, sec).filter(U.isObj).map((o) => [o.id, o]));
+      const seen = new Map(listOf(view, sec).filter(U.isObj).map((o) => [o.id, o]));
+      listOf(to, sec).filter(U.isObj).forEach((e) => { if (olds.has(e.id)) restore(e, olds.get(e.id), seen.get(e.id)); });
     });
   }
   /** The master as stored, for agents (get_model { master: true }) and editMaster: every field kept (sensitive disclosures,

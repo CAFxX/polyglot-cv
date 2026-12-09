@@ -1718,6 +1718,38 @@ test('residual R1: get_model → set_model keeps the master’s private data; ge
   } finally { app.doc = keep; app.switchTo(act); }
 });
 
+test('residual R1b: set_model of the plain view keeps whatever that view stripped (photo hidden, city-and-country address)', async () => {
+  const C = PCV.cvs, app = PCV.app, T = Object.fromEntries(PCV.agent.tools().map((t) => [t.name, t])), call = (n, a) => T[n].execute(a, {});
+  const keep = PCV.util.deepCopy(app.doc), act = app.activeCv;
+  try {
+    const d = C.migrate(PCV.model.sample('en'));
+    d.basics.image = 'data:image/png;base64,AAAA';
+    Object.assign(d.basics.location, { address: '1 Example Street', postalCode: 'BS1 1AA', region: 'Bristol', addressReading: 'reading' });
+    Object.assign(d.meta.polyglotcv, { showPhoto: false, addressDetail: 'cityCountry' });
+    app.doc = d; app.switchTo(null);
+    const view = await call('get_model');
+    assert(!view.basics.image && !view.basics.location.address && !view.basics.location.postalCode, 'the plain view strips them (sanity)');
+    view.basics.label = 'Changed';
+    await call('set_model', { model: view });
+    const b = app.doc.basics;
+    eq([b.label, b.image, b.location.address, b.location.postalCode, b.location.region, b.location.addressReading],
+      ['Changed', 'data:image/png;base64,AAAA', '1 Example Street', 'BS1 1AA', 'Bristol', 'reading'], 'photo and full address survive get_model → set_model');
+  } finally { app.doc = keep; app.switchTo(act); }
+});
+
+test('residual minor: set_model refuses an invalid stated language clearly', async () => {
+  const C = PCV.cvs, app = PCV.app, T = Object.fromEntries(PCV.agent.tools().map((t) => [t.name, t])), call = (n, a) => T[n].execute(a, {});
+  const keep = PCV.util.deepCopy(app.doc), act = app.activeCv;
+  try {
+    app.doc = C.migrate(PCV.model.sample('en')); app.switchTo(null);
+    const snap = JSON.stringify(app.doc);
+    const m = PCV.model.sample('en'); m.meta.polyglotcv.locale = 'not a tag!'; m.basics.label = 'Nope';
+    let msg = null, name = null; try { await call('set_model', { model: m }); } catch (e) { msg = e.message; name = e.name; }
+    assert(msg && name !== 'RangeError' && /meta\.polyglotcv\.locale/.test(msg) && /BCP 47/.test(msg), 'clear error: ' + name + ' ' + msg);
+    eq(JSON.stringify(app.doc), snap, 'nothing changed');
+  } finally { app.doc = keep; app.switchTo(act); }
+});
+
 test('residual minor: set_model honours the language the model states', async () => {
   const C = PCV.cvs, app = PCV.app, T = Object.fromEntries(PCV.agent.tools().map((t) => [t.name, t])), call = (n, a) => T[n].execute(a, {});
   const keep = PCV.util.deepCopy(app.doc), act = app.activeCv;
