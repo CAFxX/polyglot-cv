@@ -27,9 +27,9 @@
         primaryLanguage: natives[0] && (natives[0].code || undefined),
         communication: {
           address: Object.keys(loc).length ? [{
-            useCode: 'private', line: U.lines(loc.address)[0], extendedLines: U.lines(loc.address).slice(1).map((v) => ({ value: v })),
+            useCode: 'private', line: U.lines(loc.address)[0], extendedLines: U.lines(loc.address).slice(1).map((v) => ({ type: 'line', value: v })), // AddressComponentType requires type and value
             city: loc.city, postalCode: loc.postalCode, countryCode: country(loc.countryCode),
-            countrySubDivisions: loc.region ? [{ value: loc.region }] : undefined,
+            countrySubDivisions: loc.region ? [{ type: 'region', value: loc.region }] : undefined,
             formattedAddress: M.locationText(loc, s.locale),
           }] : undefined,
           phone: b.phone ? [{ useCode: 'private', formattedNumber: b.phone, countryDialingCode: ph && ph.cc, dialNumber: ph && ph.number, phoneExtension: (ph && ph.ext) || undefined }] : undefined,

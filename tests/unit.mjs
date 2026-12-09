@@ -1114,6 +1114,56 @@ test('form: languages store a code only for a chosen suggestion', () => {
   eq([l.language, l.code], ['Japanese (Kansai)', undefined], 'free text → no code');
 });
 
+test('form: removing the first of three highlights focuses the next one', async () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.empty()), root = document.createElement('div');
+  document.body.append(root);
+  try {
+    const wid = C.addEntry(doc, 'work', { position: 'X', highlights: ['a', 'b', 'c'] });
+    C.ensureIds(doc);
+    const w = doc.work[0], [h0, h1] = w._ids.highlights;
+    const draw = () => PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, (s) => { if (s) draw(); });
+    draw();
+    root.querySelector(`#e-${wid} > summary`).click(); // opened by the person: stays open across re-renders
+    await new Promise((r) => setTimeout(r, 20));
+    root.querySelector(`#w-f-work-${wid}-highlights-${h0} button[aria-label^=Remove]`).click();
+    eq(w.highlights, ['b', 'c'], 'first removed');
+    eq(document.activeElement && document.activeElement.id, `f-work-${wid}-highlights-${h1}`, 'focus on the item that followed it');
+  } finally { root.remove(); }
+});
+test('HR Open: a multi-line address with a region exports valid and round-trips', async () => {
+  const m = PCV.model.sample('en');
+  m.basics.location = { address: '12 Example Wharf\nFlat 3\nHarbourside', city: 'Bristol', region: 'England', postalCode: 'BS1 0AA', countryCode: 'GB' };
+  const text = PCV.formats.hropen.export(m);
+  const r = await PCV.validate('hropen', text);
+  assert(r.ok, 'valid: ' + (r.errors || []).join('; '));
+  const back = PCV.formats.hropen.import(text, JSON.parse(text));
+  eq(back.basics.location.address, m.basics.location.address, 'address lines back');
+  eq(back.basics.location.region, 'England', 'region back');
+});
+
+test('form: country first; photo note when the layout never prints one; leftover application text in the master', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+  eq(root.querySelector('[data-group="where"] .field').dataset.key, 'basics.location.countryCode', 'country first in Where you live');
+  doc.basics.application = { motivation: 'Left over' };
+  PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+  const mot = root.querySelector('#f-basics-application-motivation');
+  assert(mot && mot.value === 'Left over', 'leftover application text shown in the master view');
+  delete doc.basics.application;
+  doc.basics.image = 'https://example.com/photo.jpg';
+  const id = C.createCV(doc, { layout: 'kr-standard', locale: 'ko' });
+  PCV.editor.render(root, { doc, cvId: id, lang: 'en' }, () => {});
+  const w = root.querySelector('#w-f-basics-image');
+  assert(w && /never prints a photo/.test(w.textContent), 'photo note: ' + (w && w.textContent));
+  assert(!root.querySelector('#f-settings-showPhoto'), 'no show/hide toggle where no photo is printed');
+  delete doc.basics.image;
+  PCV.editor.render(root, { doc, cvId: id, lang: 'en' }, () => {});
+  assert(/never prints a photo/.test(root.querySelector('#w-f-basics-image').textContent), 'empty photo slot still shown, with the note');
+  const id2 = C.createCV(doc, { layout: 'de-lebenslauf', locale: 'de' });
+  PCV.editor.render(root, { doc, cvId: id2, lang: 'en' }, () => {});
+  assert(!/never prints/.test(root.querySelector('#w-f-basics-image').textContent) && root.querySelector('#f-settings-showPhoto'), 'a layout that prints photos: toggle, no note');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {

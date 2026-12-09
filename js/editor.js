@@ -111,6 +111,7 @@
   function usedNote(fd) {
     if (!fd.layouts) return null;
     const labels = fd.layouts.map(layoutLabel).join(', ');
+    if (ctx.cv && fd.key === 'basics.image') return prints(fd) ? null : h('small', { class: 'used-by' }, `◇ This CV’s layout never prints a photo (photos are printed by: ${labels}).`);
     if (ctx.cv) return prints(fd) ? null : h('small', { class: 'used-by' }, `◇ Not printed by this CV’s layout (used by: ${labels}). Kept for your other CVs.`);
     const using = cvsOf(ctx.doc).filter((c) => fd.layouts.includes(c.settings && c.settings.layout)).map((c) => c.title);
     if (using.length) return h('small', { class: 'used-by' }, '◇ Used by: ', using.map((t, i) => [i ? ' · ' : '', h('bdi', null, t)]));
@@ -321,7 +322,9 @@
 
   /** A basics group: its fields from the registry, with the extras of some keys. */
   function basicsGroup(g) {
-    const fields = F.forGroup(g, { layout: ctx.layouts, values: ctx.doc });
+    // the photo slot always shows (with a note where the layout never prints a photo), the other ◇ fields by the rule
+    const shown = F.forGroup(g, { layout: ctx.layouts, values: ctx.doc });
+    const fields = F.list.filter((f) => f.group === g && (shown.includes(f) || f.key === 'basics.image'));
     if (!fields.length) return null;
     const out = [];
     for (const fd of fields) {
@@ -430,7 +433,8 @@
         onkeydown: (ev) => {
           if (ev.key === 'Enter') { ev.preventDefault(); add(i + 1); }
           else if (ev.key === 'Backspace' && !ev.target.value && n > 1) {
-            ev.preventDefault(); C.removeItem(ctx.doc, sec, e.id, name, iid); focusNext = `${id}-${ids[i ? i - 1 : 1]}`; changed(true);
+            ev.preventDefault(); const next = `${id}-${ids[i ? i - 1 : 1]}`; // before removeItem: it splices this same list
+            C.removeItem(ctx.doc, sec, e.id, name, iid); focusNext = next; changed(true);
           }
         } });
       inp.value = t || '';
@@ -439,7 +443,8 @@
       return h('li', { class: 'bullet', id: 'w-' + cid, 'data-path': `${path}[${iid}]` }, inp,
         mv(i - 1, '↑', 'Move up', i === 0), mv(i + 1, '↓', 'Move down', i === n - 1),
         h('button', { type: 'button', class: 'icon danger', title: 'Remove', 'aria-label': `Remove ${noun} ${i + 1}`, onclick: () => {
-          C.removeItem(ctx.doc, sec, e.id, name, iid); focusNext = n > 1 ? `${id}-${ids[i ? i - 1 : 1]}` : `${id}-add`; changed(true);
+          const next = n > 1 ? `${id}-${ids[i ? i - 1 : 1]}` : `${id}-add`; // before removeItem: it splices this same list
+          C.removeItem(ctx.doc, sec, e.id, name, iid); focusNext = next; changed(true);
         } }, '✕'),
         h('div', { class: 'field-notes', id: 'n-' + cid }));
     });
