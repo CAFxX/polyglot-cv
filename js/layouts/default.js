@@ -94,9 +94,10 @@
         if (bi && !bl.bullet) y -= 3;
         const n = bl.lay.lines.length;
         bl.lay.lines.forEach((l, li) => {
-          // no single line of a paragraph alone at the foot of a page (orphan) or at the head of the next (widow)
-          const two = l.height + (bl.lay.lines[li + 1] || l).height;
-          if (n >= 3 && ((li === 0 && bi > 0) || (li === n - 2 && li >= 2)) && y - l.height >= MB && y - two < MB) newPage();
+          // no single line of a paragraph alone at the foot of a page (orphan) or at the head of the next (widow):
+          // a paragraph of 2 or 3 lines stays whole; a longer one breaks with at least 2 lines on each side
+          const need = (k) => bl.lay.lines.slice(li, li + k).reduce((a2, x) => a2 + x.height, 0);
+          if (n >= 2 && y - l.height >= MB && ((li === 0 && bi > 0 && y - need(n <= 3 ? n : 2) < MB) || (li === n - 2 && n >= 4 && y - need(2) < MB))) newPage();
           ensure(l.height);
           if (bl.bullet) {
             const box = dir === 'rtl' ? { x0: content.x0, x1: content.x1 - BULLET_IND } : { x0: content.x0 + BULLET_IND, x1: content.x1 };
@@ -126,7 +127,7 @@
       const sl = sub && sub.length ? T.layout(sub, CW, { dir }).lines : [];
       const bl = layoutBody(body || []);
       const headH = tl.reduce((a2, l) => a2 + l.height, 0) + sl.reduce((a2, l) => a2 + l.height, 0) + (!tl.length && dl ? dl.height : 0);
-      const firstBody = bl.length ? bl[0].lay.lines.slice(0, 2).reduce((a2, l) => a2 + l.height, 0) : 0;
+      const firstBody = bl.length ? bl[0].lay.lines.slice(0, bl[0].lay.lines.length <= 3 ? 3 : 2).reduce((a2, l) => a2 + l.height, 0) : 0; // (see drawBody)
       return { dl, tl, sl, bl, headH, firstBody, gapAfter, height: headH + (bl.length ? 1.5 + bodyHeight(bl) : 0) };
     };
     const drawEntry = ({ dl, tl, sl, bl, headH, firstBody, gapAfter, height }) => {
@@ -159,7 +160,7 @@
      * a name breaks only where it is too long for a line. */
     const inline = (names) => {
       const NAME = st('serif', 9.4, INK), DOT = st('serif', 9.4, accent);
-      return names.filter(Boolean).flatMap((n, i) => [...(i ? [{ text: '\u00a0\u00a0·  ', ...DOT }] : []), { text: n.length > 40 ? n : n.replace(/ /g, '\u00a0'), ...NAME }]);
+      return names.filter(Boolean).flatMap((n, i) => [...(i ? [{ text: '  ·  ', nobreak: true, ...DOT }] : []), { text: n, nobreak: n.length <= 40, ...NAME }]);
     };
 
     const order = s.order.filter((k) => !(s.hidden || []).includes(k));
@@ -180,8 +181,10 @@
           let title = [e.studyType, e.area].filter(Boolean).join(SEP) || e.institution || '', summary = e.summary || '';
           // no degree and no school (LinkedIn leaves them blank at times): a short first paragraph becomes the heading
           const first = U.paragraphs(summary)[0] || '';
-          if (!title && first && first.length <= 90 && !first.includes('\n')) { title = first; summary = U.paragraphs(summary).slice(1).join('\n\n'); }
-          const metaB = [e.score && `${L.grade}: ${e.score}`, (e.courses || []).length && `${L.courses}: ${e.courses.join(SEP)}`].filter(Boolean).map((t) => ({ spans: P(t, META) }));
+          if (!title && first && first.length <= 90 && !first.includes('\n') && !/^\s*[-•*]\s/.test(first)) { title = first; summary = U.paragraphs(summary).slice(1).join('\n\n'); }
+          const coursesOnly = !title && (e.courses || []).length; // courses without a school: headed by the word "Courses"
+          if (coursesOnly) title = L.courses;
+          const metaB = [e.score && `${L.grade}: ${e.score}`, (e.courses || []).length && (coursesOnly ? e.courses.join(SEP) : `${L.courses}: ${e.courses.join(SEP)}`)].filter(Boolean).map((t) => ({ spans: P(t, coursesOnly ? BODY : META) }));
           entry({ title: P(title, TITLE), dates: range(e.startDate, e.endDate), sub: subline(title === e.institution ? '' : e.institution), body: [...rich(summary, BODY), ...metaB] });
         }); break;
         case 'projects': items.forEach((p) => entry({ title: P(p.name || '', TITLE), dates: range(p.startDate, p.endDate), sub: subline((p.roles || []).join(SEP), p.entity), body: [...rich(p.description, BODY), ...list(p.highlights), ...((p.keywords || []).length ? [{ spans: P(p.keywords.join('  ·  '), META) }] : []), ...(p.url ? [{ spans: [{ text: bare(p.url), link: href(p.url), ...META }] }] : [])] })); break;

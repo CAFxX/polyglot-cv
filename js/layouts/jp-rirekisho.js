@@ -52,7 +52,7 @@
     licences: ['免', '許・', '資', '格'], footnote: '※「性別」欄：記載は任意です。未記載とすることも可能です。', motivation: '志望の動機、特技、好きな学科、アピールポイントなど',
     requests: '本人希望記入欄', requestsNote: '（特に給料・職種・勤務時間・勤務地・その他についての希望などがあれば記入）',
     edu: '学歴', work: '職歴', end: '以上', current: '現在に至る', none: 'なし', enter: '入学', graduate: '卒業', complete: '修了', expected: '見込み',
-    withdrawn: '中途退学', enrolled: '在学中', coursework: '単位取得満期退学', join: '入社', leave: '退社', more: '（続き）', eras: '令和平成昭和大正明治元',
+    courses: '履修科目：', withdrawn: '中途退学', enrolled: '在学中', coursework: '単位取得満期退学', join: '入社', leave: '退社', more: '（続き）', eras: '令和平成昭和大正明治元',
   };
   const texts = () => Object.values(T_).flat();
 
@@ -282,7 +282,11 @@
     row('', T_.edu, 'center');
     edu.forEach((e) => {
       src = at('education', e);
-      const name = [e.institution, e.area, e.studyType].filter(Boolean).join(' ');
+      // no school and no degree: a short first paragraph of the entry, or its courses after 履修科目; never a blank row
+      const first = PCV.util.paragraphs(e.summary)[0] || '';
+      const name = [e.institution, e.area, e.studyType].filter(Boolean).join(' ') || (first.length <= 60 && !first.includes('\n') && !/^\s*[-•*・]\s?/.test(first) ? first : '')
+        || ((e.courses || []).length ? T_.courses + e.courses.join('、') : '');
+      if (!name && !e.startDate && !e.endDate) return;
       const grad = /大学院|修士|博士|専門職学位|master|doctor|ph\.?d|m\.?sc|mba/i.test([e.institution, e.studyType].join(' '));
       let status = e.status;
       if (!status && e.endDate && cmp(e.endDate, date) > 0) status = 'expected'; // a future end date cannot be completed yet

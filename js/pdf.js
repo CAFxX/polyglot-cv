@@ -355,6 +355,7 @@
         if (RE_BREAK_SPACE.test(p) && !RE_SPACE.test(c)) allow[i] = true;
         else if ((bounds.has(i) || !this.wordSeg) && (RE_NOSPACE.test(p) || RE_NOSPACE.test(c)) && !RE_SPACE.test(c) && !RE_CLOSE.test(c) && !RE_OPEN.test(p)) allow[i] = true;
         else if (/[-‐–—\/]/.test(p) && RE_LETTER.test(c) && i > 1 && RE_LETTER.test(cps[i - 2])) allow[i] = true;
+        if (allow[i] && meta[i - 1] === meta[i] && spans[meta[i]].nobreak) allow[i] = false; // a span that must not break inside (no NBSP in the copied text)
       }
       const styleOf = (i) => spans[meta[i]];
       const measure = (a, b) => { // width of cps[a,b) grouped by span+font

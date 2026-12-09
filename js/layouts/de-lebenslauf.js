@@ -9,7 +9,7 @@
     title: 'Lebenslauf', personal: 'Persönliche Daten', name: 'Name', address: 'Anschrift', phone: 'Telefon', email: 'E-Mail', web: 'Website', born: 'Geburtsdatum',
     nationality: 'Staatsangehörigkeit', summary: 'Profil', work: 'Berufserfahrung', education: 'Ausbildung', certificates: 'Weiterbildungen und Zertifikate',
     skills: 'Kenntnisse', languages: 'Sprachen', native: 'Muttersprache', projects: 'Projekte', volunteer: 'Ehrenamt', awards: 'Auszeichnungen',
-    publications: 'Veröffentlichungen', interests: 'Interessen', references: 'Referenzen', since: 'seit', grade: 'Note', expected: 'voraussichtlich',
+    publications: 'Veröffentlichungen', interests: 'Interessen', references: 'Referenzen', since: 'seit', grade: 'Note', courses: 'Kurse', expected: 'voraussichtlich',
     withdrawn: 'ohne Abschluss', enrolled: 'laufend', placeDate: 'Ort, Datum', signature: 'Unterschrift', cefr: 'GER',
   };
   const texts = () => Object.values(T_);
@@ -95,7 +95,7 @@
       ...rowsOf(w.summary, BODY), ...bullets(w.highlights)])));
     section('education', newest(m.education, 'startDate', 'endDate').map((e) => {
       const st2 = e.status === 'expected' ? ` (${T_.expected})` : e.status === 'withdrawn' || e.status === 'coursework' ? ` (${T_.withdrawn})` : e.status === 'enrolled' ? ` (${T_.enrolled})` : '';
-      const title = ([e.studyType, e.area].filter(Boolean).join(' ') || e.institution || '') + st2;
+      const title = ([e.studyType, e.area].filter(Boolean).join(' ') || e.institution || (e.summary ? '' : (e.courses || []).length ? T_.courses : '')) + st2; // courses alone: "Kurse"
       return entry(range(e.startDate, e.endDate), [...rowsOf(title, BOLD), ...rowsOf([title.startsWith(e.institution || '\u0000') ? '' : e.institution, e.location].filter(Boolean).join(', '), SUB),
         ...rowsOf([e.score && `${T_.grade}: ${e.score}`, (e.courses || []).join(', ')].filter(Boolean).join(' · '), BODY), ...rowsOf(e.summary, BODY)]);
     }));
@@ -106,7 +106,7 @@
       return [l.language || l.code, lvl].filter(Boolean).join(' – ');
     });
     section('skills', [langs.length ? entry(T_.languages, rowsOf(langs.join('\n'), BODY)) : null,
-      ...skillRuns(m.skills).flatMap((r) => (r.plain ? [entry('', rowsOf(r.items.map((k) => k.name).join(', '), BODY))] // names alone: one wrapping row
+      ...skillRuns(m.skills).flatMap((r) => (r.plain ? [entry('', rowsOf(r.items.map((k) => k.name).join(' · '), BODY))] // names alone: one wrapping row
         : r.items.map((k) => entry(k.name || '', rowsOf([k.level, (k.keywords || []).join(', ')].filter(Boolean).join(' – ') || ' ', BODY)))))]);
     section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => entry(range(p.startDate, p.endDate), [...rowsOf(p.name || '', BOLD), ...rowsOf([(p.roles || []).join(', '), p.entity].filter(Boolean).join(', '), SUB), ...rowsOf(p.description, BODY), ...bullets(p.highlights)])));
     section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => entry(range(v.startDate, v.endDate), [...rowsOf(v.position || v.organization || '', BOLD), ...rowsOf(v.position ? v.organization : '', SUB), ...rowsOf(v.summary, BODY), ...bullets(v.highlights)])));

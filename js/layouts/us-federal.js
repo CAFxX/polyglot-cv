@@ -11,7 +11,7 @@
     skills: 'Skills', awards: 'Awards', volunteer: 'Volunteer Experience', publications: 'Publications', projects: 'Projects', references: 'References',
     hours: 'hours per week', present: 'Present', salary: 'Salary', supervisor: 'Supervisor', mayContact: 'may contact', yes: 'Yes', no: 'No',
     citizenship: 'Citizenship', veterans: "Veterans' preference", announcement: 'Announcement', position: 'Position', federalStatus: 'Federal status',
-    gpa: 'GPA', credits: 'Credits', number: 'No.', expected: 'Expected', native: 'Native', page: 'Page', of: 'of',
+    gpa: 'GPA', credits: 'Credits', courses: 'Courses', number: 'No.', expected: 'Expected', native: 'Native', page: 'Page', of: 'of',
   };
   const texts = () => Object.values(T_);
 
@@ -85,8 +85,10 @@
     }));
 
     section('education', newest(m.education, 'startDate', 'endDate').map((e) => {
-      // no degree and no school (LinkedIn leaves them blank at times): the entry's own first paragraph names it
-      const deg = [e.studyType, e.area].filter(Boolean).join(', ') || e.institution || U.paragraphs(e.summary)[0] || '';
+      // no degree and no school (LinkedIn leaves them blank at times): a short first paragraph of the entry names it
+      // (never a list item); courses alone are headed "Courses"
+      const first = U.paragraphs(e.summary)[0] || '';
+      const deg = [e.studyType, e.area].filter(Boolean).join(', ') || e.institution || (first.length <= 90 && !first.includes('\n') && !/^\s*[-•*]\s/.test(first) ? first : '') || ((e.courses || []).length ? T_.courses : '');
       const where = [deg === e.institution ? '' : e.institution, e.location].filter(Boolean).join(' — ');
       const date = e.endDate ? (e.status === 'expected' ? `${T_.expected} ` : '') + mmyyyy(e.endDate) : '';
       const extra = [e.score && `${T_.gpa}: ${e.score}`, e.credits && `${T_.credits}: ${e.credits}`, (e.status === 'withdrawn' || e.status === 'coursework') && e.startDate ? range(e.startDate, e.endDate) : ''].filter(Boolean).join('  |  ');
@@ -98,7 +100,7 @@
       return [l.language || l.code, l.native ? T_.native : l.fluency, dims.length ? 'CEFR ' + [...new Set(dims)].join('/') : ''].filter(Boolean).join(' — ');
     }).join('\n'), BODY) : []]);
     // skills with a level or keywords one per line; consecutive names alone in one wrapping line
-    section('skills', [(m.skills || []).length ? textRows(skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(', ')]
+    section('skills', [(m.skills || []).length ? textRows(skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
       : r.items.map((k) => [k.name, k.level].filter(Boolean).join(' (') + (k.level ? ')' : '') + ((k.keywords || []).length ? ': ' + k.keywords.join(', ') : '')))).join('\n'), BODY) : []]);
     section('awards', newest(m.awards, 'date', 'date').map((a) => [split([a.title, a.awarder].filter(Boolean).join(' — '), a.date ? mmyyyy(a.date) : '', BOLD), ...textRows(a.summary, BODY)]));
     section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => [split([v.position, v.organization].filter(Boolean).join(' — '), range(v.startDate, v.endDate), BOLD), ...(v.hoursPerWeek ? textRows(`${v.hoursPerWeek} ${T_.hours}`, BODY) : []), ...textRows(v.summary, BODY), ...bullets(v.highlights)]));

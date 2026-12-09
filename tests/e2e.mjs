@@ -362,6 +362,29 @@ check(JSON.stringify(li.work) === JSON.stringify([['Example & Co', '2021-02', ''
   check(/Exchange student/.test(eduLine), `default-long: an education entry without school or degree has a heading next to its dates (“${eduLine.trim()}”)`);
   check(!/---/.test(text), 'default-long: a --- line between paragraphs of a reference prints as a break, not as dashes');
 }
+{ // education entries without school or degree (LinkedIn): courses alone are headed "Courses", a list item never
+  // becomes a heading, no layout prints an empty heading or a blank row
+  const r = await page.evaluate(async () => {
+    const out = {};
+    const extra = [{ courses: ['Example Course A', 'Example Course B'] }, { startDate: '2009', endDate: '2010', summary: '- a list item first\n- second item' }];
+    for (const [layout, sample] of [['default', 'en'], ['us-federal', 'us'], ['de-lebenslauf', 'de'], ['jp-rirekisho', 'ja']]) {
+      const m = window.PCV.model.sample(sample);
+      m.education.push(...JSON.parse(JSON.stringify(extra)));
+      out[layout] = Array.from((await window.PCV.pdf.build(m, { layout })).bytes);
+    }
+    const k = window.PCV.model.sample('ko'); k.education.push(extra[0]);
+    out.kr = window.PCV.layouts['kr-standard'].warnings(k).map((w) => w.message);
+    return out;
+  });
+  const lines = (layout) => { const f = join(out, 'layouts', layout + '-courses.pdf'); writeFileSync(f, Buffer.from(r[layout])); return pdfText(f).split('\n').map((l) => l.trim()).filter(Boolean); };
+  const before = (ls, re) => { const i = ls.findIndex((l) => re.test(l)); return i > 0 ? ls[i - 1] : ''; };
+  const d = lines('default'), us = lines('us-federal'), de = lines('de-lebenslauf'), ja = lines('jp-rirekisho');
+  check(before(d, /^Example Course A/) === 'Courses' && !d.some((l) => /^a list item first/.test(l) && !/^–/.test(l)), `default: courses alone are headed “Courses” (“${before(d, /^Example Course A/)}”); a list item is not made a heading`);
+  check(before(us, /^Example Course A/) === 'Courses' && !us.some((l) => /a list item first/.test(l)), `us-federal: courses alone are headed “Courses” (“${before(us, /^Example Course A/)}”); a list item is not made a heading`);
+  check(/^Kurse\b/.test(before(de, /Example Course A/)) || de.some((l) => /^Kurse\s*$/.test(l)), 'de-lebenslauf: courses alone are headed “Kurse”');
+  check(ja.some((l) => /履修科目：Example Course A/.test(l)), '履歴書: courses alone print as 履修科目：…, not a blank row');
+  check(r.kr.some((w) => /Courses: Example Course A/.test(w)) && !r.kr.some((w) => /this entry/.test(w)), `kr-standard: the no-level warning names the courses entry (${r.kr.filter((w) => /Course/.test(w)).join(' | ')})`);
+}
 { // the other layouts: skills without level or keywords share a wrapping row too
   const r = await page.evaluate(async () => {
     const out = {};
