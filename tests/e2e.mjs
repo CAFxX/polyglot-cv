@@ -1283,6 +1283,8 @@ await page.click('#more-btn'); await menuItem('#more-menu', 'Edit source (JSON)'
   await page.waitForTimeout(400);
   check(await page.evaluate(() => window.PCV.app.doc.basics.label !== 'Edited in source'), 'Edit source: nothing applies while typing');
   await page.click('#json-dialog button[value=apply]');
+  // the dialog node is removed in its async 'close' event, so wait for that instead of reading the DOM right after the click
+  await page.waitForSelector('#json-dialog', { state: 'detached', timeout: 5000 }).catch(() => {});
   check(await page.locator('#json-dialog').count() === 0 && await page.evaluate(() => window.PCV.app.doc.basics.label === 'Edited in source' && window.PCV.app.doc.meta.polyglotcv.cvs.length === 3), 'Edit source: Apply applies the edit to the master');
 }
 // exports from the master view follow the CV privacy rules: no sensitive disclosures, no unprinted ◇ data (final review C1)
