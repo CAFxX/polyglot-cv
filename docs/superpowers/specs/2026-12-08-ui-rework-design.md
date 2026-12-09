@@ -145,6 +145,18 @@ tagged "used by 履歴書 · Acme".
    format, blind hiring, signature line/place), paper (Default layout only), accent, primary name, address detail,
    include switches for sensitive data; advanced: text direction, labels.
 
+## Field guidance and inline warnings *[owner request, 2026-12-09]*
+- **No guesswork:** every field has a placeholder, a hint, or both, so a reasonable person knows what to type and in
+  which form. Placeholders show the expected *form* with a fictitious example (dates `2021-04` or `2021`, phone
+  `+44 20 7946 0000`, URLs with `https://`, codes such as `ja` / `de-CH`); hints say what the field is for, where it
+  prints and what is optional. Hints are reachable by keyboard, screen reader (`aria-describedby`) and touch (a
+  toggletip, not a hover-only `title`). Copy is in the UI language.
+- **Warnings where they arise:** format and layout warnings ("Europass cannot hold pronouns", "履歴書 has room for 6
+  history rows", "US federal resume exceeds 2 pages") are attached to the field or entry their data came from and
+  shown there non-disruptively: a small marked note under the field (icon + text, not colour alone), no toast, no
+  focus change, no blocking. Warnings with no single source field stay in the general list, which links each
+  field-bound warning to its field. Warnings follow the active CV (materialised content and layout).
+
 ## Exports and privacy *[call, accepted]*
 A CV's exports (PDF and every embedded or downloaded format) contain only its materialised content. "Back up
 everything" (⋯) exports the master file with all CVs and translations; Import reads it back.
