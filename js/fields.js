@@ -1,8 +1,8 @@
 /* Field registry: every field of the form, in the order a CV prints, with where it lives and who prints it. Data plus a few
  * small pure functions (no DOM). Classic script; no dependencies. The form renderer, tailoring and js/cvs.js are built on it.
  *
- * A field: { key, group, label, type, scope, layouts?, translatable?, sensitive?, advanced?, collapsed?, hint?, wide?, rows?,
- *            options?, parts? }
+ * A field: { key, group, label, type, scope, layouts?, translatable?, sensitive?, advanced?, collapsed?, placeholder?, hint?,
+ *            wide?, rows?, options?, parts? }
  *   key         path from the document root of the JSON Resume ("basics.nameReading", "basics.location.city",
  *               "work.department"), "basics.application.X" for application data, "settings.X" for a CV's settings and
  *               "include.X" for its sensitive-data switches. Fields with `parts` (an address, a supervisor, a disability
@@ -14,7 +14,10 @@
  *               whose layout does not print it, and by forGroup to hide it while it is empty.
  *   translatable  may carry text in several languages (people, organisations, dates, codes and URLs never do).
  *   sensitive   only printed by a CV whose include switch is on.
- *   advanced    shown under "more" in its group. */
+ *   advanced    shown under "more" in its group.
+ *   placeholder the expected form, with a fictitious example (in an empty text control).
+ *   hint        what the field is for, where it prints, what is optional (behind an (i) button next to the label).
+ * Every field and every part has a placeholder, a hint or both (GUIDE below). */
 (function () {
   'use strict';
   const PCV = (window.PCV = window.PCV || {});
@@ -47,7 +50,7 @@
   /* 2. Contact */
   const contact = (k, l, t, e) => add('contact', 'master', 'basics.' + k, l, t, e);
   contact('email', 'Email', 'email');
-  contact('phone', 'Phone', 'tel', { hint: 'Any format. Without a +country code, your country (Location) or language region is used for Europass and HR Open.' });
+  contact('phone', 'Phone', 'tel');
   contact('url', 'Website', 'url');
   add('contact', 'master', 'basics.profiles', 'Online profiles', 'list', { wide: true, parts: [
     { key: 'network', label: 'Network', type: 'text' }, { key: 'username', label: 'Username', type: 'text' }, { key: 'url', label: 'URL', type: 'url', wide: true }] });
@@ -64,7 +67,7 @@
       { key: 'addressReading', label: '連絡先 — reading (ふりがな)', type: 'text', wide: true }, { key: 'email', label: '連絡先 — email', type: 'email' }] });
   /* 4. Personal details */
   const personal = (k, l, t, e) => add('personal', 'master', 'basics.' + k, l, t, Object.assign({ collapsed: true }, e));
-  personal('birthDate', 'Date of birth — optional', 'text', { hint: 'Omit unless customary where you apply.' });
+  personal('birthDate', 'Date of birth — optional', 'text');
   personal('nationalities', 'Nationalities / citizenships — optional', 'tags', { hint: 'Comma-separated; ISO codes (e.g. IT, NG) are understood by Europass & HR Open.' });
   personal('gender', '性別 (gender) — optional, free text', 'text', { layouts: [JPR], hint: 'Only the 履歴書 prints it; its 性別 field is optional and may stay blank. Other layouts never print it.' });
   personal('application.citizenship', 'Citizenship statement', 'text', { layouts: [USF], hint: 'e.g. “U.S. Citizen”. Printed as written.' });
@@ -89,13 +92,12 @@
 
   /* 7. Sections */
   const sec = (s, k, l, t, e) => add('section:' + s, 'master', s + '.' + k, l, t, e);
-  const ym = { hint: 'YYYY, YYYY-MM or YYYY-MM-DD — only as precise as you know' };
   sec('work', 'position', 'Role / position', 'text', { translatable: true });
   sec('work', 'name', 'Organization — optional');
   sec('work', 'department', 'Department', 'text', { layouts: [DE, JPR, JPS, KR, USF] });
-  sec('work', 'startDate', 'Start', 'date', ym);
+  sec('work', 'startDate', 'Start', 'date');
   sec('work', 'startNote', '履歴書: joining row text', 'text', { layouts: [JPR], hint: 'Default 入社 (e.g. 入職, 入庁)' });
-  sec('work', 'endDate', 'End', 'date', { hint: 'Empty = ongoing' });
+  sec('work', 'endDate', 'End', 'date');
   sec('work', 'endNote', '履歴書: leaving row text', 'text', { layouts: [JPR, JPS], hint: 'Default “<organisation> 退社”, e.g. 一身上の都合により退社. No reason is ever added for you.' });
   sec('work', 'location', 'Location');
   sec('work', 'url', 'Organization website', 'url');
@@ -161,7 +163,7 @@
   /* This CV's own settings (derived CVs only) and its include switches for sensitive data. */
   const cv = (k, l, t, e) => add('thiscv', 'cv', 'settings.' + k, l, t, e);
   cv('layout', 'Layout', 'select'); cv('locale', 'Language', 'text');
-  cv('documentDate', 'Date on the document', 'text', { layouts: [JPR, JPS, KR, DE], hint: 'YYYY-MM-DD (empty = today)' });
+  cv('documentDate', 'Date on the document', 'text', { layouts: [JPR, JPS, KR, DE] });
   cv('calendar', 'Years', 'select', { layouts: [JPR, JPS], options: [['gregorian', 'Western (2026年)'], ['japanese', 'Japanese era (令和8年)']] });
   cv('jpOrder', 'Format of 職務経歴', 'select', { layouts: [JPS], options: [['chronological', 'Oldest first (編年体式)'], ['reverse', 'Newest first (逆編年体式)'], ['career', 'By kind of work (キャリア式)']] });
   cv('blind', 'Blind hiring (블라인드 채용)', 'check', { layouts: [KR] });
@@ -177,6 +179,162 @@
   });
   cv('direction', 'Text direction', 'select', { advanced: true, options: [['auto', 'Automatic'], ['ltr', 'Left to right'], ['rtl', 'Right to left']] });
   cv('headings', 'Labels', 'labels', { advanced: true });
+
+  /* ---------- guidance: what to type and in which form (UI copy, English; one table so it can be translated) ----------
+   * key (or key.part) → { placeholder?, hint? }. A placeholder shows the expected form with a fictitious example (reserved
+   * phone numbers and example.com only); a hint says what the field is for, where it prints and what is optional. Merged
+   * into the fields below; a hint here replaces one given above. */
+  const PHONE = '+44 20 7946 0000', EMAIL = 'name@example.com', WEB = 'https://www.example.com';
+  const DATE_HINT = 'Year and month (2021-04) or just the year (2021); a full date (2021-04-15) also works. Only as precise as you know.';
+  const END_HINT = 'Same forms as the start (2023-09 or 2023). Empty = ongoing, printed as “present”.';
+  const LIST_HINT = 'Separate them with commas.';
+  const INCLUDE_HINT = 'Printed in this CV only while this is on; off by default. The data stays in your master CV either way.';
+  const GUIDE = {
+    'basics.nameParts': { hint: 'Your name is always shown exactly as written. This choice only tells formats that store two parts (Europass, HR Open) which part is the family name — nothing is guessed. Keep titles (Dr, Prof.) in the headline, not in the name.' },
+    'basics.pronouns': { placeholder: 'e.g. they/them', hint: 'Optional. Written as you want them shown, next to your name where the layout has room.' },
+    'basics.label': { placeholder: 'e.g. Civil Engineer', hint: 'One line under your name: your role or profession. Titles such as Dr belong here.' },
+    'basics.application.position': { placeholder: 'e.g. Senior Data Analyst' },
+    'basics.application.announcementNumber': { placeholder: 'e.g. EX-1234-25', hint: 'The vacancy announcement number, exactly as USAJOBS shows it.' },
+    'basics.application.applicantType': { hint: 'The 구분 box of the Korean standard form: 신입 if you have no work experience yet, 경력 if you have.' },
+    'basics.image': { placeholder: 'https://www.example.com/photo.jpg' },
+    'settings.showPhoto': { hint: 'Off: this CV prints no photo even if one is set. The photo itself is kept.' },
+    'basics.email': { placeholder: EMAIL, hint: 'The address employers should write to.' },
+    'basics.phone': { placeholder: PHONE, hint: 'Best with +country code. A number written without one is completed from your country (Where you live) or the CV’s language region, and rewritten in international form when you leave the field.' },
+    'basics.url': { placeholder: WEB, hint: 'Your own website or portfolio, starting with https://.' },
+    'basics.profiles': { hint: 'Accounts on networks such as LinkedIn or GitHub: one entry per network.' },
+    'basics.profiles.network': { placeholder: 'e.g. LinkedIn' },
+    'basics.profiles.username': { placeholder: 'e.g. your-name' },
+    'basics.profiles.url': { placeholder: 'https://example.com/your-name' },
+    'basics.location.countryCode': { hint: 'Decides how your address is printed and the country code added to a phone number written without one.' },
+    'basics.location.address': { placeholder: 'e.g. 12 Example Street, Flat 3' },
+    'basics.location.postalCode': { hint: 'Optional. As written in your country (e.g. 10115, 100-0001); printed where your country puts it.' },
+    'basics.location.city': { placeholder: 'e.g. Bristol' },
+    'basics.location.region': { placeholder: 'e.g. Ontario', hint: 'Optional: state, province or prefecture, where addresses use one.' },
+    'basics.location.addressReading': { hint: 'The reading of your address in hiragana, printed above it on the 履歴書. Never generated.' },
+    'basics.contactAddress.postalCode': { hint: 'As written in that country (e.g. 100-0001).' },
+    'basics.contactAddress.phone': { placeholder: PHONE },
+    'basics.contactAddress.address': { hint: 'Free-form, as written where it is.' },
+    'basics.contactAddress.addressReading': { hint: 'Its reading in hiragana. Never generated.' },
+    'basics.contactAddress.email': { placeholder: EMAIL },
+    'basics.birthDate': { placeholder: '1990-01-31', hint: 'Optional: YYYY-MM-DD. Omit it unless it is customary where you apply.' },
+    'basics.nationalities': { placeholder: 'IT, NG' },
+    'basics.application.citizenship': { placeholder: 'e.g. U.S. Citizen' },
+    'basics.application.disability.type': { hint: 'As on your registration (장애인 등록); printed exactly as entered.' },
+    'basics.application.disability.degree': { hint: 'e.g. 심한 장애 or 심하지 않은 장애, as on your registration.' },
+    'basics.application.disability.number': { hint: 'Your registration number, only if the employer asks for it.' },
+    'basics.application.lowIncome': { hint: 'Only if you want the legal preference; printed exactly as chosen.' },
+    'basics.application.selfPR': { hint: 'Written for this application: your strengths, with examples. Printed in the 自己PR box.' },
+    'basics.application.expertise': { hint: 'Your answer to question 2 of the Korean standard self-introduction (자기소개서), written for this application.' },
+    'basics.application.resourcefulness': { hint: 'Your answer to question 3 of the 자기소개서, written for this application.' },
+    'basics.application.challenge': { hint: 'Your answer to question 4 of the 자기소개서, written for this application.' },
+    'basics.application.collaboration': { hint: 'Your answer to question 5 of the 자기소개서, written for this application.' },
+
+    'work.position': { placeholder: 'e.g. Site Engineer', hint: 'Your role or job title.' },
+    'work.name': { placeholder: 'e.g. Example Ltd', hint: 'Employer, client or context. Optional, e.g. for a career break.' },
+    'work.department': { placeholder: 'e.g. Structural Design' },
+    'work.startDate': { placeholder: '2021-04', hint: DATE_HINT },
+    'work.endDate': { placeholder: '2023-09', hint: END_HINT },
+    'work.location': { placeholder: 'e.g. Bristol, UK' },
+    'work.url': { placeholder: WEB },
+    'work.summary': { hint: 'A short paragraph about the role. A blank line starts a new paragraph.' },
+    'work.highlights': { placeholder: 'e.g. Cut review time by a third', hint: 'One achievement per line; Enter adds the next.' },
+    'work.employmentType': { placeholder: 'e.g. Full-time' },
+    'work.hoursPerWeek': { placeholder: '40' },
+    'work.payGrade': { placeholder: 'e.g. GS-2210-12' },
+    'work.salary': { placeholder: 'e.g. $85,000 per year', hint: 'Optional; printed by the US federal layout as written.' },
+    'work.supervisor': { hint: 'USAJOBS asks for a supervisor for each job, and whether they may be contacted.' },
+    'work.supervisor.name': { hint: 'Your supervisor in this job.' },
+    'work.supervisor.phone': { placeholder: PHONE },
+    'work.supervisor.mayContact': { hint: 'Printed as “May contact: Yes / No”.' },
+    'work.occupationCode': { placeholder: 'e.g. 2142', hint: 'An ISCO-08 code (2142 = civil engineers) or an ESCO occupation URI. Used by Europass and HR Open.' },
+
+    'education.institution': { placeholder: 'e.g. Example University', hint: 'School, university or training provider. Optional.' },
+    'education.level': { hint: 'The 학력사항 row of the Korean form. Entries without a level are left out of that grid.' },
+    'education.studyType': { placeholder: 'e.g. BSc, Apprenticeship' },
+    'education.area': { placeholder: 'e.g. Civil Engineering' },
+    'education.startDate': { placeholder: '2017-09', hint: DATE_HINT },
+    'education.endDate': { placeholder: '2021-06', hint: 'The end, or the expected end (Status says which). Same forms as the start.' },
+    'education.status': { hint: 'Whether you finished; printed next to the end date (e.g. “expected”).' },
+    'education.location': { placeholder: 'e.g. Bristol, UK' },
+    'education.credits': { placeholder: 'e.g. 120 semester hours' },
+    'education.score': { placeholder: 'e.g. First-class honours' },
+    'education.courses': { placeholder: 'e.g. Structural Analysis', hint: 'One course per line; Enter adds the next.' },
+    'education.summary': { hint: 'Anything else worth saying: thesis, exchange, distinctions.' },
+    'education.url': { placeholder: WEB },
+
+    'skills.name': { placeholder: 'e.g. Data analysis' },
+    'skills.level': { placeholder: 'e.g. Advanced' },
+    'skills.keywords': { placeholder: 'e.g. SQL, Python', hint: LIST_HINT },
+
+    'languages.language': { placeholder: 'e.g. Portuguese', hint: 'Pick a suggestion to store its code too (Europass needs it), or type the language as you name it.' },
+    'languages.code': { placeholder: 'pt-BR', hint: 'A BCP 47 language code; filled in when you pick a suggestion.' },
+    'languages.native': { hint: 'Tick it for every language you grew up with; you may have several.' },
+    'languages.fluency': { placeholder: 'e.g. Professional working proficiency' },
+    'languages.cefr': { hint: 'Optional: A1 (beginner) to C2 (mastery) for each skill, as in the Europass self-assessment grid.' },
+
+    'certificates.name': { placeholder: 'e.g. Chartered Engineer' },
+    'certificates.issuer': { placeholder: 'e.g. Example Institution' },
+    'certificates.number': { placeholder: 'e.g. EX-123456', hint: 'Printed only by layouts that ask for it.' },
+    'certificates.date': { placeholder: '2022-03', hint: DATE_HINT },
+    'certificates.url': { placeholder: WEB },
+
+    'projects.name': { placeholder: 'e.g. Bridge monitoring app' },
+    'projects.entity': { placeholder: 'e.g. Example Ltd' },
+    'projects.roles': { placeholder: 'e.g. Lead developer, Designer', hint: LIST_HINT },
+    'projects.url': { placeholder: WEB },
+    'projects.startDate': { placeholder: '2022-01', hint: DATE_HINT },
+    'projects.endDate': { placeholder: '2022-06', hint: END_HINT },
+    'projects.description': { hint: 'What the project was and what you did.' },
+    'projects.highlights': { placeholder: 'e.g. Used by 40 engineers', hint: 'One achievement per line; Enter adds the next.' },
+    'projects.keywords': { placeholder: 'e.g. IoT, Python', hint: LIST_HINT },
+
+    'awards.title': { placeholder: 'e.g. Engineer of the Year' },
+    'awards.awarder': { placeholder: 'e.g. Example Society' },
+    'awards.date': { placeholder: '2022-11', hint: DATE_HINT },
+    'awards.summary': { hint: 'What it was for.' },
+
+    'publications.name': { hint: 'The title of the work, as published.' },
+    'publications.publisher': { placeholder: 'e.g. Example Journal of Engineering' },
+    'publications.releaseDate': { placeholder: '2023-05', hint: DATE_HINT },
+    'publications.url': { placeholder: 'https://example.com/paper', hint: 'A link, or a DOI written as a link (https://doi.org/…).' },
+    'publications.summary': { hint: 'A sentence about it, if useful.' },
+
+    'volunteer.position': { placeholder: 'e.g. Volunteer tutor' },
+    'volunteer.organization': { placeholder: 'e.g. Example Food Bank' },
+    'volunteer.url': { placeholder: WEB },
+    'volunteer.startDate': { placeholder: '2019-03', hint: DATE_HINT },
+    'volunteer.endDate': { placeholder: '2020-12', hint: END_HINT },
+    'volunteer.summary': { hint: 'What you did there.' },
+    'volunteer.highlights': { placeholder: 'e.g. Tutored 12 pupils a week', hint: 'One achievement per line; Enter adds the next.' },
+
+    'interests.name': { placeholder: 'e.g. Hiking' },
+    'interests.keywords': { placeholder: 'e.g. Alps, long-distance trails', hint: LIST_HINT },
+    'references.name': { hint: 'Only with their permission. Many CVs just say “available on request”.' },
+    'references.reference': { hint: 'Their words about you, or how to reach them.' },
+
+    'settings.layout': { hint: 'The page design. National forms (履歴書, 職務経歴書, 이력서, Lebenslauf, US federal) follow their official layouts.' },
+    'settings.locale': { placeholder: 'de-CH', hint: 'The language of this CV’s headings and dates, as a language code (e.g. en-GB, ja, de-CH).' },
+    'settings.documentDate': { placeholder: '2026-04-01', hint: 'YYYY-MM-DD; empty = today.' },
+    'settings.calendar': { hint: 'How years are printed on the Japanese forms.' },
+    'settings.jpOrder': { hint: 'The order of the 職務経歴 section.' },
+    'settings.blind': { hint: 'Leaves out the education section (학력사항) and the names of training providers, as blind hiring (블라인드 채용) requires.' },
+    'settings.signature': { hint: 'Ends the CV with “Ort, Datum” and a line to sign, as German CVs often do.' },
+    'settings.signaturePlace': { placeholder: 'e.g. Berlin' },
+    'settings.paper': { hint: 'A4 almost everywhere; US Letter in the USA and Canada.' },
+    'settings.accent': { hint: 'The colour of headings and rules in the Default and Lebenslauf layouts and the web page.' },
+    'settings.primaryName': { hint: 'Which of your names this CV prints as your name, e.g. the name in Latin script for an English CV.' },
+    'settings.addressDetail': { hint: 'Your full address, or only city and country (common for CVs sent widely).' },
+    'include.veteransPreference': { hint: INCLUDE_HINT },
+    'include.veteranNumber': { hint: INCLUDE_HINT },
+    'include.disability': { hint: INCLUDE_HINT },
+    'include.lowIncome': { hint: INCLUDE_HINT },
+    'settings.direction': { hint: 'Automatic follows the CV’s language (right to left for Arabic, Hebrew, Persian, Urdu).' },
+    'settings.headings': { hint: 'Your own section headings for this CV; empty = the built-in ones for its language.' },
+  };
+  list.forEach((f) => {
+    Object.assign(f, GUIDE[f.key]);
+    (f.parts || []).forEach((p) => Object.assign(p, GUIDE[f.key + '.' + p.key]));
+  });
 
   /* ---------- queries ---------- */
   const ORDER = new Map(GROUPS.map((g, i) => [g, i]));

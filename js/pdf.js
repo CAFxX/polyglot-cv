@@ -686,6 +686,7 @@
       },
     };
     await layout.render(ctx);
+    if (layout.warnings) warnings.push(...layout.warnings(model));
     const pages = ctx.pages, nameText = M.displayName(b);
 
     if (T.missing) warnings.push('Some characters have no glyph in any available font and were left out of the PDF. Upload a font that covers them under Language & layout.');
@@ -719,7 +720,8 @@
       if (opts.compress === 'fast' && window.CompressionStream) await compressFast(doc);
       bytes = await doc.save({ useObjectStreams: true });
     }
-    return { bytes, warnings, pages: pages.length };
+    // warnings: { message, path? } (see PCV.model.entryPath); the engine's own are about no single field
+    return { bytes, warnings: warnings.map((w) => (typeof w === 'string' ? { message: w } : w)), pages: pages.length };
   }
 
   /* ---------------- Maximum standard compression ----------------

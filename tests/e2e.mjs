@@ -60,7 +60,7 @@ for (const sample of ['en', 'ar', 'ja', 'ko', 'de', 'us']) {
     const zip = PCV.util.zip(files.map((f) => ({ name: f.name, data: f.data })));
     const fromZip = await PCV.app.importFile('x.zip', new Uint8Array(await zip.arrayBuffer()));
     return {
-      exports, rt, orig: strip(m), pdf: Array.from(pdf.bytes), warnings: pdf.warnings, pages: pdf.pages,
+      exports, rt, orig: strip(m), pdf: Array.from(pdf.bytes), warnings: pdf.warnings.map((w) => w.message), pages: pdf.pages,
       attached: files.map((f) => f.name), fromPdf: strip(fromPdf.model), pdfSource: fromPdf.source, fromZip: strip(fromZip.model),
     };
   }, sample);
@@ -105,7 +105,7 @@ const torture = await page.evaluate(async () => {
   });
   const pdf = await PCV.pdf.build(m);
   const outs = {}; for (const id of ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume']) outs[id] = PCV.formats[id].export(m);
-  return { emptyPages: empty.pages, pdf: Array.from(pdf.bytes), warnings: pdf.warnings, europass: outs.europass, hropen: outs.hropen };
+  return { emptyPages: empty.pages, pdf: Array.from(pdf.bytes), warnings: pdf.warnings.map((w) => w.message), europass: outs.europass, hropen: outs.hropen };
 });
 writeFileSync(join(out, 'torture.pdf'), Buffer.from(torture.pdf));
 writeFileSync(join(out, 'torture-europass.xml'), torture.europass);
@@ -155,7 +155,7 @@ for (const [file, layout, sample, patch, want, unwanted, pages] of LAYOUT_CASES)
       }
     }
     const pdf = await PCV.pdf.build(m, { layout });
-    return { bytes: Array.from(pdf.bytes), warnings: pdf.warnings, pages: pdf.pages };
+    return { bytes: Array.from(pdf.bytes), warnings: pdf.warnings.map((w) => w.message), pages: pdf.pages };
   }, { layout, sample, patch });
   const f = join(out, 'layouts', file + '.pdf');
   writeFileSync(f, Buffer.from(r.bytes));
@@ -350,6 +350,43 @@ check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / 
   await page.focus('#f-basics-summary');
   await page.evaluate(() => { const t = document.querySelector('#f-basics-summary'); t.setSelectionRange(5, 5); window.PCV.app.refresh(); });
   check(await page.evaluate(() => document.activeElement.id === 'f-basics-summary' && document.activeElement.selectionStart === 5), 'focus and caret stay in the field after a re-render');
+}
+// field guidance and format warnings where their data came from
+{
+  const tip = page.locator('#w-f-basics-phone button.tip'), hid = await tip.getAttribute('aria-controls');
+  await tip.focus(); await page.keyboard.press('Enter');
+  const kb = await page.evaluate((hid) => { const x = document.getElementById(hid); return { open: !!x && !x.hidden && x.offsetHeight > 0, exp: document.querySelector('#w-f-basics-phone button.tip').getAttribute('aria-expanded'), desc: (document.querySelector('#f-basics-phone').getAttribute('aria-describedby') || '').split(' ').includes(hid) }; }, hid);
+  await page.keyboard.press('Escape');
+  const shut = await page.evaluate((hid) => document.getElementById(hid).hidden && document.querySelector('#w-f-basics-phone button.tip').getAttribute('aria-expanded') === 'false', hid);
+  check(kb.open && kb.exp === 'true' && kb.desc && shut, 'a field’s hint: Enter on its (i) opens it, Escape closes it; the field is described by it (aria-describedby): ' + JSON.stringify(kb));
+  check(await page.getAttribute('#f-basics-phone', 'placeholder') === '+44 20 7946 0000' && /^\d{4}(-\d{2})?$/.test(await page.locator('#editor input[id$="-startDate"]').first().getAttribute('placeholder')), 'placeholders show the expected form (phone, dates)');
+  await page.evaluate(() => { const a = window.PCV.app; a.doc.basics.pronouns = ''; a.refresh(); });
+  check(await page.locator('#n-f-basics-pronouns .field-note').count() === 0, 'no pronouns, no note');
+  await page.focus('#f-basics-pronouns');
+  await page.keyboard.type('they/them');
+  await page.waitForFunction(() => document.querySelector('#n-f-basics-pronouns .field-note'), null, { timeout: 3000 }).catch(() => {});
+  const inl = await page.evaluate(() => { const n = document.querySelector('#n-f-basics-pronouns .field-note'); return { text: n && n.textContent, icon: !!(n && n.querySelector('.note-icon') && n.querySelector('.note-icon').textContent.trim()), focus: document.activeElement.id, caret: document.activeElement.selectionStart, toasts: document.querySelectorAll('#toasts > *').length, alert: !!document.querySelector('#editor [role=alert]'), desc: (document.querySelector('#f-basics-pronouns').getAttribute('aria-describedby') || '').includes(n && n.id) }; });
+  check(/Europass/.test(inl.text || '') && /pronouns/.test(inl.text || '') && inl.icon && inl.desc && inl.focus === 'f-basics-pronouns' && inl.caret === 9 && inl.toasts === 0 && !inl.alert,
+    'pronouns set: the Europass warning shows under the pronouns field (icon + text), focus and caret stay, no toast or alert: ' + JSON.stringify(inl));
+  await page.evaluate(() => { document.querySelector('#warnings details').open = true; document.querySelector('#g-you').open = false; document.activeElement.blur(); });
+  const list = await page.evaluate(() => [...document.querySelectorAll('#warnings li')].map((li) => ({ text: li.textContent, go: li.querySelector('button.go-field') && li.querySelector('button.go-field').dataset.path })));
+  const unbound = list.find((x) => /HR Open 4\.3 has no property/.test(x.text));
+  check(!!unbound && !unbound.go && !/HR Open 4\.3 has no property/.test(await page.locator('#editor').innerText()), 'a warning without a single field is only in the general list');
+  check(list.some((x) => /pronouns/.test(x.text) && x.go === 'basics.pronouns'), 'the general list links the pronouns warning to its field');
+  await page.click('#warnings button.go-field[data-path="basics.pronouns"]');
+  check(await page.evaluate(() => document.activeElement.id === 'f-basics-pronouns' && document.querySelector('#g-you').open), 'its link opens the collapsed group and focuses the field');
+  // warnings follow the active CV and its layout
+  const fed = await page.evaluate(() => {
+    const { PCV } = window, a = PCV.app, id = PCV.cvs.createCV(a.doc, { layout: 'us-federal', locale: 'en-US' });
+    const w = a.doc.work.find((x) => x.name);
+    delete w.hoursPerWeek; a.switchTo(id);
+    return { id, w: w.id };
+  });
+  const fedNote = () => page.evaluate((w) => { const n = document.querySelector(`#n-f-work-${w}-hoursPerWeek .field-note`); return n ? n.textContent : ''; }, fed.w);
+  check(/hours per week/.test(await fedNote()), 'switching to a US federal CV shows its missing hours per week under that job’s field: ' + await fedNote());
+  await page.evaluate(() => window.PCV.app.switchTo(null));
+  check(!(await fedNote()) && await page.locator('#editor .field-note', { hasText: 'hours per week' }).count() === 0, 'back in the master (default layout): that warning is gone');
+  await page.evaluate((id) => { const a = window.PCV.app; window.PCV.cvs.deleteCV(a.doc, id); a.switchTo(null); }, fed.id);
 }
 await page.fill('#f-basics-name', 'Ngũgĩ wa Thiong’o');
 await page.waitForTimeout(300);
@@ -619,6 +656,9 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
     await mp.evaluate(() => { const { PCV } = window; PCV.app.switchTo(PCV.cvs.createCV(PCV.app.doc, { applyingTo: 'A very long company name that goes on and on GmbH & Co. KG' })); });
     const h2 = await header();
     check([h1, h2].every((x) => x.oneRow && x.fits && x.h < 64), `${dev}: the header is one row at ${h1.w} px (${h1.h} px high; ${h2.h} px with a long CV title)`);
+    await mp.locator('#w-f-basics-email button.tip').tap();
+    const tapped = await mp.evaluate(() => { const b = document.querySelector('#w-f-basics-email button.tip'), x = document.getElementById(b.getAttribute('aria-controls')), r = b.getBoundingClientRect(); return { open: b.getAttribute('aria-expanded') === 'true' && !x.hidden, w: r.width, h: r.height }; });
+    check(tapped.open && tapped.w >= 44 && tapped.h >= 44, `${dev}: a tap opens a field’s hint (target ${tapped.w}×${tapped.h} px)`);
     const bottom = () => mp.evaluate(() => { const b = document.querySelector('.pane-switch'), r = b.getBoundingClientRect(); return Math.abs(r.bottom - innerHeight) <= 1 && r.height >= 44; });
     const editFits = await fits(), barAtBottom = await bottom();
     await mp.evaluate(() => window.scrollTo(0, 2000));

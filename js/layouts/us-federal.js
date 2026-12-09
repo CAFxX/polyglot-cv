@@ -71,9 +71,7 @@
     const cmp = (a, c) => { const p = U.parseDate(a), q = U.parseDate(c); if (!p || !q) return p ? -1 : q ? 1 : 0; return p.y - q.y || (p.m || 0) - (q.m || 0); };
     const newest = (list, k1, k2) => (list || []).slice().sort((a, c) => cmp(c[k2] || '9999', a[k2] || '9999') || cmp(c[k1], a[k1]));
     if (b.summary) section('summary', [textRows(b.summary, BODY)]);
-    const missing = [];
     section('work', newest(m.work, 'startDate', 'endDate').map((w) => {
-      if (w.name && (w.hoursPerWeek == null || w.hoursPerWeek === '')) missing.push(w.position || w.name);
       const title = [w.position || w.name, w.payGrade].filter(Boolean).join(', ');
       const org = [w.position ? w.name : '', w.department, w.location].filter(Boolean).join(' — ');
       const hours = w.hoursPerWeek != null && w.hoursPerWeek !== '' ? `${w.hoursPerWeek} ${T_.hours}` : '';
@@ -83,7 +81,6 @@
       return [split(title, range(w.startDate, w.endDate), BOLD), ...(org || hours ? [split(org, hours, BODY)] : []), ...textRows(meta, BODY).map((r) => Object.assign(r, { keepNext: true })),
         space(2), ...textRows(w.summary, BODY), ...bullets(w.highlights)];
     }));
-    if (missing.length) warnings.push(`US federal resume: give the hours per week for ${missing.join(', ')} (USAJOBS asks for them for every job).`);
 
     section('education', newest(m.education, 'startDate', 'endDate').map((e) => {
       const deg = [e.studyType, e.area].filter(Boolean).join(', ') || e.institution || '';
@@ -110,6 +107,15 @@
     if (n > 2) warnings.push(`US federal resume: ${n} pages. Federal resumes are limited to 2 pages (OPM, from 27 September 2025), and USAJOBS rejects longer ones. Shorten the content; this layout does not shrink text below 10 pt.`);
   }
 
+  /** What the form cannot show of this resume, each on the field it comes from (see PCV.model.entryPath). */
+  function warnings(m) {
+    const w = [];
+    (m.work || []).forEach((j, i) => {
+      if (j && j.name && (j.hoursPerWeek == null || j.hoursPerWeek === '')) w.push({ message: `US federal resume: give the hours per week for “${j.position || j.name}” (USAJOBS asks for them for every job).`, path: PCV.model.entryPath('work', j, i) + '.hoursPerWeek' });
+    });
+    return w;
+  }
+
   PCV.layouts = PCV.layouts || {};
-  PCV.layouts['us-federal'] = { id: 'us-federal', label: 'Federal resume (USA)', description: 'USAJOBS federal resume, US Letter, 2-page limit.', texts, render };
+  PCV.layouts['us-federal'] = { id: 'us-federal', label: 'Federal resume (USA)', description: 'USAJOBS federal resume, US Letter, 2-page limit.', texts, warnings, render };
 })();

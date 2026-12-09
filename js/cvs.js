@@ -537,8 +537,10 @@
     entries(m).forEach(([, list]) => list.forEach((e) => { delete e.id; delete e._ids; }));
   }
 
-  /** Plain JSON Resume of the master (cvId null) or of one CV. Never changes the doc. */
-  function materialize(doc, cvId) {
+  /** Plain JSON Resume of the master (cvId null) or of one CV. Never changes the doc. With { ids: true } entries and list
+   * items keep their ids (`id`, `_ids`) — the same content, for tools that point back at the master (warnings bound to a
+   * field); never export that. */
+  function materialize(doc, cvId, opts) {
     const cv = findCV(doc, cvId);
     if (cvId != null && !cv) throw new Error('Unknown CV: ' + cvId);
     const m = M.normalize(doc);
@@ -557,7 +559,7 @@
       nameParts(m, doc, null); // the master's split of its name
       DOC_KEYS.forEach((k) => delete ms[k]);
     }
-    stripIds(m);
+    if (!(opts && opts.ids)) stripIds(m);
     return m;
   }
 

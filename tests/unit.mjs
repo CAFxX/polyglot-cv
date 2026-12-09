@@ -1164,6 +1164,155 @@ test('form: country first; photo note when the layout never prints one; leftover
   assert(!/never prints/.test(root.querySelector('#w-f-basics-image').textContent) && root.querySelector('#f-settings-showPhoto'), 'a layout that prints photos: toggle, no note');
 });
 
+/* ---------- Task 8b: field guidance and inline warnings ---------- */
+test('guidance: every field (and every part of one) has a placeholder or a hint', () => {
+  const F = PCV.fields, bad = [];
+  const all = F.list.flatMap((f) => [f, ...(f.parts || []).map((p) => Object.assign({}, p, { key: f.key + '.' + p.key }))]);
+  all.forEach((f) => {
+    const ok = (s) => typeof s === 'string' && s.trim().length > 0;
+    if (!ok(f.placeholder) && !ok(f.hint)) bad.push(f.key);
+  });
+  eq(bad, [], 'fields without guidance');
+});
+
+test('guidance: dates, phones, emails, URLs, codes and numbers show their form in a placeholder', () => {
+  const F = PCV.fields, bad = [];
+  const all = F.list.flatMap((f) => [f, ...(f.parts || []).map((p) => Object.assign({}, p, { key: f.key + '.' + p.key }))]);
+  const forms = [
+    [(f) => f.type === 'date' || /(^|\.)(birthDate|documentDate)$/.test(f.key), /^\d{4}(-\d{2}){0,2}( or \d{4}(-\d{2}){0,2})*$/],
+    [(f) => f.type === 'tel', /^\+44 20 7946 0\d{3}$/],
+    [(f) => f.type === 'email', /^[a-z.]+@example\.(com|org|net)$/],
+    [(f) => f.type === 'url', /^https:\/\/([\w-]+\.)*example\.(com|org|net)(\/\S*)?$/],
+    [(f) => f.type === 'number', /^\d+$/],
+    [(f) => /(^|\.)(code|locale)$/.test(f.key), /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*(, [a-z]{2,3}(-[A-Za-z0-9]{2,8})*)*$/],
+    [(f) => f.key === 'basics.nationalities', /^[A-Z]{2}(, [A-Z]{2})+$/],
+  ];
+  all.forEach((f) => forms.forEach(([is, re]) => { if (is(f) && !re.test(f.placeholder || '')) bad.push(f.key + ' → ' + JSON.stringify(f.placeholder)); }));
+  eq(bad, [], 'placeholders not showing the form');
+});
+
+test('guidance: placeholders use reserved, fictitious examples only', () => {
+  const F = PCV.fields, bad = [];
+  const all = F.list.flatMap((f) => [f, ...(f.parts || [])]);
+  all.forEach((f) => {
+    const p = f.placeholder || '';
+    (p.match(/[\w.+-]+@[\w.-]+/g) || []).forEach((m) => { if (!/@example\.(com|org|net)$/.test(m)) bad.push(p); });
+    (p.match(/https?:\/\/[^\s/]+/g) || []).forEach((m) => { if (!/(^|[/.])example\.(com|org|net)$/.test(m)) bad.push(p); });
+    (p.match(/\+?\d[\d ()-]{6,}\d/g) || []).forEach((m) => {
+      const digits = m.replace(/\D/g, '');
+      if (/^\d{4}(-\d{2}){0,2}$/.test(m.trim())) return; // a date
+      if (!/^4420794 ?60\d{3}$/.test(digits.replace(/ /g, '')) && !/555-?01\d\d/.test(m)) bad.push(p);
+    });
+  });
+  eq(bad, [], 'placeholders with real-looking personal values');
+});
+
+test('warnings: { message, path } with paths that PCV.cvs.readPath resolves to the field', () => {
+  const C = PCV.cvs, F = PCV.fields, doc = C.migrate(PCV.model.sample('en'));
+  doc.basics.pronouns = 'she/her';
+  doc.basics.nationalities = ['IT', 'Italian'];
+  doc.work[0].startDate = 'spring 2019';
+  doc.certificates = [{ name: 'Example Cert', date: '2021' }];
+  doc.awards = [{ title: 'An award' }];
+  doc.projects = [{ name: 'A project' }];
+  doc.education.forEach((e) => { delete e.level; });
+  doc.work.forEach((w) => { delete w.hoursPerWeek; });
+  C.ensureIds(doc);
+  const usf = C.createCV(doc, { layout: 'us-federal', locale: 'en-US' });
+  const kr = C.createCV(doc, { layout: 'kr-standard', locale: 'ko' });
+  const regKey = (p) => p.replace(/\[[^\]]*\]/g, '').replace(/\.(highlights|courses|keywords|roles)$/, '.$1');
+  const entryOf = (p) => { const i = p.lastIndexOf(']'); return i < 0 ? null : p.slice(0, i + 1); };
+  const all = [];
+  const check = (list, from) => list.forEach((w) => {
+    assert(w && typeof w === 'object' && typeof w.message === 'string' && w.message, from + ': warning is { message }: ' + JSON.stringify(w));
+    all.push(w);
+    if (w.path == null) return;
+    assert(F.get(regKey(w.path)), from + ': path names a registry field: ' + w.path);
+    const ent = entryOf(w.path);
+    if (ent) assert(C.readPath(doc, ent) !== undefined, from + ': entry of the path resolves: ' + w.path);
+    else assert(C.readPath(doc, w.path) !== undefined, from + ': path resolves: ' + w.path);
+  });
+  for (const cvId of [null, usf, kr]) {
+    const m = C.materialize(doc, cvId, { ids: true });
+    ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume'].forEach((id) => { const f = PCV.formats[id]; if (f.warnings) check(f.warnings(m), id); });
+    const lay = PCV.layouts[PCV.model.settings(m).layout || 'default'];
+    if (lay.warnings) check(lay.warnings(m), lay.id);
+  }
+  const at = (re) => all.filter((w) => re.test(w.message)).map((w) => w.path);
+  eq(at(/pronouns/)[0], 'basics.pronouns', 'Europass pronouns → the pronouns field');
+  eq(at(/Italian/)[0], 'basics.nationalities', 'nationality → nationalities');
+  eq(at(/spring 2019/)[0], `work[${doc.work[0].id}].startDate`, 'a bad date → that entry’s date');
+  eq(C.readPath(doc, at(/spring 2019/)[0]), 'spring 2019', 'readPath reads the value the warning is about');
+  eq(at(/certificates\[\]\.partialDate|full date/)[0], `certificates[${doc.certificates[0].id}].date`, 'JSON Resume partial certificate date');
+  eq(at(/hours per week/).sort(), doc.work.filter((w) => w.name).map((w) => `work[${w.id}].hoursPerWeek`).sort(), 'US federal: one warning per job (with an employer) without hours, on that job');
+  assert(at(/no level/).length === doc.education.length && at(/no level/).every((p) => /^education\[[^\]]+\]\.level$/.test(p)), 'Korean form: one warning per unlevelled education entry, on its level: ' + at(/no level/));
+  assert(at(/awards/).every((p) => p == null) && at(/x-projects|projects/).every((p) => p == null), 'warnings about a whole format limit have no field');
+  // a model without ids (agents, PDF build) still gets the same warnings
+  const plain = PCV.formats.europass.warnings(C.materialize(doc, null));
+  assert(plain.some((w) => /pronouns/.test(w.message)), 'plain model: same messages');
+});
+
+test('materialize with { ids: true } keeps ids, otherwise identical', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en'));
+  const a = C.materialize(doc, null), b = C.materialize(doc, null, { ids: true });
+  eq(b.work[0].id, doc.work[0].id);
+  eq(b.work[0]._ids.highlights, doc.work[0]._ids.highlights);
+  b.work.concat(b.education, b.skills, b.basics.profiles).forEach((e) => { delete e.id; delete e._ids; });
+  ['projects', 'volunteer', 'awards', 'certificates', 'publications', 'languages', 'interests', 'references'].forEach((k) => (b[k] || []).forEach((e) => { delete e.id; delete e._ids; }));
+  eq(b, a);
+});
+
+test('form: hint toggletips and placeholders from the registry', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  document.body.append(root);
+  try {
+    PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+    const phone = root.querySelector('#f-basics-phone');
+    eq(phone.getAttribute('placeholder'), PCV.fields.get('basics.phone').placeholder, 'placeholder from the registry');
+    const tip = root.querySelector('#w-f-basics-phone button.tip');
+    assert(tip, 'a hint button next to the label');
+    const hint = root.querySelector('#' + tip.getAttribute('aria-controls'));
+    assert(hint && hint.textContent === PCV.fields.get('basics.phone').hint, 'the button controls the hint');
+    eq(tip.getAttribute('aria-expanded'), 'false');
+    assert(hint.hidden, 'hint closed at first');
+    assert((phone.getAttribute('aria-describedby') || '').split(' ').includes(hint.id), 'the control is described by its hint');
+    tip.click();
+    eq(tip.getAttribute('aria-expanded'), 'true'); assert(!hint.hidden, 'hint open');
+    tip.click();
+    eq(tip.getAttribute('aria-expanded'), 'false'); assert(hint.hidden, 'hint closed again');
+    assert(!root.querySelector('[title]:not(button)'), 'no hover-only titles on fields');
+    const w0 = doc.work[0].id;
+    const sd = root.querySelector(`#f-work-${w0}-startDate`);
+    eq(sd.getAttribute('placeholder'), PCV.fields.get('work.startDate').placeholder, 'date placeholder from the registry');
+  } finally { root.remove(); }
+});
+
+test('form: showWarnings puts each bound warning under its field (icon + text); unbound ones nowhere', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  document.body.append(root);
+  try {
+    PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+    const w0 = doc.work[0], h0 = w0._ids.highlights[0];
+    PCV.editor.showWarnings([
+      { source: 'Europass', message: 'Europass cannot hold pronouns.', path: 'basics.pronouns' },
+      { source: 'PDF', message: 'A note about a highlight.', path: `work[${w0.id}].highlights[${h0}]` },
+      { source: 'HR Open', message: 'A whole-format note.' },
+    ]);
+    const note = root.querySelector('#n-f-basics-pronouns .field-note');
+    assert(note && /Europass cannot hold pronouns/.test(note.textContent), 'note under the pronouns field');
+    assert(note.querySelector('.note-icon') && note.querySelector('.note-icon').textContent.trim(), 'an icon, not colour alone');
+    assert(note.getAttribute('role') !== 'alert' && !note.closest('[role=alert]'), 'no alert role');
+    assert(root.querySelector('#f-basics-pronouns').getAttribute('aria-describedby').split(' ').includes(note.id), 'the field is described by its note');
+    assert(/A note about a highlight/.test(root.querySelector(`#n-f-work-${w0.id}-highlights-${h0}`).textContent), 'a list item gets its own note');
+    assert(!/whole-format/.test(root.textContent), 'a warning without a field is not in the form');
+    PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+    assert(root.querySelector('#n-f-basics-pronouns .field-note'), 'notes survive a re-render');
+    assert(PCV.editor.hasField('basics.pronouns') && !PCV.editor.hasField('basics.nameReading'), 'hasField: rendered fields only');
+    PCV.editor.showWarnings([]);
+    assert(!root.querySelector('.field-note') && !/field-note/.test(root.querySelector('#f-basics-pronouns').getAttribute('aria-describedby') || ''), 'cleared');
+  } finally { root.remove(); }
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {

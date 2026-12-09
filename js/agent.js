@@ -35,16 +35,18 @@
     return out;
   }
 
+  /** Warnings as agents get them: their text ({ message, path } inside the app; paths name the app's form fields). */
+  const texts = (ws) => (ws || []).map((w) => (typeof w === 'string' ? w : w.message));
   async function exportOne(id, layout) {
     const app = PCV.app, model = app.model;
     if (id === 'pdf') {
       const { bytes, warnings, pages } = await PCV.pdf.build(model, { layout, compress: 'max' });
-      return { format: 'pdf', mime: 'application/pdf', pages, warnings, base64: b64(bytes) };
+      return { format: 'pdf', mime: 'application/pdf', pages, warnings: texts(warnings), base64: b64(bytes) };
     }
     const f = PCV.formats[id]; if (!f || f.importOnly) throw new Error('Unknown format: ' + id);
     const text = f.export(model);
     const validation = PCV.validate ? await PCV.validate(id, text).catch((e) => ({ ok: false, errors: [String(e.message || e)] })) : undefined;
-    return { format: id, filename: f.filename, mime: f.mime, text, warnings: f.warnings ? f.warnings(model) : [], validation };
+    return { format: id, filename: f.filename, mime: f.mime, text, warnings: texts(f.warnings && f.warnings(model)), validation };
   }
 
   function tools() {
@@ -82,7 +84,7 @@
         name: 'get_warnings', title: 'Format warnings',
         description: 'What each format cannot represent for the current resume, and what was adjusted.',
         inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true, untrustedContentHint: true },
-        execute: async () => Object.fromEntries(DATA_FORMATS().map((id) => [id, PCV.formats[id].warnings ? PCV.formats[id].warnings(PCV.app.model) : []])),
+        execute: async () => Object.fromEntries(DATA_FORMATS().map((id) => [id, texts(PCV.formats[id].warnings && PCV.formats[id].warnings(PCV.app.model))])),
       },
       {
         name: 'set_model', title: 'Replace the resume',

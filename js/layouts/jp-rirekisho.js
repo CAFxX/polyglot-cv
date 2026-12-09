@@ -93,7 +93,7 @@
     let photo = null;
     if (b.image && s.showPhoto !== false) {
       try { const im = await loadImage(b.image); photo = im.type === 'png' ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes); }
-      catch (e) { warnings.push('The photo could not be loaded (it must be a data URL or a CORS-enabled image URL).'); }
+      catch (e) { warnings.push({ message: 'The photo could not be loaded (it must be a data URL or a CORS-enabled image URL).', path: 'basics.image' }); }
     }
     const PH0 = [149.83, 180.0, 27.8, 66.47]; // photo box x0, x1, y0, y1
     if (photo) { // fitted inside the box (never cropped), centred

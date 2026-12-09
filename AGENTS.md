@@ -11,13 +11,15 @@ into `dist/polyglot-cv.html`.
 
 ## Layout of the code
 - `js/core.js` utilities (dates, XML, ZIP, `PCV.VERSION`); `js/model.js` the canonical model (JSON Resume 1.0.0 +
-  optional extensions, documented in its header) and samples; `js/fields.js` the field registry (every form field: group, scope, layouts that print it, translatable, sensitive); `js/cvs.js` the document model (master CV + derived
+  optional extensions, documented in its header) and samples; `js/fields.js` the field registry (every form field: group, scope, layouts that print it, translatable, sensitive, placeholder and hint); `js/cvs.js` the document model (master CV + derived
   CVs in `meta.polyglotcv.cvs`, internal ids, tailoring: overrides/staleness/show/order/new-item review, `materialize` → plain JSON Resume, import migration, backup); `js/names.js` the family-name choices of a name (grapheme-aware splits, never guessed) and their application; `js/i18n.js` section labels; `js/codes.js` ISO codes,
   phones (libphonenumber), CEFR.
 - `js/formats/<id>.js` one file per format: `PCV.formats[id] = { id, label, filename, pdfName?, mime, export(model),
-  import(text, json), detect(text, json), warnings?(model) }`. Import-only formats set `importOnly: true`.
+  import(text, json), detect(text, json), warnings?(model) }`. Import-only formats set `importOnly: true`. Warnings are
+  `{ message, path? }`: `path` names the field the data came from (`PCV.model.entryPath`), so the form shows it there.
 - `js/pdf.js` the PDF engine (fonts, shaping, bidi, line breaking, metadata, PDF/A-3u, attachments, Zopfli);
-  `js/layouts/<id>.js` page designs registered as `PCV.layouts[id] = { id, label, render(ctx), fontLocale?, texts? }`.
+  `js/layouts/<id>.js` page designs registered as `PCV.layouts[id] = { id, label, render(ctx), fontLocale?, texts?,
+  warnings?(model) }` (data checks of the layout, shown without building the PDF).
 - `js/font-table.js` (generated) which Noto font covers each Unicode script, with mirrors and SRI hashes.
 - `js/editor.js` the form, `js/app.js` the shell, `js/agent.js` WebMCP tools, `js/validate.js` validators.
 

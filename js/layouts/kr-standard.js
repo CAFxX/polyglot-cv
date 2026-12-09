@@ -49,7 +49,7 @@
   const texts = () => flat(T_);
 
   async function render(ctx) {
-    const { m, b, s, warnings, INK, MUTED, mm, st, M, U } = ctx;
+    const { m, b, s, INK, MUTED, mm, st, M, U } = ctx;
     const PW = 595.28, PH = 841.89, K = 0.01; // HWP units → pt
     const TW = 42353 * K, X0 = (PW - TW) / 2, X1 = X0 + TW; // the form's table width (149.4 mm), centred
     const VAL = st('sans', 10.5, INK), LBL = st('sansSemi', 10.5, INK), SMALL = st('sans', 9, INK), NOTE = st('sans', 9, MUTED);
@@ -144,9 +144,6 @@
     const edu = m.education || [];
     const training = edu.filter((e) => e.level === 'nonFormal');
     const degrees = edu.filter((e) => T_.levels[e.level]);
-    const unlevelled = edu.filter((e) => e.level !== 'nonFormal' && !T_.levels[e.level]);
-    if (!blind && unlevelled.length) warnings.push(`이력서: ${unlevelled.length} education entr${unlevelled.length > 1 ? 'ies have' : 'y has'} no level (고등학교 … 대학원, or training), so the 학력사항 grid leaves ${unlevelled.length > 1 ? 'them' : 'it'} out. Set Education → Level.`);
-    if (blind && /\.(ac\.[a-z]{2}|edu)(\.[a-z]{2})?$/i.test(b.email || '')) warnings.push('이력서 (blind): your e-mail address may reveal your school; consider another address.');
     const phone = b.phone ? String(b.phone) : '';
     const isMobile = /^(\+?82[\s.-]*|0)1[016789]\b/.test(phone.replace(/[()]/g, '').trim());
     const statusOf = (e) => {
@@ -281,5 +278,15 @@
   }
 
   PCV.layouts = PCV.layouts || {};
-  PCV.layouts['kr-standard'] = { id: 'kr-standard', label: '이력서 (Korea, standard)', description: 'Korean standard application form (표준 응시원서[이력서 포함], 2025) and 자기소개서: never prints photo, birth date or gender.', fontLocale: () => 'ko-KR', texts, render };
+  /** What the form cannot show of this resume, each on the field it comes from (see PCV.model.entryPath). */
+  function warnings(m) {
+    const w = [], blind = !!PCV.model.settings(m).blind, b = m.basics || {};
+    if (!blind) (m.education || []).forEach((e, i) => {
+      if (e && e.level !== 'nonFormal' && !T_.levels[e.level]) w.push({ message: `이력서: “${e.institution || e.studyType || e.area || 'this entry'}” has no level (고등학교 … 대학원, or training), so the 학력사항 grid leaves it out. Set its Level.`, path: PCV.model.entryPath('education', e, i) + '.level' });
+    });
+    if (blind && /\.(ac\.[a-z]{2}|edu)(\.[a-z]{2})?$/i.test(b.email || '')) w.push({ message: '이력서 (blind): your e-mail address may reveal your school; consider another address.', path: 'basics.email' });
+    return w;
+  }
+
+  PCV.layouts['kr-standard'] = { id: 'kr-standard', label: '이력서 (Korea, standard)', description: 'Korean standard application form (표준 응시원서[이력서 포함], 2025) and 자기소개서: never prints photo, birth date or gender.', fontLocale: () => 'ko-KR', texts, warnings, render };
 })();

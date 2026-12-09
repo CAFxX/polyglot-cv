@@ -33,8 +33,8 @@ const result = await page.evaluate(async () => {
   const many = PCV.model.sample('en');
   many.basics.summary = 'हिन्दी · ไทย · עברית · العربية · 한국어 · 中文 · 日本語 · ⴰⵎⴰⵣⵉⵖ · ქართული · ᎣᏏᏲ · 🙂 ∑ ♫';
   const cases = [['en', 'default'], ['ar', 'default'], ['ja', 'jp-rirekisho'], ['ja', 'jp-shokumu'], ['ko', 'kr-standard'], ['us', 'us-federal'], ['de', 'de-lebenslauf']];
-  for (const [k, layout] of cases) { const r = await PCV.pdf.build(PCV.model.sample(k), { layout }); out.push([k + '/' + layout, r.pages, r.warnings]); }
-  const r = await PCV.pdf.build(many, { layout: 'default' }); out.push(['many scripts', r.pages, r.warnings]);
+  for (const [k, layout] of cases) { const r = await PCV.pdf.build(PCV.model.sample(k), { layout }); out.push([k + '/' + layout, r.pages, r.warnings.map((w) => w.message)]); }
+  const r = await PCV.pdf.build(many, { layout: 'default' }); out.push(['many scripts', r.pages, r.warnings.map((w) => w.message)]);
   return { out, sameOriginOnly: PCV.pdf.sameOriginOnly };
 });
 await browser.close(); server.close();

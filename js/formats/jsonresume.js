@@ -9,7 +9,9 @@
     import: (text, json) => { const raw = json || JSON.parse(text), s = raw && raw.meta && raw.meta.polyglotcv; return M.imported(raw, s && s.locale); },
     warnings(m) {
       const w = [];
-      (m.certificates || []).forEach((c) => { if (c.date && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) w.push(`Certificate “${c.name || '?'}”: JSON Resume 1.0.0 only accepts a full date (YYYY-MM-DD) there, so “${c.date}” is written as certificates[].partialDate (read back by this app; other tools show no date).`); });
+      (m.certificates || []).forEach((c, i) => {
+        if (c && c.date && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) w.push({ message: `Certificate “${c.name || '?'}”: JSON Resume 1.0.0 only accepts a full date (YYYY-MM-DD) there, so “${c.date}” is written as certificates[].partialDate (read back by this app; other tools show no date).`, path: M.entryPath('certificates', c, i) + '.date' });
+      });
       return w;
     },
   };

@@ -149,16 +149,18 @@
   }
 
   function warnings(model) {
-    const b = model.basics || {}, w = [];
+    const b = model.basics || {}, w = [], at = (path) => (message) => w.push({ message, path });
+    const phone = at('basics.phone'), name = at('basics.name');
     const ph = b.phone && C.splitPhone(b.phone, { country: (b.location || {}).countryCode, locale: M.settings(model).locale });
-    if (b.phone && !ph) w.push('Europass needs the country calling code of your phone number and it could not be determined (add your country under Location, or write the number as +country code…); the phone number was left out.');
-    else if (ph && ph.assumed) w.push(`Your phone number has no country code; Europass and HR Open get it as ${ph.international} (assumed from ${U.displayName('region', ph.assumed, 'en') || ph.assumed}). Write it with +country code if that is wrong.`);
-    (b.nationalities || []).filter((n) => !/^[A-Za-z]{2}$/.test(n)).forEach((n) => w.push(`Europass needs ISO country codes for nationality; “${n}” was left out.`));
-    if (!b.givenName && !b.familyName && b.name) w.push('Europass stores a given and a family name separately. Under Personal details, tap the word(s) of your family name (or “No family name”); until then your full name goes, unsplit, into the given-name field.');
-    else if ((b.givenName || b.familyName) && b.name && b.name !== [b.givenName, b.familyName].filter(Boolean).join(' ')) w.push(`Europass stores only given and family name parts, not how your full name is written; the Europass editor will display it as “${[b.givenName, b.familyName].filter(Boolean).join(' ')}”. Re-importing here restores the order for languages that put the family name first.`);
-    const bad = [];
-    ['work', 'education', 'projects', 'volunteer'].forEach((k) => (model[k] || []).forEach((it) => ['startDate', 'endDate'].forEach((f) => { if (it[f] && !isDate(it[f])) bad.push(it[f]); })));
-    if (bad.length) w.push(`Europass accepts only YYYY, YYYY-MM or YYYY-MM-DD dates; these were left out: ${bad.join(', ')}.`);
+    if (b.phone && !ph) phone('Europass needs the country calling code of your phone number and it could not be determined (add your country under Where you live, or write the number as +country code…); the phone number was left out.');
+    else if (ph && ph.assumed) phone(`Your phone number has no country code; Europass and HR Open get it as ${ph.international} (assumed from ${U.displayName('region', ph.assumed, 'en') || ph.assumed}). Write it with +country code if that is wrong.`);
+    (b.nationalities || []).filter((n) => !/^[A-Za-z]{2}$/.test(n)).forEach((n) => at('basics.nationalities')(`Europass needs ISO country codes for nationality; “${n}” was left out.`));
+    if (b.pronouns) at('basics.pronouns')('Europass has no field for pronouns; they are left out of the Europass file.');
+    if (!b.givenName && !b.familyName && b.name) name('Europass stores a given and a family name separately. Choose below which part of your name is the family name (or “No family name”); until then your full name goes, unsplit, into the given-name field.');
+    else if ((b.givenName || b.familyName) && b.name && b.name !== [b.givenName, b.familyName].filter(Boolean).join(' ')) name(`Europass stores only given and family name parts, not how your full name is written; the Europass editor will display it as “${[b.givenName, b.familyName].filter(Boolean).join(' ')}”. Re-importing here restores the order for languages that put the family name first.`);
+    ['work', 'education', 'projects', 'volunteer'].forEach((k) => (model[k] || []).forEach((it, i) => ['startDate', 'endDate'].forEach((f) => {
+      if (it && it[f] && !isDate(it[f])) w.push({ message: `Europass accepts only YYYY, YYYY-MM or YYYY-MM-DD dates; “${it[f]}” was left out.`, path: M.entryPath(k, it, i) + '.' + f });
+    })));
     return w;
   }
 

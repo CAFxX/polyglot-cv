@@ -129,6 +129,13 @@
   const direction = (m) => U.dirOf(settings(m).locale, settings(m).direction);
 
   /** Display name: as written. Structured parts are only a fallback when `name` is empty. */
+  /** Path of entry `index` of a section (or "basics.profiles") for a warning about one field of it: by the entry's id when
+   * the model carries ids (PCV.cvs.materialize with { ids: true }) — "work[w-abc]", as PCV.cvs.readPath reads it — by its
+   * position otherwise ("work[0]"). Warnings (formats' warnings(model), layouts, PDF build) are { message, path? }: path
+   * names the field the data came from ("basics.pronouns", entryPath('work', w, i) + '.hoursPerWeek'); a warning about no
+   * single field has none. */
+  const entryPath = (sec, entry, index) => `${sec}[${entry && entry.id != null ? entry.id : index}]`;
+
   function displayName(b) {
     if (!b) return '';
     if (b.name) return b.name;
@@ -297,5 +304,5 @@
     },
   };
 
-  PCV.model = { SECTION_ORDER, ARRAYS, defaults, empty, normalize, imported, forExport, isFullDate, needsScheme, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']) };
+  PCV.model = { SECTION_ORDER, ARRAYS, defaults, entryPath, empty, normalize, imported, forExport, isFullDate, needsScheme, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']) };
 })();

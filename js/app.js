@@ -41,22 +41,38 @@
     const t = h('div', { class: 'toast ' + kind, role: kind === 'error' ? 'alert' : 'status' }, msg);
     $('#toasts').append(t); setTimeout(() => t.remove(), kind === 'error' ? 9000 : 4000);
   }
-  let pdfWarnings = [];
+  let pdfWarnings = []; // of the latest PDF built for the active CV
   const validity = {}; // format id → { snap, r }: latest validation result (js/validate.js), shown while the resume is unchanged
+  const note = (source, w) => (typeof w === 'string' ? { source, message: w } : Object.assign({ source }, w));
+  /** Every warning about the active CV: { source, message, path? } — path = the field the data came from (a model path
+   * with ids, so the form can show the warning there). Formats and the layout's own checks see the CV materialised with
+   * ids; the PDF adds what only typesetting finds (page counts, fonts). */
   function allWarnings() {
-    const out = [], model = current();
-    FORMAT_IDS.forEach((id) => { const f = PCV.formats[id]; if (f.warnings) f.warnings(model).forEach((w) => out.push([f.label, w])); });
-    pdfWarnings.forEach((w) => out.push(['PDF', w]));
+    const out = [], model = current(), withIds = C.materialize(doc, activeCv, { ids: true });
+    FORMAT_IDS.forEach((id) => { const f = PCV.formats[id]; if (f.warnings) f.warnings(withIds).forEach((w) => out.push(note(f.label, w))); });
+    const lay = PCV.layouts[M.settings(withIds).layout || 'default'];
+    const own = lay && lay.warnings ? lay.warnings(withIds) : [];
+    own.forEach((w) => out.push(note(lay.label, w)));
+    pdfWarnings.filter((w) => !own.some((o) => o.message === w.message)).forEach((w) => out.push(note('PDF', w)));
     const snap = JSON.stringify(model);
-    FORMAT_IDS.forEach((id) => { const v = validity[id]; if (v && !v.r.ok && v.snap === snap) out.push([PCV.formats[id].label, `not valid (${v.r.validator}): ${v.r.errors.slice(0, 3).join('; ')}${v.r.errors.length > 3 ? '; …' : ''}`]); });
+    FORMAT_IDS.forEach((id) => { const v = validity[id]; if (v && !v.r.ok && v.snap === snap) out.push(note(PCV.formats[id].label, `not valid (${v.r.validator}): ${v.r.errors.slice(0, 3).join('; ')}${v.r.errors.length > 3 ? '; …' : ''}`)); });
     return out;
   }
+  let warningsOpen = false;
+  /** Warnings bound to a field show under it in the form; the list above the preview has them all, each bound one with a
+   * link to its field (when the form shows it). */
   function renderWarnings() {
     const w = allWarnings();
+    PCV.editor.showWarnings(w.filter((x) => x.path));
     const el = $('#warnings');
     el.hidden = !w.length;
     el.innerHTML = '';
-    if (w.length) el.append(h('details', null, h('summary', null, `${w.length} note${w.length > 1 ? 's' : ''} about format limits`), h('ul', null, w.map(([f, m]) => h('li', null, h('b', null, f + ': '), m)))));
+    if (!w.length) return;
+    const go = (path) => { showPane('edit'); PCV.editor.reveal(path); };
+    el.append(h('details', { open: warningsOpen, ontoggle: (e) => { warningsOpen = e.target.open; } },
+      h('summary', null, `${w.length} note${w.length > 1 ? 's' : ''} about format limits`),
+      h('ul', null, w.map((x) => h('li', null, h('b', null, x.source + ': '), x.message,
+        x.path && PCV.editor.hasField(x.path) ? [' ', h('button', { type: 'button', class: 'link go-field', 'data-path': x.path, onclick: () => go(x.path) }, 'Go to the field')] : null)))));
   }
 
   /* ---------- validation of generated files (js/validate.js): on every export and in the Formats tab ---------- */
@@ -105,7 +121,7 @@
   }
   /** The doc was replaced or the active CV changed: refresh every view, including the open tab. */
   function refreshAll() {
-    cur = null; pdfDirty = true;
+    cur = null; pdfDirty = true; pdfWarnings = [];
     renderBar(); renderEditor(); renderPreview(); save();
     if (settingsOpen) { if (activeRecord()) renderSettings(); else openSettings(false); }
     clearTimeout(pdfT);
@@ -350,7 +366,7 @@
     $('#format-code').textContent = text;
     const ws = f.warnings ? f.warnings(model) : [];
     $('#format-notes').innerHTML = '';
-    $('#format-notes').append(...ws.map((w) => h('li', null, w)));
+    $('#format-notes').append(...ws.map((w) => h('li', null, typeof w === 'string' ? w : w.message)));
     showValidity(activeFormat, text);
   }
   document.querySelectorAll('[data-tab]').forEach((btn) => btn.addEventListener('click', () => {

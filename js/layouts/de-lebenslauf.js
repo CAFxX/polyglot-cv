@@ -66,7 +66,7 @@
     let photo = null;
     if (b.image && s.showPhoto !== false) {
       try { const im = await loadImage(b.image); photo = im.type === 'png' ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes); }
-      catch (e) { warnings.push('The photo could not be loaded (it must be a data URL or a CORS-enabled image URL).'); }
+      catch (e) { warnings.push({ message: 'The photo could not be loaded (it must be a data URL or a CORS-enabled image URL).', path: 'basics.image' }); }
     }
     const top0 = f.y;
     f.rows([{ h: 40, draw: (pg, top) => ctx.textBox(pg, T_.title, { x0, x1, top }, { style: st('serifLight', 24, INK), lead: 1.2 }) }]);

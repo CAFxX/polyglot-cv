@@ -49,7 +49,6 @@
     references: { title: 'References', add: 'Add reference', item: (it) => it.name || 'Reference' },
   };
   const ITEM_NAMES = { highlights: 'highlight', courses: 'course' };
-  const DATE_HINT = 'YYYY, YYYY-MM or YYYY-MM-DD — only as precise as you know';
 
   /* ---------- names of countries and languages in the UI language ---------- */
   const regionCache = new Map();
@@ -89,6 +88,7 @@
   /* ---------- state kept across renders ---------- */
   const openGroups = new Map(); // "<view>:<group>" → open, as the person left it
   const openItems = new Map(); // entry id → open
+  const openHints = new Set(); // ids of the hints the person opened
   let focusNext = null; // id of the control to focus after the next render (a new entry or item)
   let lastView = null; // { root, doc, cv } of the latest render
   let ctx = null; // the render in progress: { doc, cv, lang, layouts, locale, onChange, live }
@@ -118,9 +118,47 @@
     return prints(fd) ? null : h('small', { class: 'used-by' }, `◇ Not printed by any of your CVs (used by: ${labels}).`);
   }
 
+  /** Adds or removes `id` in the aria-describedby of `el`. */
+  function describe(el, id, on) {
+    if (!el) return;
+    const ids = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter((x) => x && x !== id);
+    if (on) ids.push(id);
+    if (ids.length) el.setAttribute('aria-describedby', ids.join(' ')); else el.removeAttribute('aria-describedby');
+  }
+  /** A field's hint behind a toggletip: a small (i) button next to the label (44 px target; Enter, Space, a click or a tap
+   * opens and closes it, Escape closes it) and the hint text under the field, hidden until opened. The control is
+   * described by the hint either way. → { btn, box } */
+  function tip(text, hid, about) {
+    const box = h('small', { class: 'hint-text', id: hid, hidden: !openHints.has(hid) }, text);
+    const set = (open) => {
+      box.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+      if (open) openHints.add(hid); else openHints.delete(hid);
+    };
+    const btn = h('button', { type: 'button', class: 'tip', 'aria-expanded': String(!box.hidden), 'aria-controls': hid, 'aria-label': 'About: ' + about,
+      onclick: () => set(box.hidden), onkeydown: (e) => { if (e.key === 'Escape' && !box.hidden) { e.preventDefault(); set(false); } } },
+    h('span', { 'aria-hidden': 'true' }, 'i'));
+    return { btn, box };
+  }
+  /** `kids` with the hint's button `t.btn` next to the label: the first kid `isLabel` accepts (default: the first <label>). */
+  function withTip(kids, t, isLabel) {
+    const list = [kids].flat(Infinity).filter((k) => k != null && k !== false);
+    if (!t) return list;
+    const i = list.findIndex((k) => k.nodeType === 1 && (isLabel ? isLabel(k) : k.tagName === 'LABEL'));
+    if (i >= 0) list[i] = h('div', { class: 'label-row' }, list[i], t.btn); else list.unshift(t.btn);
+    return list;
+  }
+
   function wrapper(fd, id, path, kids, cls) {
-    return h('div', { class: 'field' + (fd.wide ? ' wide' : '') + (cls ? ' ' + cls : ''), id: 'w-' + id, 'data-key': fd.key, 'data-path': path },
-      kids, fd.hint ? h('small', { class: 'hint-text' }, fd.hint) : null, usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id }));
+    const t = fd.hint ? tip(fd.hint, 'h-' + id, fd.label) : null;
+    const w = h('div', { class: 'field' + (fd.wide ? ' wide' : '') + (cls ? ' ' + cls : ''), id: 'w-' + id, 'data-key': fd.key, 'data-path': path },
+      withTip(kids, t), t ? t.box : null, usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id }));
+    if (t) describe(w.querySelector('#' + CSS.escape(id)), t.box.id, true);
+    return w;
+  }
+  /** The title of a field with parts (contact address, disability, supervisor), with its hint. */
+  function partsTitle(fd, idBase) {
+    const t = fd.hint ? tip(fd.hint, 'h-' + idBase, fd.label) : null;
+    return [withTip(h('p', { class: 'parts-title' }, fd.label), t, () => true), t ? t.box : null];
   }
 
   /* ---------- controls ---------- */
@@ -129,27 +167,27 @@
     let el;
     switch (fd.type) {
       case 'textarea':
-        el = h('textarea', { id, rows: fd.rows || 4, dir: 'auto', oninput: (e) => b.set(e.target.value) }); el.value = val || ''; break;
+        el = h('textarea', { id, rows: fd.rows || 4, dir: 'auto', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value) }); el.value = val || ''; break;
       case 'lines': // a list of strings without ids (none in basics today), one per line
-        el = h('textarea', { id, rows: 3, dir: 'auto', oninput: (e) => b.set(e.target.value.split('\n').map((s) => s.trim()).filter(Boolean)) }); el.value = (val || []).join('\n'); break;
+        el = h('textarea', { id, rows: 3, dir: 'auto', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value.split('\n').map((s) => s.trim()).filter(Boolean)) }); el.value = (val || []).join('\n'); break;
       case 'tags':
-        el = h('input', { id, type: 'text', dir: 'auto', oninput: (e) => b.set(e.target.value.split(/[,،、，;]/).map((s) => s.trim()).filter(Boolean)) }); el.value = (val || []).join(', '); break;
+        el = h('input', { id, type: 'text', dir: 'auto', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value.split(/[,،、，;]/).map((s) => s.trim()).filter(Boolean)) }); el.value = (val || []).join(', '); break;
       case 'select':
         el = h('select', { id, onchange: (e) => b.set(e.target.value) }, fd.options.map(([v, lab]) => h('option', { value: v }, lab))); el.value = val == null ? '' : String(val); break;
       case 'number':
-        el = h('input', { id, type: 'number', min: 0, step: 'any', oninput: (e) => b.set(e.target.value === '' ? '' : Number(e.target.value)) }); el.value = val == null ? '' : val; break;
+        el = h('input', { id, type: 'number', min: 0, step: 'any', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value === '' ? '' : Number(e.target.value)) }); el.value = val == null ? '' : val; break;
       case 'country':
         el = h('select', { id, onchange: (e) => b.set(e.target.value) }, h('option', { value: '' }, '—'), regions(ctx.lang).map(([c, n]) => h('option', { value: c }, `${n} (${c})`)));
         el.value = (val || '').toUpperCase(); break;
       case 'date':
-        el = h('input', { id, type: 'text', inputmode: 'numeric', placeholder: 'YYYY-MM', title: DATE_HINT, oninput: (e) => b.set(e.target.value.trim()),
+        el = h('input', { id, type: 'text', inputmode: 'numeric', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value.trim()),
           onblur: (e) => { const n = U.normDate(e.target.value); if (n !== e.target.value) { e.target.value = n; b.set(n); } } });
         el.value = val || ''; break;
       case 'tel':
-        el = phoneControl(b, id, extra && extra.prefill); break;
+        el = phoneControl(b, id, extra && extra.prefill, fd.placeholder); break;
       default:
         el = h('input', { id, type: fd.type === 'url' ? 'text' : fd.type === 'email' ? 'email' : 'text', inputmode: fd.type === 'url' ? 'url' : null, dir: fd.type === 'text' ? 'auto' : null,
-          autocomplete: 'off', oninput: (e) => b.set(e.target.value) });
+          autocomplete: 'off', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value) });
         el.value = val || '';
     }
     return el;
@@ -173,9 +211,9 @@
   }
   /** A phone field: an empty one shows the country's prefix (nothing is stored until a number follows); a number typed
    * in national form is rewritten in international form on leaving the field. */
-  function phoneControl(b, id, prefill) {
+  function phoneControl(b, id, prefill, placeholder) {
     const country = phoneCountry(), cc = prefill ? callingCode(country) : null;
-    const el = h('input', { id, type: 'tel', autocomplete: 'off', dir: 'ltr',
+    const el = h('input', { id, type: 'tel', autocomplete: 'off', dir: 'ltr', placeholder,
       oninput: (e) => { const v = e.target.value; b.set(cc && v.trim() === cc ? '' : v); },
       onblur: (e) => {
         const v = e.target.value.trim();
@@ -199,10 +237,10 @@
     }));
   }
 
-  function photoControl(b, id) {
+  function photoControl(b, id, placeholder) {
     const val = b.get();
     const prev = h('img', { class: 'photo-prev', alt: '' });
-    const url = h('input', { id, type: 'url', placeholder: 'https://… or upload', oninput: (e) => { b.set(e.target.value.trim()); prev.src = e.target.value; } });
+    const url = h('input', { id, type: 'url', placeholder, oninput: (e) => { b.set(e.target.value.trim()); prev.src = e.target.value; } });
     url.value = val && !val.startsWith('data:') ? val : '';
     if (val) prev.src = val;
     const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (e) => {
@@ -227,7 +265,7 @@
   /** One field of basics (or a part of one): its wrapper with label and control. */
   function plainField(fd, b, id, path, extra) {
     if (fd.type === 'check') return checkField(fd, b, id, path);
-    if (fd.type === 'photo') return wrapper(fd, id, path, [h('label', { for: id }, fd.label), photoControl(b, id)]);
+    if (fd.type === 'photo') return wrapper(fd, id, path, [h('label', { for: id }, fd.label), photoControl(b, id, fd.placeholder)]);
     return wrapper(fd, id, path, [h('label', { for: id }, fd.label), textControl(fd, b, id, extra)]);
   }
   /** A field with parts (contact address, disability, supervisor): one field per part, at key.part. */
@@ -297,11 +335,12 @@
             : choice.kind === 'custom' ? ['This custom split no longer matches your name as written. Choose one above to replace it, or keep it.']
               : [choice.stale ? 'Your earlier choice no longer fits your name: choose again. ' : '', 'Not chosen: nothing is guessed.'];
         const hasStored = choice.kind !== 'unset' || choice.stale;
-        box.append(h('fieldset', { class: 'splits' }, h('legend', null, 'Which part is your family name (surname as on your ID)?'), opts,
+        const t = fd.hint ? tip(fd.hint, 'h-f-basics-nameParts', fd.label) : null;
+        const fs = h('fieldset', { class: 'splits' }, h('legend', null, withTip(h('span', null, 'Which part is your family name (surname as on your ID)?'), t, () => true)), opts,
           h('p', { class: 'name-result', dir: 'auto', 'aria-live': 'polite' }, result),
-          hasStored ? h('button', { type: 'button', class: 'btn small ghost', onclick: () => { setNameChoice(name, null); draw(false); box.querySelector('input') && box.querySelector('input').focus(); } }, 'Clear choice') : null),
-        h('small', { class: 'hint-text' }, 'Your name is always shown exactly as written. Keep titles (Dr, Prof.) in the headline, not in the name.'),
-        h('div', { class: 'field-notes', id: 'n-f-basics-nameParts' }));
+          hasStored ? h('button', { type: 'button', class: 'btn small ghost', onclick: () => { setNameChoice(name, null); draw(false); box.querySelector('input') && box.querySelector('input').focus(); } }, 'Clear choice') : null);
+        if (t) describe(fs, t.box.id, true);
+        box.append(fs, t ? t.box : null, h('div', { class: 'field-notes', id: 'n-f-basics-nameParts' }));
         if (refocus) { const c = box.querySelector('input:checked'); if (c) c.focus(); }
       } finally { ctx = prev; }
     };
@@ -337,7 +376,7 @@
       }
       if (fd.type === 'list') { out.push(listField(fd)); continue; }
       if (fd.parts) {
-        out.push(h('div', { class: 'parts wide', 'data-key': fd.key }, h('p', { class: 'parts-title' }, fd.label), fd.hint ? h('small', { class: 'hint-text' }, fd.hint) : null, usedNote(fd),
+        out.push(h('div', { class: 'parts wide', 'data-key': fd.key }, partsTitle(fd, id), usedNote(fd),
           h('div', { class: 'grid' }, partFields(fd, ctx.doc, path, id, fd.key))));
       } else {
         const b = bind(ctx.doc, path);
@@ -396,7 +435,7 @@
       }
       if (fd.type === 'cefr') { out.push(wrapper(fd, id, path, [h('label', { for: id }, fd.label), cefrControl(e, id)])); continue; }
       if (fd.parts) {
-        out.push(h('div', { class: 'parts wide', 'data-key': fd.key }, fd.parts.some((p) => p.label === fd.label) ? null : h('p', { class: 'parts-title' }, fd.label), usedNote(fd),
+        out.push(h('div', { class: 'parts wide', 'data-key': fd.key }, fd.parts.some((p) => p.label === fd.label) ? null : partsTitle(fd, id), usedNote(fd),
           h('div', { class: 'grid' }, partFields(fd, e, [name], id, path))));
         continue;
       }
@@ -408,7 +447,7 @@
   /** The language of a languages entry: typed freely, or picked from suggestions (then its code is stored too). */
   function languageField(fd, e, id, path) {
     const list = languages(ctx.lang), codes = new Map(list);
-    const el = h('input', { id, type: 'text', dir: 'auto', list: 'pcv-languages', autocomplete: 'off', oninput: (ev) => {
+    const el = h('input', { id, type: 'text', dir: 'auto', list: 'pcv-languages', autocomplete: 'off', placeholder: fd.placeholder, oninput: (ev) => {
       const v = ev.target.value, code = codes.get(v.trim());
       e.language = v;
       if (code) e.code = code; else delete e.code; // free text: no code is guessed
@@ -425,10 +464,12 @@
   function itemsField(fd, sec, e, name, id, path) {
     const texts = Array.isArray(e[name]) ? e[name] : [], ids = (e._ids && e._ids[name]) || [];
     const noun = ITEM_NAMES[name] || 'item', label = fd.label.replace(/ — one per line$/, '');
+    const hint = fd.hint ? tip(fd.hint, 'h-' + id, label) : null;
     const add = (at) => { const nid = C.addItem(ctx.doc, sec, e.id, name, '', at); if (nid) { focusNext = `${id}-${nid}`; changed(true); } };
     const rows = texts.map((t, i) => {
       const iid = ids[i], cid = `${id}-${iid}`, n = texts.length;
-      const inp = h('input', { id: cid, type: 'text', dir: 'auto', 'aria-label': `${label} ${i + 1}`, 'data-path': `${path}[${iid}]`,
+      const inp = h('input', { id: cid, type: 'text', dir: 'auto', 'aria-label': `${label} ${i + 1}`, 'data-path': `${path}[${iid}]`, placeholder: fd.placeholder,
+        'aria-describedby': hint ? hint.box.id : null,
         oninput: (ev) => { C.setItemText(ctx.doc, sec, e.id, name, iid, ev.target.value); changed(false); },
         onkeydown: (ev) => {
           if (ev.key === 'Enter') { ev.preventDefault(); add(i + 1); }
@@ -449,9 +490,9 @@
         h('div', { class: 'field-notes', id: 'n-' + cid }));
     });
     return h('div', { class: 'field wide items-field', id: 'w-' + id, 'data-key': fd.key, 'data-path': path },
-      h('span', { class: 'label', id: id + '-label' }, label), h('ul', { class: 'bullets', 'aria-labelledby': id + '-label' }, rows),
+      withTip(h('span', { class: 'label', id: id + '-label' }, label), hint, () => true), hint ? hint.box : null, h('ul', { class: 'bullets', 'aria-labelledby': id + '-label' }, rows),
       h('button', { type: 'button', class: 'btn small', id: id + '-add', onclick: () => add() }, '+ Add ' + noun),
-      fd.hint ? h('small', { class: 'hint-text' }, fd.hint) : null, usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id }));
+      usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id }));
   }
 
   function entryEditor(sec, list, e, i, fields) {
@@ -469,6 +510,7 @@
     my.live.push(() => { head.textContent = spec.item(e); });
     const basic = fields.filter((f) => !f.advanced), adv = fields.filter((f) => f.advanced);
     d.append(h('summary', { onclick: () => setTimeout(() => openItems.set(e.id, d.open)) }, head, hiddenHere ? h('span', { class: 'marker' }, 'Hidden in this CV') : null, ctl),
+      h('div', { class: 'field-notes', id: 'n-e-' + e.id }),
       h('div', { class: 'grid' }, entryFields(sec, e, basic)),
       adv.length ? h('details', { class: 'more' }, h('summary', null, 'More — optional'), h('div', { class: 'grid' }, entryFields(sec, e, adv))) : null);
     return d;
@@ -492,7 +534,7 @@
   /** The online profiles list (group contact). */
   function listField(fd) {
     const parts = fd.parts.map((p) => Object.assign({ key: 'profiles.' + p.key }, p));
-    return h('div', { class: 'wide profiles', 'data-key': fd.key }, h('p', { class: 'parts-title' }, fd.label), entriesList('profiles', parts));
+    return h('div', { class: 'wide profiles', 'data-key': fd.key }, partsTitle(fd, idOf(fd.key)), entriesList('profiles', parts));
   }
 
   /** A section: its entries; in a CV view, the section's switch and heading for that CV. */
@@ -525,6 +567,71 @@
     return group(g, SECTIONS[sec].title, body, list.length > 0 && ['work', 'education'].includes(sec), extra);
   }
 
+  /* ---------- warnings on the fields their data came from ---------- */
+  let warned = []; // the bound warnings to show: { message, path, source? }
+  let noted = new Set(); // the notes on screen (only new ones are announced)
+  /** The rendered field (or entry, or list item) at a model path: { el, slot, control }, or null when it is not in the form. */
+  function fieldAt(root, path) {
+    const el = root && root.querySelector(`[data-path="${String(path).replace(/["\\]/g, '\\$&')}"]`);
+    const slot = el && [...el.children].find((c) => c.classList.contains('field-notes'));
+    if (!slot) return null;
+    const own = el.id && el.id.startsWith('w-') ? root.querySelector('#' + CSS.escape(el.id.slice(2))) : null;
+    const control = own || (el.tagName === 'DETAILS' ? el.querySelector(':scope > summary') : el.querySelector('input, select, textarea'));
+    return { el, slot, control };
+  }
+  /** Draws the notes into `root`: a marked note (icon + text) under each field a warning is bound to, which also describes
+   * the field's control. With `announce`, new notes are read out once by a polite live region while the person is in the
+   * form; focus never moves. */
+  function applyNotes(root, announce) {
+    root.querySelectorAll('.field-note').forEach((n) => {
+      const c = n.dataset.for && root.querySelector('#' + CSS.escape(n.dataset.for));
+      describe(c, n.id, false);
+      n.remove();
+    });
+    const now = new Set(), fresh = [];
+    for (const w of warned) {
+      const f = fieldAt(root, w.path);
+      if (!f) continue;
+      const text = (w.source ? w.source + ': ' : '') + w.message, nid = f.slot.id + '-' + f.slot.children.length;
+      f.slot.append(h('p', { class: 'field-note', id: nid, 'data-for': f.control && f.control.id ? f.control.id : null },
+        h('span', { class: 'note-icon', 'aria-hidden': 'true' }, '⚠'), h('span', { class: 'sr-only' }, 'Note: '), h('span', { dir: 'auto' }, text)));
+      if (f.control && f.control.id) describe(f.control, nid, true);
+      const key = w.path + '\n' + text;
+      now.add(key);
+      if (!noted.has(key)) fresh.push(text);
+    }
+    noted = now;
+    if (announce && fresh.length && root.contains(document.activeElement)) {
+      let live = document.getElementById('pcv-notes-live');
+      if (!live) document.body.append(live = h('div', { id: 'pcv-notes-live', class: 'sr-only', 'aria-live': 'polite' }));
+      live.textContent = fresh.length === 1 ? 'Note: ' + fresh[0] : `${fresh.length} new notes about format limits. First: ${fresh[0]}`;
+    }
+  }
+  /** Shows warnings on the fields they are bound to: `list` of { message, path?, source? }; path = a model path with ids
+   * ("basics.pronouns", "work[w-abc].highlights[h-xyz]"). Warnings without a path, or whose field is not in the form, are
+   * left to the general list. Kept across re-renders until the next call. */
+  function showWarnings(list) {
+    warned = (list || []).filter((w) => w && typeof w.path === 'string' && w.path && w.message);
+    if (lastView) applyNotes(lastView.root, true);
+  }
+  /** Whether the field at `path` is in the form on screen (collapsed groups and entries count). */
+  const hasField = (path) => !!(lastView && fieldAt(lastView.root, path));
+  /** Opens the groups and the entry around the field at `path`, scrolls to it and focuses it. False when it is not in the form. */
+  function reveal(path) {
+    const f = lastView && fieldAt(lastView.root, path);
+    if (!f) return false;
+    const view = lastView.cv ? lastView.cv.id : 'master';
+    for (let d = f.el; d && d !== lastView.root; d = d.parentElement) {
+      if (d.tagName !== 'DETAILS') continue;
+      d.open = true;
+      if (d.dataset.group) openGroups.set(view + ':' + d.dataset.group, true);
+      if (d.classList.contains('item') && d.id.startsWith('e-')) openItems.set(d.id.slice(2), true);
+    }
+    f.el.scrollIntoView({ block: 'center' });
+    if (f.control) f.control.focus({ preventScroll: true });
+    return true;
+  }
+
   /* ---------- render ---------- */
   /** Draws the form for the master (cvId null) or one CV of `doc` into `root`. */
   function render(root, { doc, cvId, lang } = {}, onChange) {
@@ -555,6 +662,7 @@
         ...secs.map(sectionGroup),
         h('datalist', { id: 'pcv-languages' }, languages(ctx.lang).map(([n, c]) => h('option', { value: n }, c))));
     } catch (e) { ctx = prev; throw e; }
+    applyNotes(root, false);
     if (sc) sc.scrollTop = same ? top : 0;
     root.scrollTop = same ? top2 : 0;
     if (keep) {
@@ -566,5 +674,5 @@
     }
   }
 
-  PCV.editor = { render, h, SECTIONS, regions, languages };
+  PCV.editor = { render, showWarnings, hasField, reveal, h, SECTIONS, regions, languages };
 })();
