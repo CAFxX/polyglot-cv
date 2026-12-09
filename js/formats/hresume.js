@@ -203,8 +203,7 @@ ${render(model)}
     });
     root.querySelectorAll('.pcv-lang').forEach((li) => m.languages.push({ language: tx(li, '.pcv-langname'), code: li.getAttribute('lang') || '', fluency: tx(li, '.pcv-level') }));
     const lang = root.getAttribute('lang') || doc.documentElement.getAttribute('lang');
-    if (lang) m.meta.polyglotcv.locale = lang;
-    return M.normalize(m);
+    return M.imported(m, lang);
   }
   function textBlocks(el) {
     const ps = el.querySelectorAll('p, li');

@@ -104,8 +104,7 @@
       if (w.additionalType === 'Project') m.projects.push({ name: w.name || '', description: w.description || '', url: w.url || '', keywords: String(w.keywords || '').split(',').map((s) => s.trim()).filter(Boolean), startDate: String(w.temporalCoverage || '').split('/')[0] || '', endDate: (String(w.temporalCoverage || '').split('/')[1] || '').replace('..', '') });
       else m.publications.push({ name: w.name || '', publisher: name(w.publisher), releaseDate: w.datePublished || '', url: w.url || '', summary: w.abstract || '' });
     });
-    if (d.mainEntityOfPage && d.mainEntityOfPage.inLanguage) m.meta.polyglotcv.locale = d.mainEntityOfPage.inLanguage;
-    return M.normalize(m);
+    return M.imported(m, d.mainEntityOfPage && d.mainEntityOfPage.inLanguage);
   }
 
   PCV.formats.jsonld = {

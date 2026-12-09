@@ -504,16 +504,22 @@ check(!(await asking()) && await page.evaluate(() => window.PCV.app.doc.basics.n
 {
   const plain = { basics: { name: 'Plain Person', email: 'plain@example.org', location: { city: 'Leeds', countryCode: 'GB' } }, work: [{ name: 'Example Ltd', position: 'Clerk', startDate: '2020-01', highlights: ['Filed things', 'Answered letters'] }], skills: [{ name: 'Filing', keywords: ['paper'] }], languages: [{ language: 'English', fluency: 'Native speaker' }] };
   writeFileSync(join(out, 'plain.json'), JSON.stringify(plain));
-  await page.evaluate(() => { const { PCV } = window; PCV.cvs.createCV(PCV.app.doc, { layout: 'de-lebenslauf', locale: 'de' }); PCV.app.refresh(); });
+  // a non-English master (de-DE) with CVs: a file that names no language must not make it English
+  await page.evaluate(() => { const { PCV } = window; PCV.app.doc = PCV.model.sample('de'); PCV.cvs.createCV(PCV.app.doc, { layout: 'default', locale: 'de' }); PCV.app.refresh(); });
   await page.setInputFiles('#import-input', join(out, 'plain.json'));
   await answer('Use as master (keep my CVs)');
   const r = await page.evaluate(async () => {
     const { PCV } = window, d = PCV.app.doc, m = PCV.cvs.materialize(d, null);
     const v = await PCV.validate('jsonresume', PCV.formats.jsonresume.export(m));
-    return { ids: d.work.every((w) => w.id) && d.skills.every((s) => s.id) && d.languages.every((l) => l.id) && d.work[0]._ids.highlights.length === 2, cvs: d.meta.polyglotcv.cvs.length, m, ok: v.ok, errors: v.errors };
+    return { ids: d.work.every((w) => w.id) && d.skills.every((s) => s.id) && d.languages.every((l) => l.id) && d.work[0]._ids.highlights.length === 2, cvs: d.meta.polyglotcv.cvs.length, locale: d.meta.polyglotcv.locale, m, ok: v.ok, errors: v.errors };
   });
   const has = (a, b) => (b === null || typeof b !== 'object' ? a === b : !!a && Object.entries(b).every(([k, v]) => has(a[k], v)));
-  check(r.ids && r.ok && has(r.m, plain) && r.cvs === 1, 'a plain JSON Resume becomes a valid master: every field kept, ids added, CVs kept' + (r.ok ? '' : ': ' + r.errors.join('; ')));
+  check(r.ids && r.ok && has(r.m, plain) && r.cvs === 2, 'a plain JSON Resume becomes a valid master: every field kept, ids added, CVs kept' + (r.ok ? '' : ': ' + r.errors.join('; ')));
+  check(r.locale === 'de-DE', 'Use as master keeps the master’s language when the file names none: ' + r.locale);
+  await page.setInputFiles('#import-input', join(out, 'plain.json'));
+  await answer('Add as a new CV');
+  const added = await page.evaluate(() => { const a = window.PCV.app, c = a.doc.meta.polyglotcv.cvs.find((x) => x.id === a.activeCv); return { n: a.doc.meta.polyglotcv.cvs.length, locale: c && c.settings.locale, master: a.doc.meta.polyglotcv.locale }; });
+  check(added.n === 3 && added.locale === 'de-DE' && added.master === 'de-DE', 'Add as a new CV takes the master’s language when the file names none: ' + added.locale);
 }
 // Edit source (JSON): the whole master file, edited live
 await page.click('#more-btn'); await menuItem('#more-menu', 'Edit source (JSON)');
@@ -523,7 +529,7 @@ await page.click('#more-btn'); await menuItem('#more-menu', 'Edit source (JSON)'
   const j = JSON.parse(src); j.basics.label = 'Edited in source';
   await page.fill('#json-edit', JSON.stringify(j, null, 2));
   await page.waitForFunction(() => window.PCV.app.doc.basics.label === 'Edited in source', null, { timeout: 3000 }).catch(() => {});
-  check(await page.evaluate(() => window.PCV.app.doc.basics.label === 'Edited in source' && window.PCV.app.doc.meta.polyglotcv.cvs.length === 1), 'edits in the source apply to the master');
+  check(await page.evaluate(() => window.PCV.app.doc.basics.label === 'Edited in source' && window.PCV.app.doc.meta.polyglotcv.cvs.length === 3), 'edits in the source apply to the master');
   await page.click('#json-dialog button[value=close]');
 }
 await page.click('#more-btn'); await menuItem('#more-menu', 'About & agents');

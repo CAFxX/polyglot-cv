@@ -83,7 +83,7 @@
     m.interests = find(files, 'Causes You Care About.csv').map((r) => ({ name: r['Supported Cause'] })).filter((x) => x.name);
     m.references = find(files, 'Recommendations_Received.csv').filter((r) => !r.Status || /visible/i.test(r.Status))
       .map((r) => ({ name: [[r['First Name'], r['Last Name']].filter(Boolean).join(' '), r['Job Title'], r.Company].filter(Boolean).join(', '), reference: entities(r.Text) }));
-    return M.normalize(U.clean(m));
+    return M.imported(U.clean(m), null); // a LinkedIn export states no resume language
   }
 
   PCV.formats.linkedin = {

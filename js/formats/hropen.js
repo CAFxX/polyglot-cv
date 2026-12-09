@@ -146,8 +146,7 @@
     });
     if (p.primaryLanguage && !m.languages.some((l) => l.code === p.primaryLanguage)) m.languages.unshift({ language: U.displayName('language', p.primaryLanguage, 'en'), code: p.primaryLanguage, native: true });
     arr(pr.references).forEach((r) => m.references.push({ name: (r.personName || r.name || {}).formattedName || '', reference: arr(r.comments).map((c2) => (typeof c2 === 'string' ? c2 : c2.note || '')).filter(Boolean).join('\n\n') }));
-    if (d.language || pr.languageCode) m.meta.polyglotcv.locale = d.language || pr.languageCode;
-    return M.normalize(m);
+    return M.imported(m, d.language || pr.languageCode);
   }
 
   PCV.formats.hropen = {

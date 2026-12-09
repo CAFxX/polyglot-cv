@@ -667,6 +667,42 @@
     });
     return out;
   }
+  /** What names an entry: its organisation / institution / name / title and its start date ('' when it has none). */
+  const identity = (e) => {
+    const who = ['name', 'institution', 'organization', 'title', 'language', 'network'].map((k) => e[k]).find((v) => typeof v === 'string' && v.trim());
+    return who ? who.trim().toLowerCase() + '|' + (e.startDate || e.date || e.releaseDate || '') : '';
+  };
+  /** Pairs each new entry (`list`) with the old entry (`pool`) it continues and gives it the old id, so the CVs' tailoring
+   * and the translations of an edited entry are kept and reported stale ("to review") instead of being orphaned. Pairs
+   * entries with the same content first, then those with the same identity (when only one of each side has it), then the
+   * rest by position. List items keep their old ids the same way: same text first, then by position. Unpaired entries
+   * stay new. */
+  function carryIds(sec, list, pool) {
+    const mine = list.filter(U.isObj), olds = pool.filter(U.isObj), pairs = twins(sec, mine, olds);
+    const left = () => [mine.filter((e) => !pairs.has(e)), olds.filter((o) => ![...pairs.values()].includes(o))];
+    let [a, b] = left();
+    a.forEach((e) => {
+      const k = identity(e);
+      if (!k || a.filter((x) => identity(x) === k).length !== 1) return;
+      const same = b.filter((o) => identity(o) === k);
+      if (same.length === 1) pairs.set(e, same[0]);
+    });
+    [a, b] = left();
+    a.forEach((e, i) => { if (b[i]) pairs.set(e, b[i]); });
+    pairs.forEach((o, e) => {
+      e.id = o.id;
+      const ids = {};
+      for (const name of LISTS) {
+        const now = e[name], was = o[name], wasIds = U.isObj(o._ids) && o._ids[name];
+        if (!Array.isArray(now) || !Array.isArray(was) || !Array.isArray(wasIds)) continue;
+        const free = was.map((t, k) => ({ t, id: wasIds[k] })), out = now.map(() => undefined);
+        now.forEach((t, k) => { const j = free.findIndex((x) => x.t === t); if (j >= 0) { out[k] = free[j].id; free.splice(j, 1); } });
+        out.forEach((id, k) => { if (id === undefined && free.length) out[k] = free.shift().id; });
+        ids[name] = out;
+      }
+      if (Object.keys(ids).length) e._ids = ids; else delete e._ids; // ensureIds fills the gaps
+    });
+  }
   /** The file as an object, with the doc's language when it names none (a language is never guessed). */
   function withLocale(file, doc) {
     let f = file;
@@ -684,18 +720,15 @@
   const setup = (c) => { const r = cvRecord(c); return canon([r.settings, r.application, r.include, r.primaryName]); };
 
   /** "Use as master (keep my CVs)": the file (a JSON Resume, an export of a CV, or a doc) becomes the master. Kept from
-   * `doc`: its CVs, its translations and name splits (unless the file has its own) and the ids of entries whose content is
-   * unchanged, so the CVs' tailoring and the translations of those entries still apply; edited entries are new to the
-   * CVs ("New — show here?"). A CV the file brings (its presentation settings) is added unless one with the same setup
+   * `doc`: its CVs, its translations and name splits (unless the file has its own) and the ids of the entries the file's
+   * entries continue (carryIds), so the CVs' tailoring and the translations still apply — where the text changed, they are
+   * reported stale for review. A CV the file brings (its presentation settings) is added unless one with the same setup
    * is already there. Returns { doc, cvId: that CV or null }; `doc` itself is not changed. */
   function useAsMaster(doc, file) {
     const f = withLocale(file, doc);
     const next = migrate(f), old = migrate(doc);
-    if (!isDoc(f)) { // a plain file has no ids of its own: unchanged entries take the ones the CVs know
-      SECTIONS.forEach((sec) => twins(sec, listOf(next, sec), listOf(old, sec)).forEach((o, e) => {
-        e.id = o.id;
-        if (o._ids) e._ids = U.deepCopy(o._ids); else delete e._ids;
-      }));
+    if (!isDoc(f)) { // a plain file has no ids of its own: its entries take the ones the CVs know (see carryIds)
+      SECTIONS.forEach((sec) => carryIds(sec, listOf(next, sec), listOf(old, sec)));
       ensureIds(next);
     }
     const ns = next.meta.polyglotcv, os = old.meta.polyglotcv;

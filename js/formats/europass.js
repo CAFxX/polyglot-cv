@@ -205,7 +205,7 @@
       const code = p.getAttribute('name') === 'FREE_TEXT' ? '' : C.fromIso6392(v);
       m.languages.push({ language: code ? U.displayName('language', code, lang || 'en') : v, code, native: true });
     });
-    if (!profile) return M.normalize(m);
+    if (!profile) return M.imported(m, lang);
     b.summary = htmlText(txt(profile, 'ExecutiveSummary'));
     qa(profile, 'EmploymentHistory/EmployerHistory').forEach((eh) => {
       kids(eh, 'PositionHistory').forEach((ph) => {
@@ -259,7 +259,7 @@
         else m.projects.push({ name: title, startDate: start, endDate: end, description: d.text, highlights: d.items, url: link });
       });
     });
-    return M.normalize(m);
+    return M.imported(m, lang);
   }
 
   PCV.formats.europass = {

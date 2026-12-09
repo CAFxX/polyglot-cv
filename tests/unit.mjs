@@ -914,15 +914,14 @@ test('use as master keeps CVs, translations and the ids of unchanged entries', (
   const next = r.doc;
   eq(next.meta.polyglotcv.cvs.map((c) => c.id), [cvId], 'CVs kept');
   eq(next.meta.polyglotcv.locale, doc.meta.polyglotcv.locale);
-  eq(next.work.slice(0, 2).map((w) => w.id), ids.slice(0, 2), 'unchanged entries keep their ids');
-  assert(next.work[2].id && !ids.includes(next.work[2].id), 'an edited entry is new');
+  eq(next.work.map((w) => w.id), ids, 'unchanged and edited entries keep their ids');
   eq(next.work[0]._ids, doc.work[0]._ids, 'item ids kept too');
   eq(next.basics.label, 'New label');
   eq(next.work[2].position, 'Changed');
   const cv = C.materialize(next, cvId);
   eq(cv.work.length, file.work.length - 1, 'the hidden entry stays hidden');
   eq(cv.basics.summary, 'Bonjour', 'translations kept');
-  eq(C.pendingNew(next, cvId), [next.work[2].id], 'the CV is asked about the edited entry');
+  eq(C.pendingNew(next, cvId), [], 'nothing comes back as new');
   // a file with its own presentation settings brings one CV: added once, found again the second time
   const r1 = C.useAsMaster(next, M.sample('ja'));
   const added = r1.doc.meta.polyglotcv.cvs.find((c) => c.id === r1.cvId);
@@ -931,6 +930,38 @@ test('use as master keeps CVs, translations and the ids of unchanged entries', (
   const r2 = C.useAsMaster(r1.doc, C.materialize(r1.doc, r1.cvId));
   eq(r2.cvId, r1.cvId, 'same setup: the existing CV');
   eq(r2.doc.meta.polyglotcv.cvs.length, 2, 'no duplicate');
+});
+
+test('use as master: an edited entry keeps its id, so its tailoring and translations are reported stale, not lost', () => {
+  const C = PCV.cvs, M = PCV.model;
+  const doc = C.migrate(M.sample('en'));
+  const cvId = C.createCV(doc, { layout: 'default', locale: 'fr' });
+  const [w0, w1] = doc.work, h0 = w0._ids.highlights[0];
+  assert(C.setOverride(doc, cvId, `work[${w0.id}].summary`, 'Mine'), 'override');
+  assert(C.setOverride(doc, cvId, `work[${w0.id}].highlights[${h0}]`, 'My bullet'), 'item override');
+  assert(C.setShown(doc, cvId, w1.id, false), 'hidden');
+  assert(C.setText(doc, `work[${w0.id}].position`, 'fr', 'Ingénieure'), 'translation');
+  const file = JSON.parse(PCV.formats.jsonresume.export(C.materialize(doc, null)));
+  file.work[0].summary += ' Edited.';
+  file.work[0].highlights[0] += '!';
+  file.work[0].position += ' (lead)';
+  file.work[1].summary = (file.work[1].summary || '') + ' x';
+  file.work[2].name = 'Renamed Ltd'; // identity changed too: paired by position
+  const next = C.useAsMaster(doc, file).doc;
+  eq(next.work.map((w) => w.id), doc.work.map((w) => w.id), 'every edited entry keeps its id');
+  eq(next.work[0]._ids.highlights, w0._ids.highlights, 'an edited bullet keeps its id');
+  eq(C.staleOverrides(next, cvId).map((x) => x.path).sort(), [`work[${w0.id}].highlights[${h0}]`, `work[${w0.id}].summary`].sort(), 'overrides stale, not gone');
+  const m = C.materialize(next, cvId);
+  eq(m.work[0].summary, 'Mine', 'the override still applies');
+  assert(!m.work.some((w) => w.name === w1.name), 'the hidden entry stays hidden');
+  eq(C.pendingNew(next, cvId), [], 'nothing comes back as "new"');
+  eq(C.staleTranslations(next, 'fr').map((x) => x.path || x), [`work[${w0.id}].position`], 'the translation is reported stale');
+  assert(C.reviewCount(next, cvId) >= 3, 'all of it counts as to review');
+  // entries the old master did not have stay new; one the file lacks is simply gone
+  const f2 = JSON.parse(PCV.formats.jsonresume.export(C.materialize(doc, null)));
+  f2.work.push({ name: 'Brand New', position: 'X' });
+  const n2 = C.useAsMaster(doc, f2).doc;
+  assert(!doc.work.some((w) => w.id === n2.work[3].id), 'an extra entry is new');
 });
 
 test('add as a new CV: equal entries reused, new ones added to the master, the rest hidden in that CV', () => {

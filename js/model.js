@@ -117,6 +117,14 @@
     return ordered;
   }
 
+  /** An imported model: normalised, with the language the file states, or none (`locale` left out) when it states none —
+   * a language is never guessed; the doc operations (js/cvs.js) then keep the master's. */
+  function imported(m, lang) {
+    const out = normalize(m);
+    if (typeof lang === 'string' && lang.trim()) out.meta.polyglotcv.locale = lang.trim(); else delete out.meta.polyglotcv.locale;
+    return out;
+  }
+
   const settings = (m) => (m.meta && m.meta.polyglotcv) || defaults();
   const direction = (m) => U.dirOf(settings(m).locale, settings(m).direction);
 
@@ -289,5 +297,5 @@
     },
   };
 
-  PCV.model = { SECTION_ORDER, ARRAYS, defaults, empty, normalize, forExport, isFullDate, needsScheme, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']) };
+  PCV.model = { SECTION_ORDER, ARRAYS, defaults, empty, normalize, imported, forExport, isFullDate, needsScheme, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']) };
 })();
