@@ -362,6 +362,23 @@ check(JSON.stringify(li.work) === JSON.stringify([['Example & Co', '2021-02', ''
   check(/Exchange student/.test(eduLine), `default-long: an education entry without school or degree has a heading next to its dates (“${eduLine.trim()}”)`);
   check(!/---/.test(text), 'default-long: a --- line between paragraphs of a reference prints as a break, not as dashes');
 }
+{ // the other layouts: skills without level or keywords share a wrapping row too
+  const r = await page.evaluate(async () => {
+    const out = {};
+    for (const [layout, sample] of [['de-lebenslauf', 'de'], ['us-federal', 'us'], ['jp-shokumu', 'ja']]) {
+      const m = window.PCV.model.sample(sample);
+      m.skills = [{ name: 'Example Modeling', level: 'Expert' }, ...Array.from({ length: 40 }, (_, i) => ({ name: `Example Skill ${String(i + 1).padStart(2, '0')}` }))];
+      out[layout] = Array.from((await window.PCV.pdf.build(m, { layout })).bytes);
+    }
+    return out;
+  });
+  for (const [layout, bytes] of Object.entries(r)) {
+    const f = join(out, 'layouts', layout + '-skills.pdf');
+    writeFileSync(f, Buffer.from(bytes));
+    const n = pdfText(f).split('\n').filter((l) => /Example Skill \d\d/.test(l)).length;
+    check(n > 0 && n <= 12, `${layout}: 40 skills without level or keywords take ${n} rows, not one each`);
+  }
+}
 
 // WebMCP tools for agents
 const mcp = await page.evaluate(async () => {

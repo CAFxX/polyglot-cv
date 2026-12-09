@@ -10,7 +10,7 @@ Write your resume once and export it as:
 | **JSON-LD** (schema.org `Person`) | `…-schema-org-person.jsonld` | `schema-org-person.jsonld` | Europass has no JSON-LD CV format (see below), so this uses schema.org. |
 | **hResume** / microformats2 `h-resume` | `…-hresume.html` | `hresume.html` | A standalone page that also embeds the JSON-LD and the JSON Resume. |
 | **PDF/A-3u** | `….pdf` | — | Typeset (default design or a national layout), with all five files above attached. |
-| **LinkedIn data export** | import only | — | The ZIP from LinkedIn's "Get a copy of your data"; LinkedIn cannot import anything back. |
+| **LinkedIn data export** | import only | — | The ZIP from LinkedIn's "Get a copy of your data"; LinkedIn cannot import anything back. Reads the profile and its sections (positions, education, skills, languages, certifications, courses, honors, test scores, projects, publications, patents, organizations, volunteering, recommendations received), restores the paragraphs and lists LinkedIn flattens into one line; never reads messages, connections, ads, inferences, logins, verifications or job applications. |
 
 No standard mandates a file name for resume data inside a PDF (unlike `factur-x.xml` for e-invoices), so each attachment uses either the name its own ecosystem uses or a name that contains the standard's name. The note at the bottom of the last page lists the standards by name, as plain text. The files themselves are document-level attachments, which viewers show in their attachments panel (each file once; there are no file-attachment annotations on the page).
 
