@@ -165,7 +165,7 @@
       else list.unshift(...cvx.label);
     }
     const w = h('div', { class: 'field' + (fd.wide ? ' wide' : '') + (cls ? ' ' + cls : '') + (cvx && cvx.cls ? ' ' + cvx.cls : ''), id: 'w-' + id, 'data-key': fd.key, 'data-path': path },
-      list, cvx ? cvx.below : null, t ? t.box : null, fd.scope === 'application' && !ctx.cv ? null : usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id }));
+      list, cvx && cvx.reveal.length ? h('div', { class: 'cv-reveal' }, cvx.reveal) : null, cvx ? cvx.below : null, t ? t.box : null, fd.scope === 'application' && !ctx.cv ? null : usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id }));
     if (t) describe(w.querySelector('#' + CSS.escape(id)), t.box.id, true);
     return w;
   }
@@ -181,6 +181,13 @@
   const badge = (text) => h('span', { class: 'cv-badge' }, text);
   /** A small text button with a 44 px target. */
   const linkBtn = (cls, text, label, fn) => h('button', { type: 'button', class: 'linkbtn ' + cls, 'aria-label': label, onclick: (ev) => { ev.preventDefault(); fn(); } }, text);
+  /** A control shown only while its field is focused or hovered (Tailor, Translate), with its effect in one line. Pressing
+   * it keeps the focus in the field (mousedown), so the field stays "active" until the click lands. */
+  const revealBtn = (cls, text, effect, label, fn) => {
+    const b = h('button', { type: 'button', class: 'linkbtn reveal ' + cls, 'aria-label': `${text} (${effect}): ${label}`, onmousedown: (ev) => ev.preventDefault(),
+      onclick: (ev) => { ev.preventDefault(); fn(); } }, h('span', null, text), h('small', { class: 'effect' }, effect));
+    return b;
+  };
   const show = (v) => (blank(v) ? '(empty)' : String(v));
   function langName(tag) {
     try { return new Intl.DisplayNames([ctx.lang, 'en'], { type: 'language' }).of(tag) || tag; } catch (e) { return tag; }
@@ -203,15 +210,17 @@
   /** How a field shows in the view: in the master view its master value; in a CV view application text is the CV's own,
    * a tailored field its override (stale: master then / now / yours), a translatable field of a CV in another language its
    * translation (untranslated: the master text greyed, with Translate), anything else the master value with "Tailor for this
-   * CV". → { b (the binding to use), ro, ph, label: [next to the label], below: [under the control], cls, describe: [ids] }.
+   * CV". → { b (the binding to use), ro, ph, label: [next to the label], reveal: [right after the control, shown while the
+   * field is focused or hovered], below: [under the control], cls, describe: [ids] }.
    * `mb` is the master binding; `about` names the field for buttons; `compact` = a list item. */
   function cvField(fd, mb, id, path, about, compact) {
-    const cv = ctx.cv, doc = ctx.doc, out = { b: mb, label: [], below: [], cls: '', describe: [] };
+    const cv = ctx.cv, doc = ctx.doc, out = { b: mb, label: [], reveal: [], below: [], cls: '', describe: [] };
     about = about || fd.label;
     if (fd.scope === 'application') {
       if (!cv) { out.below.push(h('small', { class: 'used-by' }, 'Application text kept in the master (e.g. from an imported file). No CV prints it: each CV has its own.')); return out; }
-      const k = fd.key.slice('basics.application.'.length), app = (cv.application = U.isObj(cv.application) ? cv.application : {});
-      out.b = { get: () => app[k], set: (v) => { if (blank(v)) delete app[k]; else app[k] = v; changed(false); } };
+      const k = fd.key.slice('basics.application.'.length);
+      out.b = { get: () => (U.isObj(cv.application) ? cv.application[k] : undefined),
+        set: (v) => { if (!U.isObj(cv.application)) cv.application = {}; if (blank(v)) delete cv.application[k]; else cv.application[k] = v; changed(false); } };
       out.label.push(badge('This CV only'));
       out.cls = 'cv-only';
       return out;
@@ -243,22 +252,25 @@
       return out;
     }
     if ((fd.scope && fd.scope !== 'master') || !TAILOR_TYPES.has(fd.type) || fd.sensitive || fd.key === 'basics.name' || !C.tailorable(doc, path)) return out;
-    const tailor = linkBtn('tailor', compact || !fd.wide ? 'Tailor' : 'Tailor for this CV', 'Tailor for this CV: ' + about, () => {
+    const tailor = revealBtn('tailor', 'Tailor', 'only this CV', about, () => {
       const v = C.readPath(doc, path, cv.settings.locale);
       C.setOverride(doc, cv.id, path, v == null ? '' : v); focusNext = id; changed(true);
     });
-    out.label.push(tailor);
+    out.reveal.push(tailor);
     if (!ctx.textLang || !C.translatable(path)) return out;
     const t = C.getText(doc, path, lang);
     if (!t.translated && !blank(t.text) && !translating.has(key)) { // untranslated: the master text, greyed, with Translate
       out.b = { get: () => t.text, set: () => {} };
       out.ro = true; out.cls = 'untranslated';
-      out.below.push(h('div', { class: 'tailor-row', id: tid }, h('span', null, `Not in ${langName(lang)} yet — prints the master text.`),
-        linkBtn('translate', 'Translate', 'Translate: ' + about, () => { translating.add(key); focusNext = id; changed(true); })));
+      out.below.push(h('div', { class: 'tailor-row', id: tid }, h('span', null, `Not in ${langName(lang)} yet — prints the master text.`)));
+      out.reveal.unshift(revealBtn('translate', 'Translate', `every ${langName(lang)} CV`, about, () => { translating.add(key); focusNext = id; changed(true); }));
       out.describe.push(tid);
       return out;
     }
-    if (!t.translated) out.ph = t.text || null; // translating: the master text as a guide
+    if (!t.translated) { // translating: the master text as a guide; printed until there is text
+      out.ph = t.text || null;
+      if (!blank(t.text)) { out.below.push(h('div', { class: 'tailor-row', id: tid }, h('span', null, `Not in ${langName(lang)} yet — prints the master text.`))); out.describe.push(tid); }
+    }
     out.b = { get: () => { const x = C.getText(doc, path, lang); return x.translated ? x.text : ''; }, set: (v) => { C.setText(doc, path, lang, v, { keepFrom: true }); changed(false); } };
     out.cls = 'translation';
     out.label.unshift(badge(langName(lang)));
@@ -488,7 +500,8 @@
     // the photo slot always shows (with a note where the layout never prints a photo), the other ◇ fields by the rule
     const shown = F.forGroup(g, { layout: ctx.layouts, values: viewValues() });
     // application text: a CV's own; in the master view only text left over there (no CV prints it)
-    const fields = F.list.filter((f) => f.group === g && (shown.includes(f) || f.key === 'basics.image')
+    // a field with something to review always shows (else its count could never be settled)
+    const fields = F.list.filter((f) => f.group === g && (shown.includes(f) || f.key === 'basics.image' || reviewIn((p) => p === f.key || p.startsWith(f.key + '.')) > 0)
       && (ctx.cv || f.scope !== 'application' || !blank(U.getPath(ctx.doc, f.key.split('.')))));
     if (!fields.length) return null;
     const out = [];
@@ -631,8 +644,11 @@
       }
       const extra = [...cvx.below, ctx.cv && ctx.pending.has(iid) ? pendingPrompt([iid], `${label} ${i + 1}`, cid) : null].filter(Boolean);
       return h('li', { class: 'bullet' + (cvx.cls ? ' ' + cvx.cls : '') + (hiddenHere ? ' hidden-here' : ''), id: 'w-' + cid, 'data-path': ipath }, showBox, inp,
-        cvx.label, mv(i - 1, '↑', 'Move up', i === 0), mv(i + 1, '↓', 'Move down', i === n - 1),
-        h('button', { type: 'button', class: 'icon danger', title: 'Remove', 'aria-label': `Remove ${noun} ${i + 1}`, onclick: () => {
+        cvx.reveal.length ? h('span', { class: 'cv-reveal' }, cvx.reveal) : null, cvx.label, mv(i - 1, '↑', 'Move up', i === 0), mv(i + 1, '↓', 'Move down', i === n - 1),
+        h('button', { type: 'button', class: 'icon danger', title: cv ? 'Remove from the master (all CVs)' : 'Remove',
+          'aria-label': cv ? `Remove from the master (all CVs): ${noun} ${i + 1}` : `Remove ${noun} ${i + 1}`, onclick: () => {
+          // in a CV view the bullet goes from the master and so from every CV (with any CV's tailored text of it)
+          if (cv && !confirm(`Remove this ${noun} from the master CV, and so from every CV? (To leave it out of this CV only, untick “Show in this CV”.)`)) return;
           const next = n > 1 ? `${id}-${ids[i ? i - 1 : 1]}` : `${id}-add`; // before removeItem: it splices this same list
           C.removeItem(ctx.doc, sec, e.id, name, iid); focusNext = next; changed(true);
         } }, '✕'),
@@ -717,7 +733,11 @@
 
   /** A section: its entries; in a CV view, the section's switch and heading for that CV. */
   function sectionGroup(sec) {
-    const g = 'section:' + sec, fields = F.forGroup(g, { layout: ctx.layouts, values: ctx.doc });
+    const g = 'section:' + sec, shown = F.forGroup(g, { layout: ctx.layouts, values: ctx.doc });
+    // a field with something to review in any entry always shows (else its count could never be settled)
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const inReview = (f) => { const re = new RegExp('^' + esc(sec) + '\\[[^\\]]+\\]\\.' + esc(f.key.split('.').slice(1).join('.')) + '(?:[.[]|$)'); return reviewIn((p) => re.test(p)) > 0; };
+    const fields = F.list.filter((f) => f.group === g && (shown.includes(f) || inReview(f)));
     const list = Array.isArray(ctx.doc[sec]) ? ctx.doc[sec] : [];
     const body = h('div');
     const pre = (sec === 'profiles' ? 'basics.profiles' : sec) + '[';

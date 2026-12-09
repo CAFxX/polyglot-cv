@@ -452,7 +452,14 @@ check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / 
     return { id, summary: a.doc.basics.summary, w: w.id, h: w._ids.highlights[0], bullet: w.highlights[0] };
   });
   const head = (t) => squash(t).slice(0, 30);
-  await page.click('#w-f-basics-summary button.tailor');
+  const tailorShown = () => page.locator('#w-f-basics-summary button.tailor').isVisible();
+  const hiddenAtRest = !(await tailorShown());
+  await page.focus('#f-basics-summary');
+  const shownOnFocus = await tailorShown();
+  await page.keyboard.press('Tab');
+  const next = await page.evaluate(() => document.activeElement.className + ' | ' + document.activeElement.textContent);
+  check(hiddenAtRest && shownOnFocus && /tailor/.test(next) && /only this CV/.test(next), 'Tailor is shown while its field has focus, right after it in tab order, with its effect: ' + next);
+  await page.keyboard.press('Enter');
   check(await page.evaluate(() => document.activeElement.id) === 'f-basics-summary' && /Edited for this CV/.test(await page.locator('#w-f-basics-summary').innerText()), 'Tailor for this CV: the field is marked “Edited for this CV” (text) and keeps focus');
   await page.fill('#f-basics-summary', 'Tailored for Tailor Co only.');
   await page.waitForTimeout(300);
@@ -493,13 +500,26 @@ check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / 
   check(await count() === 0 && !/New — show here/.test(await page.locator(`#sum-${nid}`).innerText()) && await page.evaluate(() => document.activeElement.id) === `sum-${nid}`, 'Yes settles it (focus stays on the entry)');
   // a ja CV of an en master: the summary shows the master text greyed, with Translate
   const ja = await page.evaluate(() => { const { PCV } = window, a = PCV.app, id = PCV.cvs.createCV(a.doc, { layout: 'default', locale: 'ja' }); a.switchTo(id); return id; });
+  await page.focus('#f-basics-summary');
   const jaSum = await page.evaluate(() => { const f = document.querySelector('#f-basics-summary'); return { ro: f.readOnly, value: f.value, text: document.querySelector('#w-f-basics-summary').innerText }; });
   check(jaSum.ro && jaSum.value === 'Master summary, edited later.' && /Not in Japanese yet/.test(jaSum.text) && await page.locator('#w-f-basics-summary button.translate').isVisible(), 'a ja CV of an en master shows the summary with Translate (master text, read only)');
+  check(/every Japanese CV/.test(await page.locator('#w-f-basics-summary button.translate').innerText()), 'Translate says its effect (every Japanese CV)');
   await page.click('#w-f-basics-summary button.translate');
   await page.fill('#f-basics-summary', '日本語の要約。');
   await page.waitForTimeout(300);
   const tr = await page.evaluate((id) => ({ cv: window.PCV.cvs.materialize(window.PCV.app.doc, id).basics.summary, master: window.PCV.app.doc.basics.summary }), ja);
   check(tr.cv === '日本語の要約。' && tr.master === 'Master summary, edited later.', 'Translate: the text typed is the ja CV’s, the master keeps its own');
+  // removing a bullet in a CV view: from the master (all CVs), asked first
+  const seen = [], rec = (dl) => seen.push(dl.message());
+  page.on('dialog', rec);
+  const rm = await page.evaluate(() => { const w = window.PCV.app.doc.work[0]; document.querySelector('#e-' + w.id).open = true; return { w: w.id, h: w._ids.highlights.at(-1), n: w.highlights.length }; });
+  const x = page.locator(`#w-f-work-${rm.w}-highlights-${rm.h} button.danger`);
+  const xl = await x.getAttribute('aria-label');
+  await x.click();
+  await page.waitForTimeout(200);
+  page.off('dialog', rec);
+  const n2 = await page.evaluate(() => window.PCV.app.doc.work[0].highlights.length);
+  check(/Remove from the master \(all CVs\)/.test(xl) && seen.length === 1 && /every CV/.test(seen[0]) && /Show in this CV/.test(seen[0]) && n2 === rm.n - 1, 'a bullet’s ✕ in a CV view is labelled “Remove from the master (all CVs)” and asks first: ' + seen.join(' | '));
   await page.evaluate(() => { window.PCV.app.doc = window.PCV.model.sample('en'); });
 }
 await page.fill('#f-basics-name', 'Ngũgĩ wa Thiong’o');
