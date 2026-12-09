@@ -98,7 +98,8 @@
     const w = [], ext = ['projects', 'interests'].filter((k) => (model[k] || []).length);
     if (ext.length) w.push({ message: `HR Open 4.3 has no property for ${ext.join(' or ')}; they are kept under the extension keys ${ext.map((k) => '“x-' + k + '”').join(' and ')}, which other HR Open software will ignore.` });
     if ((model.awards || []).length) w.push({ message: 'HR Open has no awards list; awards are exported as certifications of type “award”.' });
-    if ((model.languages || []).filter((l) => l.native).length > 1) w.push({ message: 'HR Open has a single primary language; additional native languages are listed as qualifications with level “Native”.' });
+    // Several native languages need no warning: every language is a qualification, each native one at level "Native"
+    // (read back as native), and person.primaryLanguage names the first; nothing is lost.
     return w;
   }
 

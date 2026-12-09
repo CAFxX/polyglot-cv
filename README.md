@@ -193,12 +193,13 @@ Fonts are provided automatically; there is nothing to upload.
 
 ## Tests
 
-The test runs in headless Chromium through Playwright. For each sample (en, ar, ja, ko, de, us) and two stress cases, it:
+The test runs in headless Chromium through Playwright. For each sample (en, ar, ja, ko, de, us), the English sample with the sections some formats cannot hold as such (pronouns, projects, awards, interests, a national phone number) and two stress cases, it:
 
 - exports every format and round-trips each one;
 - imports the PDF and ZIP losslessly;
 - extracts PDF text and attachments;
 - builds every PDF layout for suitable samples (plus era years, an overflowing 履歴書, blind mode, an over-long federal resume, right-to-left text and a photo), checks the extracted text for the form's labels, and checks that nothing the form leaves out is printed;
+- loads every sample through ⋯ → Samples… and checks that, once its preview PDF is built, it shows no warning, no note under a field and no invalid file. The one exception is true for any family-first name: Europass shows the Japanese and Korean names given name first;
 - exercises the UI.
 
 ```bash

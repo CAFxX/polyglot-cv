@@ -19,14 +19,17 @@ page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
 // Fonts: every mirror the app may try. npm-package mirrors are served from the local fontDir (same bytes, so the
 // SRI hashes match); GitHub mirrors answer 404, which also exercises the fallback order.
-if (fontDir) {
-  await page.route((u) => /^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com|raw\.githubusercontent\.com)\//.test(u.href), async (route) => {
+/** Serves CDN font requests (page or browser context) from the local fontDir, when given. */
+const serveFonts = async (target) => {
+  if (!fontDir) return;
+  await target.route((u) => /^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com|raw\.githubusercontent\.com)\//.test(u.href), async (route) => {
     const m = /@expo-google-fonts\/([^@/]+)@[^/]+\/(.+)$/.exec(route.request().url());
     const p = m && join(fontDir, m[1], m[2]);
     if (p && existsSync(p)) return route.fulfill({ body: readFileSync(p), contentType: 'font/ttf', headers: { 'access-control-allow-origin': '*' } });
     return route.fulfill({ status: 404, body: 'not available offline', headers: { 'access-control-allow-origin': '*' } });
   });
-}
+};
+await serveFonts(page);
 // Minimal WebMCP host (Chromium has none without a flag/origin trial): records registerTool() calls.
 await page.addInitScript(() => {
   const tools = new Map();
@@ -40,11 +43,18 @@ await page.waitForFunction(() => window.PCV && window.PCV.app);
 let failures = 0;
 const check = (cond, msg) => { if (!cond) { failures++; console.log('  ✗ ' + msg); } else console.log('  ✓ ' + msg); };
 
-for (const sample of ['en', 'ar', 'ja', 'ko', 'de', 'us']) {
+// 'en-extras': the English sample plus what the samples leave out because a format cannot hold it as such (pronouns,
+// projects, awards, interests, a national phone number), so their round trips stay covered.
+for (const sample of ['en', 'en-extras', 'ar', 'ja', 'ko', 'de', 'us']) {
   console.log(`\n== sample ${sample}`);
   const res = await page.evaluate(async (sample) => {
     const { PCV } = window; const M = PCV.model;
-    const m = M.sample(sample);
+    const m = sample === 'en-extras' ? M.normalize(Object.assign(M.sample('en'), {
+      basics: Object.assign(M.sample('en').basics, { pronouns: 'she/her', phone: '07700 900123' }),
+      projects: [{ name: 'Open bridge-inspection dataset', description: 'Volunteer-maintained dataset of 3,000 annotated inspection photos.', roles: ['Maintainer'], startDate: '2021', url: 'https://example.org/bridges' }],
+      awards: [{ title: 'Young Engineer of the Year', awarder: 'Example Society of Civil Engineers', date: '2023' }],
+      interests: [{ name: 'Urban cycling', keywords: ['bike-infrastructure advocacy'] }],
+    })) : M.sample(sample);
     PCV.app.model = m;
     const strip = (o) => { const c = JSON.parse(JSON.stringify(PCV.model.forExport(o))); delete c.meta.lastModified; return c; };
     const exports = {}, rt = {};
@@ -91,6 +101,65 @@ for (const sample of ['en', 'ar', 'ja', 'ko', 'de', 'us']) {
   }
   console.log('  pages:', res.pages, 'warnings:', res.warnings);
 }
+// Every sample, loaded as a person would (⋯ → Samples…) into a fresh app, shows no warning and no notice at all once its
+// preview PDF is built: none in the list above the preview, none under a field, and every generated file validates.
+// One true limit is allowed, and only where the name is family-first: Europass keeps a given and a family part and its
+// editor shows them given-first, so a Japanese or Korean name cannot be shown as written there (without the parts it
+// would warn that they are missing instead). Writing these names given-first would be false.
+console.log('\n== samples are warning-free');
+{
+  const ALLOWED = { '日本語 — Japanese (履歴書)': [/^Europass CV \(XML\): Europass stores only given and family name parts, not how your full name is written; the Europass editor will display it as “花子 佐藤”\./],
+    '한국어 — Korean (표준이력서)': [/^Europass CV \(XML\): Europass stores only given and family name parts, not how your full name is written; the Europass editor will display it as “하린 남궁”\./] };
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  await serveFonts(ctx);
+  await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+  const sp = await ctx.newPage();
+  sp.on('pageerror', (e) => errors.push('pageerror (samples): ' + e.message));
+  await sp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await sp.waitForFunction(() => window.PCV && window.PCV.app);
+  await sp.click('#more-btn'); await sp.click('#more-menu [role^=menuitem]:has-text("Samples…")');
+  await sp.locator('dialog.ask[open]').waitFor({ timeout: 10000 });
+  const offered = await sp.locator('dialog.ask[open] .ask-actions button:not(.ghost)').allInnerTexts();
+  await sp.click('dialog.ask[open] button.ghost');
+  check(offered.length >= 6, 'the Samples dialog offers ' + offered.length + ' samples');
+  for (const label of offered) {
+    await sp.evaluate(() => { window.PCV.app.doc = window.PCV.model.empty(); });
+    await sp.waitForFunction(() => !/Typesetting/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 60000 });
+    const before = await sp.evaluate(() => window.PCV.app.previewPDF.n);
+    await sp.click('#more-btn'); await sp.click('#more-menu [role^=menuitem]:has-text("Samples…")');
+    await sp.locator('dialog.ask[open]').waitFor({ timeout: 10000 });
+    await sp.click(`dialog.ask[open] button:text-is("${label}")`);
+    // the preview PDF of the sample as loaded is built (and nothing is waiting to be built again)
+    const settled = await sp.waitForFunction((n) => {
+      const a = window.PCV.app, s = document.querySelector('#pdf-status').textContent;
+      return a.previewPDF.n > n && !/Typesetting/.test(s) && !document.querySelector('dialog.ask[open]');
+    }, before, { timeout: 90000 }).then(() => true, () => false);
+    // settled: no typesetting under way and no further build for a second (loading a sample may build twice)
+    for (let last = -1, n; settled && (n = await sp.evaluate(() => window.PCV.app.previewPDF.n)) !== last;) {
+      last = n; await sp.waitForTimeout(1000);
+      await sp.waitForFunction(() => !/Typesetting/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 90000 });
+    }
+    const r = await sp.evaluate(async () => {
+      const { PCV } = window, m = PCV.app.model;
+      const invalid = [];
+      for (const id of PCV.validate.formats) {
+        const v = await PCV.validate(id, PCV.formats[id].export(m));
+        if (!v.ok) invalid.push(`${PCV.formats[id].label} (${v.validator}): ${v.errors.slice(0, 5).join('; ')}`);
+      }
+      return {
+        name: m.basics.name, layout: PCV.model.settings(m).layout || 'default', status: document.querySelector('#pdf-status').textContent,
+        list: [...document.querySelectorAll('#warnings li')].map((li) => li.textContent.replace(/\s*Go to the field$/, '')),
+        notes: [...document.querySelectorAll('#editor .field-note')].map((n) => n.textContent.replace(/^⚠Note: /, '')),
+        invalid,
+      };
+    });
+    const allowed = (x) => (ALLOWED[label] || []).some((re) => re.test(x));
+    r.list.concat(r.notes).filter(allowed).forEach((x) => console.log('    (allowed, a true limit) ' + x));
+    const all = [...r.list.filter((x) => !allowed(x)).map((x) => 'list: ' + x), ...r.notes.filter((x) => !allowed(x)).map((x) => 'field: ' + x), ...r.invalid.map((x) => 'invalid: ' + x)];
+    check(settled && !all.length, `${label} — ${r.name} in ${r.layout} (${r.status}): no warnings, no notes, every file valid${(ALLOWED[label] || []).length ? ' (but the allowed one)' : ''}` + (all.length ? '\n      ' + all.join('\n      ') : ''));
+  }
+  await ctx.close();
+}
+
 // torture test: mononym, nothing but a name, missing dates/employers, many scripts, long tokens
 console.log('\n== torture');
 const torture = await page.evaluate(async () => {
@@ -216,7 +285,7 @@ const mcp = await page.evaluate(async () => {
   const guide = (await call('get_instructions')).markdown;
   const schema = await call('get_schema');
   await call('set_model', { model: window.PCV.model.sample('en') });
-  await call('apply_patch', { patch: [{ op: 'replace', path: '/basics/label', value: 'Bridge Engineer' }, { op: 'add', path: '/skills/-', value: { name: 'Diving' } }] });
+  await call('apply_patch', { patch: [{ op: 'replace', path: '/basics/label', value: 'Bridge Engineer' }, { op: 'add', path: '/skills/-', value: { name: 'Diving' } }, { op: 'add', path: '/projects/-', value: { name: 'Bridge sketchbook' } }] }); // a project: HR Open warns
   let bad = null; try { await call('apply_patch', { patch: [{ op: 'test', path: '/basics/label', value: 'nope' }] }); } catch (e) { bad = e.message; }
   const m = await call('get_model');
   const jr = await call('export_format', { format: 'jsonresume' });
@@ -371,7 +440,7 @@ const mf = await page.evaluate(() => {
   return { name: m.basics.name, work: m.work.length, edu: m.education.length, skills: m.skills.length, email: m.basics.email, city: m.basics.location.city };
 });
 console.log('\n== microformats-only import', mf);
-check(mf.name === 'Nguyễn Minh Khai' && mf.work === 3 && mf.edu === 2 && mf.email && mf.city === 'Bristol', 'h-resume microformats parsed without embedded JSON');
+check(mf.name === 'Minh Khai Nguyễn' && mf.work === 3 && mf.edu === 2 && mf.email && mf.city === 'Bristol', 'h-resume microformats parsed without embedded JSON');
 
 // Validation of every generated file. In the browser (js/validate.js) always; with the reference validators when
 // configured (each optional, like PDFA_CHECK):
@@ -505,7 +574,7 @@ check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / 
   const shut = await page.evaluate((hid) => document.getElementById(hid).hidden && document.querySelector('#w-f-basics-phone button.tip').getAttribute('aria-expanded') === 'false', hid);
   check(kb.open && kb.exp === 'true' && kb.desc && shut, 'a field’s hint: Enter on its (i) opens it, Escape closes it; the field is described by it (aria-describedby): ' + JSON.stringify(kb));
   check(await page.getAttribute('#f-basics-phone', 'placeholder') === '+44 20 7946 0000' && /^\d{4}(-\d{2})?$/.test(await page.locator('#editor input[id$="-startDate"]').first().getAttribute('placeholder')), 'placeholders show the expected form (phone, dates)');
-  await page.evaluate(() => { const a = window.PCV.app; a.doc.basics.pronouns = ''; a.refresh(); });
+  await page.evaluate(() => { const a = window.PCV.app; a.doc.basics.pronouns = ''; a.doc.projects = [{ name: 'Bridge sketchbook' }]; a.refresh(); }); // a project: HR Open warns, about no single field
   check(await page.locator('#n-f-basics-pronouns .field-note').count() === 0, 'no pronouns, no note');
   await page.focus('#f-basics-pronouns');
   await page.keyboard.type('they/them');
@@ -967,13 +1036,13 @@ await answer('Add as a new CV');
 {
   const r = await cvsNow();
   check(r.list.length === saved.list.length + 1 && r.active && r.list.at(-1).startsWith(r.active + ':') && r.master === saved.master, '“Add as a new CV” adds one, shows it and leaves the master as it was');
-  check((await page.locator('#page h1').innerText()) === 'Nguyễn Minh Khai', 'the new CV prints the imported file');
+  check((await page.locator('#page h1').innerText()) === 'Minh Khai Nguyễn', 'the new CV prints the imported file');
 }
 // Samples into an empty app: no question
 await page.evaluate(() => { window.PCV.app.doc = window.PCV.model.empty(); });
 await page.click('#more-btn'); await menuItem('#more-menu', 'Samples…');
 await answer('English (Vietnamese name, UK)');
-check(!(await asking()) && await page.evaluate(() => window.PCV.app.doc.basics.name) === 'Nguyễn Minh Khai', 'a sample loads into an empty app without asking');
+check(!(await asking()) && await page.evaluate(() => window.PCV.app.doc.basics.name) === 'Minh Khai Nguyễn', 'a sample loads into an empty app without asking');
 // A plain JSON Resume made elsewhere (no ids, no meta.polyglotcv) becomes a valid master (Review Focus 3)
 {
   const plain = { basics: { name: 'Plain Person', email: 'plain@example.org', location: { city: 'Leeds', countryCode: 'GB' } }, work: [{ name: 'Example Ltd', position: 'Clerk', startDate: '2020-01', highlights: ['Filed things', 'Answered letters'] }], skills: [{ name: 'Filing', keywords: ['paper'] }], languages: [{ language: 'English', fluency: 'Native speaker' }] };
