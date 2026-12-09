@@ -464,7 +464,7 @@ check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / 
     return { id, summary: a.doc.basics.summary, w: w.id, h: w._ids.highlights[0], bullet: w.highlights[0] };
   });
   const head = (t) => squash(t).slice(0, 30);
-  const tailorShown = () => page.locator('#w-f-basics-summary button.tailor').isVisible();
+  const tailorShown = () => page.locator('#w-f-basics-summary > .cv-reveal').boundingBox().then((b) => !!b && b.height >= 20);
   const hiddenAtRest = !(await tailorShown());
   await page.focus('#f-basics-summary');
   const shownOnFocus = await tailorShown();
@@ -1052,6 +1052,112 @@ if (process.env.PCV_PAGE) {
   await wp.reload(); const offline = await wp.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 15000 }).then(() => true, () => false);
   check(offline, 'works offline after the first visit');
   await ctx.close(); server.close();
+}
+
+// Dark mode, accessibility, RTL (Task 12)
+{
+  const { devices } = createRequire(import.meta.url)('playwright');
+  const URL_ = 'file://' + (process.env.PCV_PAGE || join(root, 'index.html'));
+  const welcomed = () => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } };
+  const lum = (rgb) => { const [r, g, b] = rgb.match(/[\d.]+/g).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const dctx = await browser.newContext({ colorScheme: 'dark', viewport: { width: 1280, height: 900 } });
+  await dctx.addInitScript(welcomed);
+  const dp = await dctx.newPage();
+  await dp.goto(URL_); await dp.waitForFunction(() => window.PCV && window.PCV.app);
+  const dark = await dp.evaluate(() => {
+    const css = (el, p) => getComputedStyle(el)[p];
+    const mk = (cls, tag = 'div', parent = document.querySelector('#editor')) => { const e = document.createElement(tag); e.className = cls; e.textContent = 'x'; parent.append(e); return e; };
+    const panelBg = css(document.querySelector('header.bar'), 'backgroundColor');
+    const probes = {};
+    for (const [k, cls] of [['note', 'field-note'], ['stale', 'stale'], ['marker', 'marker'], ['badge', 'cv-badge'], ['review', 'marker review']]) {
+      const e = mk(cls); let bg = css(e, 'backgroundColor'); if (bg === 'rgba(0, 0, 0, 0)') bg = panelBg;
+      probes[k] = { fg: css(e, 'color'), bg }; e.remove();
+    }
+    const logo = document.querySelector('.logo'), prim = document.querySelector('#export-btn');
+    return { body: css(document.body, 'backgroundColor'), panelBg, accent: css(logo, 'color'), prim: { fg: css(prim, 'color'), bg: css(prim, 'backgroundColor') },
+      muted: css(document.querySelector('.saved'), 'color'), input: (() => { const i = document.querySelector('#editor input[type=text], #editor input:not([type])'); return i ? css(i, 'backgroundColor') : null; })(), probes };
+  });
+  check(lum(dark.body) < 0.2 && lum(dark.panelBg) < 0.2, `dark mode: the page and panels are dark (${dark.body}, ${dark.panelBg})`);
+  check(dark.input && lum(dark.input) < 0.2, 'dark mode: inputs are dark: ' + dark.input);
+  check(contrast(dark.accent, dark.panelBg) >= 4.5, `dark mode: accent text on the panel has contrast ${contrast(dark.accent, dark.panelBg).toFixed(1)} (>= 4.5)`);
+  check(contrast(dark.prim.fg, dark.prim.bg) >= 4.5 && contrast(dark.muted, dark.panelBg) >= 4.5, `dark mode: the primary button (${contrast(dark.prim.fg, dark.prim.bg).toFixed(1)}) and muted text (${contrast(dark.muted, dark.panelBg).toFixed(1)}) read`);
+  const probeBad = Object.entries(dark.probes).filter(([, v]) => contrast(v.fg, v.bg) < 4.5).map(([k, v]) => `${k} ${contrast(v.fg, v.bg).toFixed(1)}`);
+  check(!probeBad.length, 'dark mode: inline notes, stale prompt and markers keep 4.5:1 contrast: ' + (probeBad.join(', ') || 'all ok'));
+  await dp.evaluate(() => { const { PCV } = window, a = PCV.app; a.switchTo(PCV.cvs.createCV(a.doc, { applyingTo: 'Dark Co' })); });
+  await dp.waitForSelector('#pdf-view .pdf-page canvas', { timeout: 60000 }).catch(() => {});
+  const sheet = await dp.evaluate(() => { const p = document.querySelector('#pdf-view .pdf-page'); return p ? getComputedStyle(p).backgroundColor : null; });
+  check(sheet === 'rgb(255, 255, 255)', 'dark mode: the preview sheets stay white: ' + sheet);
+  const live = await dp.evaluate(() => [...document.querySelectorAll('[aria-live]')].map((e) => e.textContent).filter((t) => /^Editing: /.test(t)));
+  check(live.length === 1 && /Dark Co/.test(live[0]), 'switching CV updates the live region: ' + JSON.stringify(live));
+  // Arabic: the name-split choices render with dir=auto
+  await dp.evaluate(() => { window.PCV.app.switchTo(null); window.PCV.app.model = window.PCV.model.sample('ar'); });
+  const rtl = await dp.evaluate(() => { const o = [...document.querySelectorAll('#editor .split-opt')]; return { n: o.length, ok: o.every((l) => l.getAttribute('dir') === 'auto'), name: !!document.querySelector('#editor fieldset.splits') }; });
+  check(rtl.n > 0 && rtl.ok, `Arabic sample: ${rtl.n} name-split options, all dir=auto`);
+  // the PDF preview has a text alternative
+  await dp.evaluate(() => window.PCV.app.switchTo(window.PCV.app.doc.meta.polyglotcv.cvs[0].id));
+  const alt = await dp.evaluate(() => { const v = document.querySelector('#pdf-view'); return { label: v.getAttribute('aria-label'), link: !!document.querySelector('#read-as-text') }; });
+  check(/page/.test(alt.label || '') && alt.label.length > 'PDF'.length + 8 && alt.link, 'the Preview is labelled with the CV title and page count: ' + alt.label);
+  await dp.click('#read-as-text');
+  const web = await dp.evaluate(() => ({ tab: document.querySelector('[data-tab=formats]').getAttribute('aria-selected'), fmt: document.querySelector('#format-select').value }));
+  check(web.tab === 'true' && web.fmt === 'hresume', 'Read as text opens Formats → Web page (hResume)');
+  // printing: Ctrl+P opens the CV's PDF; the print stylesheet only carries a note
+  await dp.click('[data-tab=preview]');
+  await dp.evaluate(() => { window.__opened = []; window.open = () => ({ set location(v) { window.__opened.push(String(v)); }, close() {} }); });
+  await dp.keyboard.press('Control+P');
+  await dp.waitForFunction(() => window.__opened.length, null, { timeout: 60000 }).catch(() => {});
+  const printed = await dp.evaluate(async () => { const u = window.__opened[0]; if (!u || !/^blob:/.test(u)) return u || null; return new TextDecoder().decode((await (await fetch(u)).arrayBuffer()).slice(0, 5)); });
+  check(printed === '%PDF-', 'Ctrl+P opens the CV’s PDF instead of printing the app: ' + printed);
+  await dp.emulateMedia({ media: 'print' });
+  const pr = await dp.evaluate(() => ({ editor: document.querySelector('#editor').getClientRects().length, bar: document.querySelector('header.bar').getClientRects().length, note: getComputedStyle(document.body, '::before').content }));
+  check(!pr.editor && !pr.bar && /Export/.test(pr.note), 'print stylesheet: no app chrome, a note pointing to Export → PDF: ' + pr.note);
+  await dp.emulateMedia({ media: null });
+  await dctx.close();
+
+  // Tailor / Translate are in the accessibility tree at rest, appear without moving anything
+  const rp = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await rp.addInitScript(welcomed);
+  await rp.goto(URL_); await rp.waitForFunction(() => window.PCV && window.PCV.app);
+  await rp.evaluate(() => { const { PCV } = window, a = PCV.app; a.doc = PCV.model.sample('en'); a.switchTo(PCV.cvs.createCV(a.doc, { applyingTo: 'Reveal Co' })); });
+  const geo = () => rp.evaluate(() => { const w = document.querySelector('#w-f-basics-summary'), n = w.nextElementSibling || w.parentElement; return { h: Math.round(w.getBoundingClientRect().height), next: Math.round(n.getBoundingClientRect()[w.nextElementSibling ? 'top' : 'bottom'] - w.getBoundingClientRect().top) }; });
+  const inTree = await rp.locator('#w-f-basics-summary').getByRole('button', { name: /Tailor/ }).count();
+  const g0 = await geo();
+  await rp.focus('#f-basics-summary');
+  const g1 = await geo();
+  const tb = await rp.locator('#w-f-basics-summary button.tailor').boundingBox();
+  check(inTree === 1, 'Tailor is in the accessibility tree while its field is not focused');
+  check(g0.h === g1.h && g0.next === g1.next && tb && tb.width > 40 && tb.height >= 40, `Tailor appears on focus without moving anything (${JSON.stringify(g0)} → ${JSON.stringify(g1)}; target ${tb && Math.round(tb.width)}×${tb && Math.round(tb.height)})`);
+  await rp.close();
+
+  // phones: every interactive control is at least 44 × 44 px
+  const wtext = readFileSync(join(root, 'index.html'), 'utf8').match(/<dialog id="welcome"[\s\S]*?<\/dialog>/)[0];
+  check(/Tailor/.test(wtext) && /focus/.test(wtext), 'the welcome mentions that Tailor appears when a field is focused');
+  for (const dev of ['Pixel 7']) {
+    const ctx = await browser.newContext({ ...devices[dev] });
+    await ctx.addInitScript(welcomed);
+    const mp = await ctx.newPage();
+    await mp.goto(URL_); await mp.waitForFunction(() => window.PCV && window.PCV.app);
+    const scan = () => mp.evaluate(() => {
+      document.querySelectorAll('#editor details').forEach((d) => { d.open = true; });
+      const sel = 'button, input, select, textarea, summary, a[href], [role=tab]';
+      const small = [];
+      for (const e of document.querySelectorAll(['#editor', 'header.bar', '.editing-bar', '.pane-switch'].map((r) => r + ' *').join(','))) {
+        if (!e.matches(sel) || e.type === 'hidden' || e.type === 'file') continue;
+        let r = e.getBoundingClientRect();
+        if (e.matches('input[type=checkbox], input[type=radio]')) { const l = e.closest('label'); if (l) { const lr = l.getBoundingClientRect(); r = { width: Math.max(r.width, lr.width), height: Math.max(r.height, lr.height) }; } }
+        if (r.width < 3 || r.height < 3 || getComputedStyle(e).visibility === 'hidden' || e.closest('.sr-only, [hidden]')) continue;
+        if (r.width < 43.5 || r.height < 43.5) small.push(`${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${String(e.className).split(' ')[0]} ${Math.round(r.width)}×${Math.round(r.height)}`);
+      }
+      return [...new Set(small)];
+    });
+    await mp.evaluate(() => { const { PCV } = window, a = PCV.app; a.doc = PCV.model.sample('en'); });
+    const smallMaster = await scan();
+    check(!smallMaster.length, `${dev}: master form, header: every control is at least 44×44 px` + (smallMaster.length ? ': ' + smallMaster.slice(0, 12).join('; ') : ''));
+    await mp.evaluate(() => { const { PCV } = window, a = PCV.app; a.switchTo(PCV.cvs.createCV(a.doc, { applyingTo: 'Touch Co' })); });
+    const smallCv = await scan();
+    check(!smallCv.length, `${dev}: a CV’s form and This CV panel: every control is at least 44×44 px` + (smallCv.length ? ': ' + smallCv.slice(0, 12).join('; ') : ''));
+    await ctx.close();
+  }
 }
 
 // Optional PDF/A validation: PDFA_CHECK=/path/to/checker (called as `checker file.pdf`, exit 0 = compliant), e.g. a veraPDF wrapper.

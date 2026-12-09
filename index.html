@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Polyglot CV — one resume, every format</title>
 <meta name="description" content="Write your resume once; export JSON Resume, Europass XML, HR Open Standards, JSON-LD, hResume and a typeset PDF that embeds them all. Runs entirely in your browser.">
-<meta name="theme-color" content="#1f5f6b">
+<meta name="theme-color" content="#1f5f6b" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1e2127" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Polyglot CV">
@@ -53,7 +54,7 @@
     </nav>
     <div id="warnings" class="warnings" hidden></div>
     <div id="tab-preview" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-preview">
-      <p id="pdf-status" class="status"></p>
+      <div class="status-row"><p id="pdf-status" class="status"></p><button id="read-as-text" class="linkbtn" type="button">Read as text: Formats → Web page (hResume)</button></div>
       <div id="pdf-view" class="pdf-view" role="group" aria-label="PDF of the CV"></div>
     </div>
     <div id="tab-formats" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-formats" hidden>
@@ -79,7 +80,7 @@
     <h2 id="welcome-title">Welcome to Polyglot CV</h2>
     <ol class="steps">
       <li data-step="1"><b>Write your resume once.</b> Fill in the form, or import what you have: JSON Resume, Europass, HR Open, a LinkedIn data export, or a PDF made here.</li>
-      <li data-step="2" hidden><b>Make a CV for each application.</b> Pick a layout — the default design or a national form: 履歴書, 職務経歴書, 이력서, US federal resume, Lebenslauf — and a language. Your master CV keeps everything.</li>
+      <li data-step="2" hidden><b>Make a CV for each application.</b> Pick a layout — the default design or a national form: 履歴書, 職務経歴書, 이력서, US federal resume, Lebenslauf — and a language. Your master CV keeps everything. In a CV, focus a field to see its Tailor.</li>
       <li data-step="3" hidden><b>Export.</b> One PDF of the CV you are viewing that people read and software reads too — every standard format is embedded in it. Or download each format on its own.</li>
     </ol>
     <p class="private">Everything stays in your browser. Nothing is uploaded.</p>

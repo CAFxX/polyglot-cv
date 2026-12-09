@@ -170,6 +170,7 @@
     const bar = $('#editing-title'), text = 'Editing: ' + title;
     if (bar.textContent !== text) bar.textContent = text; // live region: announced when the CV changes
     $('#open-settings').hidden = !cv;
+    labelPreview(title);
     $('#switcher-title').textContent = title;
     $('#switcher-btn').title = 'Viewing: ' + title + ' — switch CV';
     const counts = new Map(cvs().map((c) => [c.id, C.reviewCount(doc, c.id)]));
@@ -269,7 +270,12 @@
   }
   /* The preview PDF: rebuilt (fast compression) when the content changed; shown when the Preview is on screen. */
   let pdfBusy = false;
-  const pdf = { key: null, bytes: null, n: 0, shown: 0 }; // n: PDFs built so far; shown: the one on screen
+  const pdf = { key: null, bytes: null, n: 0, shown: 0, pages: 0 }; // n: PDFs built so far; shown: the one on screen
+  /** The Preview's text alternative for screen readers: the CV's title and the page count (the pages are canvases). */
+  function labelPreview(title) {
+    const t = title || (activeRecord() ? activeRecord().title : 'Master CV');
+    $('#pdf-view').setAttribute('aria-label', `${t}: PDF preview` + (pdf.pages ? `, ${pdf.pages} page${pdf.pages > 1 ? 's' : ''}` : ''));
+  }
   /** Is the Preview on screen (its tab chosen and, on a phone, the Preview pane shown)? */
   const previewVisible = () => activeTab === 'preview' && $('#pdf-view').getClientRects().length > 0;
   /** Typesets the preview PDF after `ms`; while the Preview is hidden (Formats tab, Edit pane on a phone) later and only
@@ -291,7 +297,8 @@
     pdfBusy = true; $('#pdf-status').textContent = 'Typesetting…';
     try {
       const { bytes, pages } = await makePDF({ compress: 'fast' });
-      Object.assign(pdf, { key, bytes, n: pdf.n + 1 });
+      Object.assign(pdf, { key, bytes, n: pdf.n + 1, pages });
+      labelPreview();
       $('#pdf-status').textContent = `${pages} page${pages > 1 ? 's' : ''} · ${(bytes.length / 1024).toFixed(0)} KB · 5 data files embedded`;
       showPDF();
     } catch (e) { console.error(e); pdf.key = null; $('#pdf-status').textContent = 'PDF error: ' + e.message; }
@@ -326,6 +333,12 @@
     if (activeTab === 'formats') renderFormat();
   }));
   const fmtSel = $('#format-select');
+  // the pages are pictures: a text version of the same CV is one step away
+  $('#read-as-text').addEventListener('click', () => {
+    activeFormat = 'hresume'; fmtSel.value = 'hresume';
+    document.querySelector('[data-tab="formats"]').click();
+    $('#format-select').focus();
+  });
   FORMAT_IDS.forEach((id) => fmtSel.append(h('option', { value: id }, (id === 'hresume' ? 'Web page (hResume)' : PCV.formats[id].label) + ' — ' + PCV.formats[id].filename)));
   fmtSel.addEventListener('change', (e) => { activeFormat = e.target.value; renderFormat(); });
   $('#format-copy').addEventListener('click', async () => { await navigator.clipboard.writeText($('#format-code').textContent); toast('Copied'); });
@@ -574,6 +587,20 @@
     if (w > avail && avail > 0) art.style.zoom = String(Math.max(0.3, avail / w));
   }
   window.addEventListener('resize', fitPage);
+
+  /* ---------- printing: Ctrl/Cmd+P opens the CV's PDF (the print stylesheet only points here) ---------- */
+  document.addEventListener('keydown', async (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'p' || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    const win = window.open('', '_blank'); // opened now, while the key press still counts as a user action
+    toast('Typesetting PDF to print…');
+    try {
+      const { bytes } = await exportedPDF();
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      if (win) win.location = url; else U.download(fileBase() + '.pdf', bytes, 'application/pdf');
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (err) { console.error(err); if (win) win.close(); toast('PDF failed: ' + err.message, 'error'); }
+  });
 
   /* ---------- first visit: a short welcome ---------- */
   (function welcome() {
