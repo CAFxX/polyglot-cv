@@ -88,7 +88,7 @@
       // no degree and no school (LinkedIn leaves them blank at times): a short first paragraph of the entry names it
       // (never a list item); courses alone are headed "Courses"
       const first = U.paragraphs(e.summary)[0] || '';
-      const deg = [e.studyType, e.area].filter(Boolean).join(', ') || e.institution || (first.length <= 90 && !first.includes('\n') && !/^\s*[-•*]\s/.test(first) ? first : '') || ((e.courses || []).length ? T_.courses : '');
+      const deg = [e.studyType, e.area].filter(Boolean).join(', ') || e.institution || (first.length <= 90 && !first.includes('\n') && !/^\s*(?:[-–—•▪●◦‣*]|\d{1,2}[.)])\s/.test(first) ? first : '') || ((e.courses || []).length ? T_.courses : '');
       const where = [deg === e.institution ? '' : e.institution, e.location].filter(Boolean).join(' — ');
       const date = e.endDate ? (e.status === 'expected' ? `${T_.expected} ` : '') + mmyyyy(e.endDate) : '';
       const extra = [e.score && `${T_.gpa}: ${e.score}`, e.credits && `${T_.credits}: ${e.credits}`, (e.status === 'withdrawn' || e.status === 'coursework') && e.startDate ? range(e.startDate, e.endDate) : ''].filter(Boolean).join('  |  ');

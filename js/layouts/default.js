@@ -181,7 +181,7 @@
           let title = [e.studyType, e.area].filter(Boolean).join(SEP) || e.institution || '', summary = e.summary || '';
           // no degree and no school (LinkedIn leaves them blank at times): a short first paragraph becomes the heading
           const first = U.paragraphs(summary)[0] || '';
-          if (!title && first && first.length <= 90 && !first.includes('\n') && !/^\s*[-•*]\s/.test(first)) { title = first; summary = U.paragraphs(summary).slice(1).join('\n\n'); }
+          if (!title && first && first.length <= 90 && !first.includes('\n') && !/^\s*(?:[-–—•▪●◦‣*]|\d{1,2}[.)])\s/.test(first)) { title = first; summary = U.paragraphs(summary).slice(1).join('\n\n'); }
           const coursesOnly = !title && (e.courses || []).length; // courses without a school: headed by the word "Courses"
           if (coursesOnly) title = L.courses;
           const metaB = [e.score && `${L.grade}: ${e.score}`, (e.courses || []).length && (coursesOnly ? e.courses.join(SEP) : `${L.courses}: ${e.courses.join(SEP)}`)].filter(Boolean).map((t) => ({ spans: P(t, coursesOnly ? BODY : META) }));

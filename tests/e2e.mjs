@@ -366,7 +366,8 @@ check(JSON.stringify(li.work) === JSON.stringify([['Example & Co', '2021-02', ''
   // becomes a heading, no layout prints an empty heading or a blank row
   const r = await page.evaluate(async () => {
     const out = {};
-    const extra = [{ courses: ['Example Course A', 'Example Course B'] }, { startDate: '2009', endDate: '2010', summary: '- a list item first\n- second item' }];
+    const extra = [{ courses: ['Example Course A', 'Example Course B'] }, { startDate: '2009', endDate: '2010', summary: '- a list item first\n- second item' },
+      { startDate: '2011', endDate: '2012', summary: '– en dash item\n\nMore text.' }, { startDate: '2013', endDate: '2014', summary: '▪ square item\n\nMore text.' }, { startDate: '2015', endDate: '2016', summary: '1. numbered item\n\nMore text.' }];
     for (const [layout, sample] of [['default', 'en'], ['us-federal', 'us'], ['de-lebenslauf', 'de'], ['jp-rirekisho', 'ja']]) {
       const m = window.PCV.model.sample(sample);
       m.education.push(...JSON.parse(JSON.stringify(extra)));
@@ -383,6 +384,8 @@ check(JSON.stringify(li.work) === JSON.stringify([['Example & Co', '2021-02', ''
   check(before(us, /^Example Course A/) === 'Courses' && !us.some((l) => /a list item first/.test(l)), `us-federal: courses alone are headed “Courses” (“${before(us, /^Example Course A/)}”); a list item is not made a heading`);
   check(/^Kurse\b/.test(before(de, /Example Course A/)) || de.some((l) => /^Kurse\s*$/.test(l)), 'de-lebenslauf: courses alone are headed “Kurse”');
   check(ja.some((l) => /履修科目：Example Course A/.test(l)), '履歴書: courses alone print as 履修科目：…, not a blank row');
+  const heads = (ls) => ls.filter((l) => /(en dash|square|numbered) item.*20(12|14|16)|20(11|13|15).*(en dash|square|numbered) item/.test(l));
+  check(!heads(d).length && !us.some((l) => /(en dash|square|numbered) item/.test(l)) && !ja.some((l) => /(en dash|square|numbered) item/.test(l)), `default, us-federal, 履歴書: a first paragraph opening with –, ▪ or 1. is not made a heading (${heads(d).join(' | ')})`);
   check(r.kr.some((w) => /Courses: Example Course A/.test(w)) && !r.kr.some((w) => /this entry/.test(w)), `kr-standard: the no-level warning names the courses entry (${r.kr.filter((w) => /Course/.test(w)).join(' | ')})`);
 }
 { // the other layouts: skills without level or keywords share a wrapping row too

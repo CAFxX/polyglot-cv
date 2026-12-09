@@ -284,7 +284,7 @@
       src = at('education', e);
       // no school and no degree: a short first paragraph of the entry, or its courses after 履修科目; never a blank row
       const first = PCV.util.paragraphs(e.summary)[0] || '';
-      const name = [e.institution, e.area, e.studyType].filter(Boolean).join(' ') || (first.length <= 60 && !first.includes('\n') && !/^\s*[-•*・]\s?/.test(first) ? first : '')
+      const name = [e.institution, e.area, e.studyType].filter(Boolean).join(' ') || (first.length <= 60 && !first.includes('\n') && !/^\s*(?:[-–—•▪●◦‣*]\s|・|\d{1,2}[.)．）]\s?)/.test(first) ? first : '')
         || ((e.courses || []).length ? T_.courses + e.courses.join('、') : '');
       if (!name && !e.startDate && !e.endDate) return;
       const grad = /大学院|修士|博士|専門職学位|master|doctor|ph\.?d|m\.?sc|mba/i.test([e.institution, e.studyType].join(' '));
