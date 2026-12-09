@@ -296,6 +296,8 @@
     return cps.some((c) => NB_SPACES.has(c)) ? Object.create(g, { codePoints: { value: cps.map((c) => (NB_SPACES.has(c) ? 0x20 : c)) } }) : g;
   };
   const noText = (g) => !(g.codePoints || []).length;
+  const isWordSpace = (g) => (g.codePoints || []).length === 1 && (g.codePoints[0] === 0x20 || NB_SPACES.has(g.codePoints[0]));
+  const SPACE_GAP = 0.2005; // em: the narrowest word space written (see drawRun)
 
   /* ---------------- Typesetter ---------------- */
   class Typesetter {
@@ -479,6 +481,7 @@
       const flush = () => { if (arr.length) { ops.push(PDFOperator.of(Op.ShowTextAdjusted, [this.doc.context.obj(arr)])); arr = []; } };
       // one font instance per word where possible: a word split between instances reads as pieces to text extraction
       const inst = this.wordInstances(base, glyphs), marks = [];
+      let shift = 0, lastLetter = 0; // (see the word spaces below)
       for (let i = 0; i < glyphs.length; i++) {
         const g = plainSpace(glyphs[i]), p = positions[i];
         if (!g.id) { this.missing = true; pen += p.xAdvance * scale + r.tracking; flush(); ops.push(setTextMatrix(1, 0, 0, 1, pen, y)); continue; } // PDF/A forbids drawing .notdef
@@ -503,9 +506,18 @@
           continue;
         }
         arr.push(hex);
-        const adj = extra ? ((g.advanceWidth * scale + extra - p.xAdvance * scale - r.tracking) * 1000) / r.size : ((g.advanceWidth - p.xAdvance) * 1000) / upm;
+        // A word space must leave a gap wider than 0.2 em between the words: poppler (pdftotext -raw, 25.x and later)
+        // writes a space only then, and Source Sans's space is exactly 0.2 em. So the first letter after such a space
+        // is set 0.0005 em (0.005 pt at 10 pt) further on than the last letter before it; the letters after it are back
+        // in place. A letter moves by far less than a pixel, and nothing accumulates along the line.
+        const gap = isWordSpace(glyphs[i]) ? p.xAdvance / upm + r.tracking / r.size : 1;
+        let next = 0; // shift of the next glyph (pt)
+        if (gap >= 0.15 && gap < SPACE_GAP && i + 1 < glyphs.length) next = lastLetter + (SPACE_GAP - gap) * r.size;
+        if (!isWordSpace(glyphs[i])) lastLetter = shift;
+        const adj = (extra ? ((g.advanceWidth * scale + extra - p.xAdvance * scale - r.tracking) * 1000) / r.size : ((g.advanceWidth - p.xAdvance) * 1000) / upm) - ((next - shift) * 1000) / r.size;
         if (Math.abs(adj) > 0.01) arr.push(Math.round(adj * 100) / 100);
-        pen += p.xAdvance * scale + r.tracking;
+        pen += p.xAdvance * scale + r.tracking + next - shift;
+        shift = next;
       }
       flush();
       ops.push(endText()); if (actual && !tg) ops.push(PDFOperator.of(Op.EndMarkedContent)); ops.push(popGraphicsState());

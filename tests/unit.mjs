@@ -2170,6 +2170,16 @@ test('tagged PDF: letter-spaced text carries its spacing in the glyph advances (
   assert(Math.abs(l.width - T.layout([Object.assign({ text: 'Experience' }, st, { tracking: 0 })], 400, {}).lines[0].width - 1.15 * 10) < 1e-6, 'the line keeps its letter-spaced width');
 });
 
+test('PDF text: a word space leaves a gap wider than 0.2 em (poppler 25+ writes a space only then), and nothing after the next letter moves', async () => {
+  const T = await PCV.pdf._typesetter('en'), pg = T.doc.addPage([600, 800]);
+  const l = T.layout([{ text: 'Alex Chen', face: 'sans', size: 10, color: [0, 0, 0] }], 400, {}).lines[0];
+  T.drawLine(pg, l, 700, { x0: 50, x1: 450 }, 'start', 'ltr');
+  const tj = pg.getContentStream().operators.find((o) => o.name === 'TJ').args[0].asArray().map((x) => (x.asNumber ? x.asNumber() : 'g'));
+  const nums = tj.filter((x) => x !== 'g');
+  assert(nums.some((n) => n < 0) && nums.some((n) => n > 0), 'the space is widened (negative adjustment) and the next letter gives it back: ' + JSON.stringify(tj));
+  assert(Math.abs(nums.filter((n) => Math.abs(n + 0.5) < 0.01 || Math.abs(n - 0.5) < 0.01).reduce((a, n) => a + n, 0)) < 1e-9, 'what is added is given back (0.0005 em)');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {
