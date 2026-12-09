@@ -321,7 +321,7 @@
         { name: 'Sample Planning Partners', position: 'Junior Analyst', employmentType: 'Full-time', location: 'Manchester, United Kingdom', startDate: '2018-09', endDate: '2021-04', endNote: 'Left to join the council', highlights: ['Housing-need models for six local plans'], hoursPerWeek: 40 },
       ],
       education: [
-        { institution: 'University of Example', location: 'Leeds, United Kingdom', url: 'https://university.example.ac.uk', area: 'Geography', studyType: 'BSc', level: 'bachelor', status: 'completed', startDate: '2009-09', endDate: '2012-06', score: 'First-class honours', credits: '360 credits', courses: ['Spatial statistics', 'Urban geography'], summary: 'Dissertation on bus routes and school attendance.' },
+        { institution: 'University of Example', location: 'Leeds, United Kingdom', url: 'https://university.example.org', area: 'Geography', studyType: 'BSc', level: 'bachelor', status: 'completed', startDate: '2009-09', endDate: '2012-06', score: 'First-class honours', credits: '360 credits', courses: ['Spatial statistics', 'Urban geography'], summary: 'Dissertation on bus routes and school attendance.' },
         { institution: 'Example Data Academy', area: 'Data engineering bootcamp', level: 'nonFormal', status: 'completed', startDate: '2019-01', endDate: '2019-03', credits: '120 hours' },
       ],
       skills: [{ name: 'Data analysis', level: 'Advanced', keywords: ['R', 'Python', 'SQL', 'QGIS'] }],
