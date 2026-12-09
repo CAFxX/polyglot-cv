@@ -134,7 +134,7 @@
           else throw new Error('Give text or base64.');
           const s = U.isObj(r.model) && U.isObj(r.model.meta) && U.isObj(r.model.meta.polyglotcv) ? r.model.meta.polyglotcv : {};
           PCV.app.setMaster(r.backup ? C.migrate(r.model) : r.model, { locale: typeof s.locale === 'string' ? s.locale : undefined });
-          return { ok: true, source: r.source, name: M.displayName(PCV.app.master.basics) };
+          return { ok: true, source: r.source, name: M.displayName(PCV.app.master.basics), ...((r.notices || []).length ? { notices: r.notices } : {}) };
         },
       },
       {

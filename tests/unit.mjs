@@ -2011,11 +2011,18 @@ test('LinkedIn: inline bullets, flattened paragraphs and list shapes become summ
       pos('Built things - and broke some. Fixed them – mostly.'),
       pos('- Built X\n- Ran Y'),
       pos('Intro line\n1) First step\n2) Second step'),
-      pos('Shipped it. 1. First thing 2. Second thing 3. Third thing'),
+      pos('Steps: 1. First thing 2. Second thing 3. Third thing'),
       pos('Para one.\n\n• a\n• b\n\nClosing words.'),
       pos('Scaled version 2. Then 3 teams joined.'),
       pos('Goals: - fewer outages - faster deploys - happier people'),
       pos('Typewriter spacing.  Two spaces.  After every sentence.'),
+      pos('Promoted Sr. - Lead in 2020. Then Lead - Manager.'),
+      pos('Key: -5 to -10 degrees; - not a list - really'),
+      pos('We had 1. a plan and 2. a budget.'),
+      pos('Version 1. was slow. 2. was fast.'),
+      pos('Name  Surname wrote this. Then more.'),
+      pos('Mr.  Smith said hi. Ok.  Next one, and  this.'),
+      pos('Done. - first. - second.'),
     ]),
   ]);
   const w = m.work;
@@ -2025,11 +2032,19 @@ test('LinkedIn: inline bullets, flattened paragraphs and list shapes become summ
   eq([w[2].summary, w[2].highlights || []], ['Built things - and broke some. Fixed them – mostly.', []], 'dashes in prose are not a list');
   eq([w[3].summary || '', w[3].highlights], ['', ['Built X', 'Ran Y']], 'real line breaks with - markers');
   eq([w[4].summary, w[4].highlights], ['Intro line', ['First step', 'Second step']], 'numbered lines');
-  eq([w[5].summary, w[5].highlights], ['Shipped it.', ['First thing', 'Second thing', 'Third thing']], 'inline numbered list 1. 2. 3.');
+  eq([w[5].summary, w[5].highlights], ['Steps:', ['First thing', 'Second thing', 'Third thing']], 'inline numbered list 1. 2. 3. after a colon');
   eq([w[6].summary, w[6].highlights || []], ['Para one.\n\n• a\n• b\n\nClosing words.', []], 'text after the list keeps its order (bullets stay in the text)');
   eq([w[7].summary, w[7].highlights || []], ['Scaled version 2. Then 3 teams joined.', []], 'a number after a full stop is not a list');
   eq([w[8].summary, w[8].highlights], ['Goals:', ['fewer outages', 'faster deploys', 'happier people']], 'inline - list after a colon');
   eq(w[9].summary, 'Typewriter spacing.  Two spaces.  After every sentence.', 'two spaces after every sentence (typewriter habit) are left alone');
+  const prose = (i, t, msg) => eq([w[i].summary, w[i].highlights || []], [t, []], msg);
+  prose(10, 'Promoted Sr. - Lead in 2020. Then Lead - Manager.', 'after a sentence end every dash must follow one');
+  prose(11, 'Key: -5 to -10 degrees; - not a list - really', 'minus signs and a dash after a semicolon are prose');
+  prose(12, 'We had 1. a plan and 2. a budget.', 'numbers inside a sentence are not a list');
+  prose(13, 'Version 1. was slow. 2. was fast.', 'a 1. inside a sentence starts no list');
+  prose(14, 'Name  Surname wrote this. Then more.', 'two spaces inside a sentence are not a paragraph break');
+  prose(15, 'Mr.  Smith said hi. Ok.\n\nNext one, and  this.', 'no break after an abbreviation, a comma or before a lowercase word');
+  eq([w[16].summary, w[16].highlights], ['Done.', ['first.', 'second.']], 'dashes each after a sentence end are a list');
 });
 
 test('LinkedIn: causes, repeated location parts, phone, geo location, references with paragraphs', () => {
@@ -2056,20 +2071,26 @@ test('LinkedIn: causes, repeated location parts, phone, geo location, references
 test('LinkedIn: courses, honors, test scores, patents, organizations; private files ignored', () => {
   const csv = (rows) => rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n') + '\n';
   const file = (name, rows) => ({ name, data: new TextEncoder().encode(csv(rows)) });
-  const m = PCV.formats.linkedin.importFiles([
+  const files0 = [
     file('Profile.csv', [['First Name', 'Last Name'], ['Robin', 'Sample']]),
     file('Courses.csv', [['Name', 'Number'], ['Intro to Examples', 'EX101'], ['Advanced Samples', '']]),
     file('Honors.csv', [['Title', 'Description', 'Issued On'], ['Best Example Award', 'For examples.', 'Mar 2021']]),
     file('Test Scores.csv', [['Name', 'Score', 'Date', 'Description'], ['Example Language Test', '990', 'Jun 2018', '']]),
     file('Patents.csv', [['Title', 'Description', 'Url', 'Issued On', 'Application Number', 'Patent Number', 'Patent Office'], ['Example widget', 'A widget.', 'https://patents.example.com/1', 'Feb 2, 2022', '', 'EX-123', 'Example Patent Office']]),
     file('Organizations.csv', [['Name', 'Description', 'Position', 'Started On', 'Finished On'], ['Example Society', 'Member of the board.', 'Board member', 'Jan 2015', 'Dec 2018']]),
+    file('Education.csv', [['School Name', 'Degree Name'], ['Example University', 'BSc'], ['Example College', '']]),
     file('Connections.csv', [['First Name', 'Last Name', 'URL'], ['Quinn', 'Unrelated', 'https://www.linkedin.com/in/x']]),
     file('messages.csv', [['FROM', 'CONTENT'], ['Quinn Unrelated', 'secret']]),
-  ]);
-  eq(m.education, [{ courses: ['Intro to Examples (EX101)', 'Advanced Samples'] }], 'courses kept (no school is invented)');
+  ];
+  const m = PCV.formats.linkedin.importFiles(files0);
+  eq(m.education.slice(2), [{ courses: ['Intro to Examples (EX101)', 'Advanced Samples'] }], 'courses kept in their own entry (no school is invented)');
   eq(m.awards.map((a) => [a.title, a.date, a.summary || '']), [['Best Example Award', '2021-03', 'For examples.'], ['Example Language Test', '2018-06', '990']], 'honors and test scores');
   eq(m.publications, [{ name: 'Example widget', publisher: 'Example Patent Office, EX-123', releaseDate: '2022-02-02', summary: 'A widget.', url: 'https://patents.example.com/1' }], 'patent as a publication');
-  eq(m.volunteer, [{ organization: 'Example Society', position: 'Board member', startDate: '2015-01', endDate: '2018-12', summary: 'Member of the board.' }], 'organization membership');
+  eq(m.volunteer, [], 'memberships are not passed off as volunteering');
+  eq(PCV.formats.linkedin.notices(files0), ['Organizations were not imported: JSON Resume has no section for memberships.'], 'the import says so');
+  eq(PCV.formats.linkedin.notices(files0.filter((f) => f.name !== 'Organizations.csv')), []);
+  const one = PCV.formats.linkedin.importFiles([file('Education.csv', [['School Name', 'Degree Name'], ['Example University', 'BSc']]), file('Courses.csv', [['Name', 'Number'], ['Intro to Examples', '']])]);
+  eq(one.education, [{ institution: 'Example University', studyType: 'BSc', courses: ['Intro to Examples'] }], 'with one school the courses belong to it');
   assert(!JSON.stringify(m).includes('Unrelated') && !JSON.stringify(m).includes('secret'), 'connections and messages are not imported');
 });
 

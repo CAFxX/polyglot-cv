@@ -487,7 +487,7 @@
     }
     if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
       const files = await U.unzip(bytes);
-      if (PCV.formats.linkedin && PCV.formats.linkedin.detectFiles(files)) return { model: PCV.formats.linkedin.importFiles(files), source: 'LinkedIn data export' };
+      if (PCV.formats.linkedin && PCV.formats.linkedin.detectFiles(files)) return { model: PCV.formats.linkedin.importFiles(files), source: 'LinkedIn data export', notices: PCV.formats.linkedin.notices(files) };
       return importFrom(files, 'ZIP');
     }
     return importText(U.dec(bytes).replace(/^﻿/, ''), name);
@@ -539,7 +539,7 @@
       if (how === 'master') { const x = C.useAsMaster(doc, r.model); doc = x.doc; switchTo(x.cvId || activeCv); }
       else if (how === 'cv') switchTo(C.addAsCV(doc, r.model, { title: 'Imported · ' + name }));
       else replaceAll(r.model, true);
-      toast('Imported from ' + r.source + (/JSON Resume|PDF|ZIP/.test(r.source) ? '' : ' — check the result: other formats carry less detail than JSON Resume.'));
+      toast('Imported from ' + r.source + (/JSON Resume|PDF|ZIP/.test(r.source) ? '' : ' — check the result: other formats carry less detail than JSON Resume.') + (r.notices || []).map((n) => ' ' + n).join(''));
     } catch (e) { console.error(e); toast(e.message, 'error'); }
   }
   $('#import-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) doImport(f); e.target.value = ''; });

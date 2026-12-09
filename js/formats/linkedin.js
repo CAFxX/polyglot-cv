@@ -44,14 +44,26 @@
    * or more spaces and lists as inline " • " items. The functions below restore that structure and change nothing
    * else in the text. */
   const GLYPH = '•▪●◦‣', MARK_LINE = new RegExp(`^\\s*(?:[${GLYPH}]|[-*–]|\\d{1,2}[.)])\\s+`);
-  /** Runs of 2+ spaces stand for the line breaks LinkedIn removed when the text also has ordinary single-spaced
-   * sentence ends or longer runs; text with two spaces after every sentence (a typewriter habit) is left alone. */
+  const ABBR = /(?:^|[\s(])(?:Mr|Mrs|Ms|Mx|Dr|Prof|Sr|Jr|St|Mt|vs|etc|e\.g|i\.e|cf|approx|Inc|Ltd|Co|Corp|No|Nr|Fig|Dept|Univ|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.$/i;
+  /** Whether a run of spaces between `before` and `after` is a line break LinkedIn removed: it ends a sentence
+   * (not an abbreviation such as "Mr.") or a "---" line, or a list item / "---" line follows. Never inside a
+   * sentence: not after a comma or a letter, not before a lowercase word. */
+  function isBreak(before, after) {
+    if (new RegExp(`^[${GLYPH}]`).test(after) || /^([-–—_*=~])\1{2,}(\s|$)/.test(after) || /(^|\s)([-–—_*=~])\2{2,}$/.test(before)) return true;
+    if (/^\p{Ll}/u.test(after)) return false;
+    return /[.!?:;…"”’)\]»]$/.test(before) && !ABBR.test(before);
+  }
+  /** Runs of 2+ spaces stand for the line breaks LinkedIn removed (see isBreak); text with two spaces after every
+   * sentence and none elsewhere (a typewriter habit) is left alone, as is every run that is not a break. */
   function paragraphs(text) {
     let t = entities(text).replace(/\r\n?/g, '\n');
     if (/\n/.test(t) || !/ {2,}/.test(t)) return t.trim();
     const typewriter = !/ {3,}/.test(t) && !/[.!?;:] (?=\S)/.test(t) && /[.!?] {2}/.test(t);
     if (typewriter && !new RegExp(` {2,}[${GLYPH}]`).test(t)) return t.trim();
-    return t.split(/ {2,}/).map((x) => x.trim()).filter(Boolean).join('\n\n');
+    const parts = t.trim().split(/( {2,})/);
+    let out = parts[0] || '';
+    for (let i = 1; i + 1 < parts.length; i += 2) out += (isBreak(parts[i - 1], parts[i + 1]) ? '\n\n' : parts[i]) + parts[i + 1];
+    return out;
   }
   /** One line → [lead, ...items] when it holds an inline list, else null. Glyph bullets (•) always mark items;
    * "- ", "* ", "– " and "1. "/"1) " only when the text is clearly list-shaped: at least two markers, each at the
@@ -59,18 +71,29 @@
   function inlineList(line) {
     const g = line.split(new RegExp(`(?:^|\\s+)[${GLYPH}]\\s+`));
     if (g.length > 1) return g.map((x) => x.trim());
+    // The first marker opens the text or follows a sentence end or a colon. After a colon (or at the start) the
+    // later items may end without punctuation; after a sentence end every later marker must follow one too.
     for (const mk of ['-', '*', '–']) {
       const first = new RegExp(`(?:^|(?<=[.!?:;])\\s+)\\${mk}\\s+`).exec(line);
       if (!first) continue;
-      const items = line.slice(first.index + first[0].length).split(new RegExp(`\\s+\\${mk}\\s+`)).map((x) => x.trim());
-      if (items.length >= 2 && items.every(Boolean)) return [line.slice(0, first.index).trim(), ...items];
+      const lead = line.slice(0, first.index).trim(), rest = line.slice(first.index + first[0].length);
+      const free = !lead || /:$/.test(lead);
+      const seps = [...rest.matchAll(new RegExp(`(\\S?)\\s+\\${mk}\\s+`, 'g'))];
+      if (!free && seps.some((x) => !/[.!?;]/.test(x[1]))) continue;
+      const items = rest.split(new RegExp(`\\s+\\${mk}\\s+`)).map((x) => x.trim());
+      if (items.length >= 2 && items.every(Boolean)) return [lead, ...items];
     }
-    const re = /(?:^|\s+)(\d{1,2})[.)]\s+/g, nums = [];
+    // "1. … 2. …": counting from 1; "1." opens the text or follows a colon, every later number a sentence end, a
+    // colon, a semicolon or (after a colon lead) the previous item.
+    const re = /(^|\S?)\s*(?<![\d.])(\d{1,2})[.)]\s+/g, hits = [];
     let mm;
-    while ((mm = re.exec(line))) nums.push(+mm[1]);
-    if (nums.length >= 2 && nums.every((n, i) => n === i + 1)) {
-      const parts = line.split(/(?:^|\s+)\d{1,2}[.)]\s+/).map((x) => x.trim());
-      if (parts.length === nums.length + 1 && parts.slice(1).every(Boolean)) return parts;
+    while ((mm = re.exec(line))) if (!mm.index || /\s/.test(line[mm.index + mm[1].length] || '')) hits.push({ n: +mm[2], prev: mm[1], at: mm.index + mm[1].length, len: mm[0].length - mm[1].length });
+    if (hits.length >= 2 && hits.every((h, i) => h.n === i + 1)) {
+      const lead = line.slice(0, hits[0].at).trim();
+      if (!lead || /:$/.test(lead)) {
+        const parts = [lead, ...hits.map((h, i) => line.slice(h.at + h.len, i + 1 < hits.length ? hits[i + 1].at : line.length).trim())];
+        if (parts.slice(1).every(Boolean)) return parts;
+      }
     }
     return null;
   }
@@ -180,9 +203,11 @@
     const col = (r, ...ks) => { for (const k of ks) if (r[k]) return r[k]; return ''; };
     m.work = find(files, 'Positions.csv').map((r) => ({ name: entities(r['Company Name']), position: entities(r.Title), location: place(r.Location), startDate: date(r['Started On']), endDate: date(r['Finished On']), ...body(r.Description) }));
     m.education = find(files, 'Education.csv').map((r) => ({ institution: entities(r['School Name']), studyType: entities(r['Degree Name']), startDate: date(r['Start Date']), endDate: date(r['End Date']), summary: [paragraphs(r.Notes), paragraphs(r.Activities)].filter(Boolean).join('\n\n') }));
-    // Courses are not tied to a school in the export: one entry that lists them (no institution is made up).
+    // Courses are not tied to a school in the export: with exactly one school they belong to it; otherwise they get an
+    // entry of their own (no institution is made up; layouts head it with their word for "Courses").
     const courses = find(files, 'Courses.csv').map((r) => [entities(r.Name), r.Number ? `(${entities(r.Number)})` : ''].filter(Boolean).join(' ')).filter(Boolean);
-    if (courses.length) m.education.push({ courses });
+    if (courses.length && m.education.length === 1) m.education[0].courses = courses;
+    else if (courses.length) m.education.push({ courses });
     m.skills = find(files, 'Skills.csv').map((r) => ({ name: entities(r.Name) })).filter((s) => s.name);
     m.languages = find(files, 'Languages.csv').map((r) => ({ language: r.Name, fluency: /native/i.test(r.Proficiency) ? '' : r.Proficiency, native: /native/i.test(r.Proficiency || '') }));
     m.certificates = find(files, 'Certifications.csv').map((r) => ({ name: entities(r.Name), issuer: entities(r.Authority), url: r.Url || '', date: date(r['Started On']), number: r['License Number'] || '' }));
@@ -193,16 +218,21 @@
     m.awards = find(files, 'Honors.csv').map((r) => ({ title: entities(r.Title), summary: paragraphs(r.Description), date: date(r['Issued On']) }));
     m.awards.push(...find(files, 'Test Scores.csv').map((r) => ({ title: entities(r.Name), summary: [r.Score, paragraphs(r.Description)].filter(Boolean).join('\n\n'), date: date(col(r, 'Date', 'Test Date')) })));
     m.volunteer = find(files, 'Volunteering.csv').map((r) => { const x = body(r.Description); return { organization: entities(r['Company Name']), position: entities(r.Role), startDate: date(r['Started On']), endDate: date(r['Finished On']), summary: x.summary, highlights: [...x.highlights, cause(r.Cause)] }; });
-    // Memberships (Organizations.csv) are the nearest JSON Resume has to volunteering.
-    m.volunteer.push(...find(files, 'Organizations.csv').map((r) => ({ organization: entities(r.Name), position: entities(r.Position), startDate: date(r['Started On']), endDate: date(r['Finished On']), ...body(r.Description) })));
     m.interests = find(files, 'Causes You Care About.csv').map((r) => ({ name: cause(r['Supported Cause']) })).filter((x) => x.name);
     m.references = find(files, 'Recommendations_Received.csv').filter((r) => !r.Status || /visible/i.test(r.Status))
       .map((r) => ({ name: [[r['First Name'], r['Last Name']].filter(Boolean).join(' '), r['Job Title'], r.Company].filter(Boolean).join(', '), reference: paragraphs(r.Text) }));
     return M.imported(U.clean(m), null); // a LinkedIn export states no resume language
   }
 
+  /** What the import leaves out and why, for the person to read (one sentence each). */
+  function notices(files) {
+    const out = [];
+    if (find(files, 'Organizations.csv').length) out.push('Organizations were not imported: JSON Resume has no section for memberships.');
+    return out;
+  }
+
   PCV.formats.linkedin = {
     id: 'linkedin', label: 'LinkedIn data export (ZIP)', importOnly: true,
-    detectFiles, importFiles, parseCSV, date, body, paragraphs,
+    detectFiles, importFiles, notices, parseCSV, date, body, paragraphs,
   };
 })();
