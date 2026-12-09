@@ -712,10 +712,10 @@
     doc.setKeywords(keywords);
     doc.setCreator(PCV.GENERATOR);
     doc.setProducer(PCV.GENERATOR + ' (pdf-lib, fontkit, Zopfli)');
-    doc.setLanguage(locale);
+    if (s.locale) doc.setLanguage(s.locale); // no language set: none stated (/Lang is optional in PDF/A-3u); `locale` ('en') only formats
     doc.setCreationDate(now); doc.setModificationDate(now);
     if (dir === 'rtl') doc.catalog.getOrCreateViewerPreferences().setReadingDirection(ReadingDirection.R2L);
-    addXMP(doc, { title, author: nameText, description: subject, locale, date: now, keywords, keywordText: keywords.join(' ') });
+    addXMP(doc, { title, author: nameText, description: subject, locale: s.locale, date: now, keywords, keywordText: keywords.join(' ') });
     /* PDF/A-3u: sRGB output intent, document ID (the XMP above declares pdfaid part 3, conformance U). */
     const dc = doc.context;
     const icc = dc.register(dc.flateStream(U.b64ToBytes(SRGB_ICC), { N: 3 }));
@@ -824,8 +824,7 @@
    <dc:title><rdf:Alt><rdf:li xml:lang="x-default">${x(title)}</rdf:li></rdf:Alt></dc:title>
    <dc:creator><rdf:Seq><rdf:li>${x(author)}</rdf:li></rdf:Seq></dc:creator>
    <dc:description><rdf:Alt><rdf:li xml:lang="x-default">${x(description)}</rdf:li></rdf:Alt></dc:description>
-   <dc:language><rdf:Bag><rdf:li>${x(locale)}</rdf:li></rdf:Bag></dc:language>
-   <dc:subject><rdf:Bag>${keywords.map((k) => `<rdf:li>${x(k)}</rdf:li>`).join('')}</rdf:Bag></dc:subject>
+${locale ? `   <dc:language><rdf:Bag><rdf:li>${x(locale)}</rdf:li></rdf:Bag></dc:language>\n` : ''}   <dc:subject><rdf:Bag>${keywords.map((k) => `<rdf:li>${x(k)}</rdf:li>`).join('')}</rdf:Bag></dc:subject>
    <xmp:CreateDate>${iso}</xmp:CreateDate>
    <xmp:ModifyDate>${iso}</xmp:ModifyDate>
    <xmp:CreatorTool>${x(PCV.GENERATOR)}</xmp:CreatorTool>

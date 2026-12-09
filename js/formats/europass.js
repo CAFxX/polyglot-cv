@@ -31,7 +31,8 @@
     const m = U.clean(U.deepCopy(model));
     const b = m.basics || {}, loc = b.location || {}, s = M.settings(model), L = PCV.i18n.labels(model);
     const id = 'pcv-' + Math.random().toString(36).slice(2, 10);
-    const lang2 = String(s.locale || 'en').split('-')[0].toLowerCase();
+    // languageCode is required by the Europass schema: with no language set, 'und' (undetermined, ISO 639-2), never a guess
+    const lang2 = s.locale ? String(s.locale).split('-')[0].toLowerCase() : 'und';
 
     const comms = [];
     if (b.email) comms.push(x('Communication', null, x('ChannelCode', null, 'Email'), x('oa:URI', null, b.email)));
@@ -155,6 +156,7 @@
     if (b.phone && !ph) phone('Europass needs the country calling code of your phone number and it could not be determined (add your country under Where you live, or write the number as +country code…); the phone number was left out.');
     else if (ph && ph.assumed) phone(`Your phone number has no country code; Europass and HR Open get it as ${ph.international} (assumed from ${U.displayName('region', ph.assumed, 'en') || ph.assumed}). Write it with +country code if that is wrong.`);
     (b.nationalities || []).filter((n) => !/^[A-Za-z]{2}$/.test(n)).forEach((n) => at('basics.nationalities')(`Europass needs ISO country codes for nationality; “${n}” was left out.`));
+    if (!M.settings(model).locale) w.push({ message: 'No language is set: Europass requires one, so the Europass file says “und” (undetermined). Set the language to state it.' });
     if (b.pronouns) at('basics.pronouns')('Europass has no field for pronouns; they are left out of the Europass file.');
     if (!b.givenName && !b.familyName && b.name) name('Europass stores a given and a family name separately. Choose below which part of your name is the family name (or “No family name”); until then your full name goes, unsplit, into the given-name field.');
     else if ((b.givenName || b.familyName) && b.name && b.name !== [b.givenName, b.familyName].filter(Boolean).join(' ')) name(`Europass stores only given and family name parts, not how your full name is written; the Europass editor will display it as “${[b.givenName, b.familyName].filter(Boolean).join(' ')}”. Re-importing here restores the order for languages that put the family name first.`);
@@ -185,7 +187,8 @@
     const m = M.empty();
     const person = q(root, 'CandidatePerson') || q(root, 'CandidateSupplier/PersonContact');
     const profile = q(root, 'CandidateProfile');
-    const lang = profile && profile.getAttribute('languageCode');
+    const code = profile && profile.getAttribute('languageCode');
+    const lang = code && code !== 'und' ? code : ''; // 'und': the file states no language
     if (lang) m.meta.polyglotcv.locale = lang;
     const b = m.basics;
     b.givenName = txt(person, 'PersonName/GivenName'); b.familyName = txt(person, 'PersonName/FamilyName');

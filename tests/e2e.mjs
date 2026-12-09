@@ -278,6 +278,55 @@ check(mcp.names.length === 15 && mcp.guide && mcp.schema && mcp.layouts === 6, '
 check(mcp.label === 'Bridge Engineer' && mcp.skills === 3 && /Test failed/.test(mcp.bad || ''), 'WebMCP: set_model + apply_patch (RFC 6902, all-or-nothing)');
 check(mcp.jrValid === true && mcp.pdf === 'JVBERi0x' && mcp.annotated >= 5, 'WebMCP: export_format returns validated files and PDFs; mutating tools are marked consequential');
 
+// Residuals: get_model { master: true } is the base for set_model / apply_patch (private data kept); indexed apply_patch
+// paths with a CV open need master: true; with no master language no export claims 'en' (Europass, which requires one: und).
+{
+  const r = await page.evaluate(async () => {
+    const T = window.__webmcpTools, call = (n, a = {}) => T.get(n).execute(a, {}), { PCV } = window, a = PCV.app, C = PCV.cvs;
+    const before = a.doc, act = a.activeCv;
+    const err = async (n, x) => { try { await call(n, x); return null; } catch (e) { return e.message; } };
+    try {
+      const d = C.migrate(PCV.model.sample('en'));
+      d.basics.application = { citizenship: 'U.S. Citizen', veteransPreference: '10-point (CPS)' };
+      d.basics.nameReading = 'reading';
+      a.doc = d; a.switchTo(null);
+      await call('set_model', { model: await call('get_model') });
+      const kept = [a.doc.basics.application.citizenship, a.doc.basics.application.veteransPreference, a.doc.basics.nameReading].join('|');
+      const raw = await call('get_model', { master: true });
+      await call('set_model', { model: raw });
+      const same = JSON.stringify(await call('get_model', { master: true })) === JSON.stringify(raw) || null;
+      const cv = C.createCV(a.doc, { layout: 'default' });
+      C.setShown(a.doc, cv, a.doc.work[0].id, false);
+      a.switchTo(cv);
+      const refused = await err('apply_patch', { patch: [{ op: 'replace', path: '/work/0/position', value: 'Edited' }] });
+      await call('apply_patch', { patch: [{ op: 'replace', path: '/work/0/position', value: 'Edited' }], master: true });
+      const edited = a.doc.work.map((w) => w.position);
+      a.switchTo(null);
+      a.doc.meta.polyglotcv.locale = ''; a.refresh(); // no master language
+      const eu = await call('export_format', { format: 'europass' });
+      const hr = await call('export_format', { format: 'hresume' });
+      const lang = async () => {
+        const { bytes } = await a.makePDF({ compress: 'fast' });
+        const doc = await PDFLib.PDFDocument.load(bytes, { updateMetadata: false });
+        const md = doc.catalog.lookup(PDFLib.PDFName.of('Metadata'));
+        const xmp = new TextDecoder().decode(md instanceof PDFLib.PDFRawStream ? PDFLib.decodePDFRawStream(md).decode() : md.getContents());
+        const l = doc.catalog.get(PDFLib.PDFName.of('Lang'));
+        return { bytes: Array.from(bytes), lang: l ? l.decodeText() : null, dc: (/<dc:language>[\s\S]*?<\/dc:language>/.exec(xmp) || [''])[0] };
+      };
+      const none = await lang();
+      a.doc.meta.polyglotcv.locale = 'fr'; a.refresh();
+      const fr = await lang();
+      return { kept, same, refused, edited, euLang: (/languageCode="([^"]*)"/.exec(eu.text) || [])[1], euValid: eu.validation && eu.validation.ok, euWarn: eu.warnings.some((w) => /und/.test(w.message)), hrLang: /<html[^>]*\slang=/.test(hr.text), none: { lang: none.lang, dc: none.dc }, noneBytes: none.bytes, fr: { lang: fr.lang, dc: fr.dc } };
+    } finally { a.doc = before; a.switchTo(act); }
+  });
+  writeFileSync(join(out, 'no-language.pdf'), Buffer.from(r.noneBytes)); delete r.noneBytes;
+  console.log('\n== residuals', JSON.stringify(r));
+  check(r.kept === 'U.S. Citizen|10-point (CPS)|reading' && r.same === true, 'WebMCP: get_model → set_model keeps the master’s private data; get_model { master: true } → set_model round-trips');
+  check(/master: ?true/.test(r.refused || '') && r.edited[0] === 'Edited' && r.edited.slice(1).every((p) => p !== 'Edited'), 'WebMCP: with a CV open, indexed apply_patch paths need master: true (then master entry 0 is edited)');
+  check(r.euLang === 'und' && r.euValid === true && r.euWarn && !r.hrLang, 'No master language: Europass says und (required, XSD-valid, warned); hResume states none');
+  check(r.none.lang === null && r.none.dc === '' && r.fr.lang === 'fr' && /fr/.test(r.fr.dc), 'No master language: the PDF has no /Lang and no dc:language (a set language is stated)');
+}
+
 // The model schema (schemas/polyglot-cv.schema.json) accepts what the app writes: every sample as the document with
 // its CVs and ids, a backup, and one CV's export; and rejects a broken CV record.
 // Needs python3 with jsonschema and JSONRESUME_VALIDATOR (its schema.json is the official JSON Resume schema).
@@ -1308,7 +1357,7 @@ if (process.env.PCV_PAGE) {
 // Optional PDF/A validation: PDFA_CHECK=/path/to/checker (called as `checker file.pdf`, exit 0 = compliant), e.g. a veraPDF wrapper.
 if (process.env.PDFA_CHECK) {
   const { spawnSync } = await import('node:child_process');
-  for (const f of ['en/resume.pdf', 'ar/resume.pdf', 'ja/resume.pdf', 'ko/resume.pdf', 'de/resume.pdf', 'us/resume.pdf', 'torture.pdf', 'exported.pdf', 'exported-rirekisho.pdf'].map((n) => join(out, n)).concat(layoutPdfs).filter(existsSync)) {
+  for (const f of ['en/resume.pdf', 'ar/resume.pdf', 'ja/resume.pdf', 'ko/resume.pdf', 'de/resume.pdf', 'us/resume.pdf', 'torture.pdf', 'exported.pdf', 'exported-rirekisho.pdf', 'no-language.pdf'].map((n) => join(out, n)).concat(layoutPdfs).filter(existsSync)) {
     const r = spawnSync(process.env.PDFA_CHECK, [f], { encoding: 'utf8' });
     check(r.status === 0, `PDF/A-3u valid: ${f.slice(out.length + 1)}` + (r.status ? '\n' + r.stdout.trim() : ''));
   }

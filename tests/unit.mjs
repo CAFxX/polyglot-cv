@@ -1649,6 +1649,7 @@ test('final I2: agent set_model / apply_patch / import_resume edit the master in
     await call('apply_patch', { patch: [{ op: 'replace', path: '/basics/label', value: 'In a CV' }] });
     eq(app.activeCv, cvId, 'apply_patch in a CV view: the CV stays open'); same('apply_patch in a CV');
     const model = PCV.model.sample('ja'); model.basics.label = 'Set';
+    delete model.meta.polyglotcv.locale; // a stated language is taken (see “residual minor: set_model honours…”)
     await call('set_model', { model });
     same('set_model'); eq(app.activeCv, cvId, 'set_model: no switch');
     eq(app.doc.basics.label, 'Set'); assert(!app.doc.meta.polyglotcv.layout || app.doc.meta.polyglotcv.layout === 'default', 'set_model: the master takes no layout');
@@ -1662,6 +1663,122 @@ test('final I2: agent set_model / apply_patch / import_resume edit the master in
     const s = app.doc.meta.polyglotcv;
     eq([s.order, s.accent], [JSON.parse(meta0)[0], '#123456'], 'import_resume: the master’s other settings kept');
   } finally { app.doc = keep; app.switchTo(act); }
+});
+
+test('residual R1: get_model → set_model keeps the master’s private data; get_model { master: true } round-trips', async () => {
+  const C = PCV.cvs, app = PCV.app, T = Object.fromEntries(PCV.agent.tools().map((t) => [t.name, t])), call = (n, a) => T[n].execute(a, {});
+  const keep = PCV.util.deepCopy(app.doc), act = app.activeCv;
+  try {
+    const d = C.migrate(PCV.model.sample('ja'));
+    d.basics.application = { veteransPreference: '10-point (CPS)', disability: { type: 'x', grade: '1' }, citizenship: 'U.S. Citizen', motivation: '志望動機', selfPR: '自己PR' };
+    d.basics.gender = '女';
+    d.work[0].payGrade = 'GS-2210-12';
+    d.work[0].department = '開発部';
+    d.basics.url = 'hanako.example';
+    const cvId = C.createCV(d, { layout: 'jp-rirekisho', locale: 'ja' });
+    const cvIds = d.meta.polyglotcv.cvs.map((c) => c.id);
+    app.doc = d; app.switchTo(null);
+    const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
+    const stored = () => C.masterAsStored(app.doc);
+    const before = canon(stored());
+    const view = await call('get_model');
+    assert(!(view.basics.application || {}).veteransPreference && !view.basics.nameReading && !view.basics.gender, 'the plain view is privacy-stripped (sanity)');
+    await call('set_model', { model: view });
+    const b = app.doc.basics, a = b.application || {};
+    eq([a.veteransPreference, a.disability, a.citizenship, b.gender, b.nameReading, b.location.addressReading, a.motivation, a.selfPR],
+      ['10-point (CPS)', { type: 'x', grade: '1' }, 'U.S. Citizen', '女', d.basics.nameReading, d.basics.location.addressReading, '志望動機', '自己PR'],
+      'set_model of the stripped view keeps sensitive disclosures, citizenship, gender, readings and application text');
+    eq([app.doc.work[0].payGrade, app.doc.work[0].department], ['GS-2210-12', '開発部'], 'and the entries’ ◇ fields');
+    eq(app.doc.meta.polyglotcv.cvs.map((c) => c.id), cvIds, 'the CVs are kept');
+    // the raw master: what is stored, round-trips exactly
+    app.doc = C.migrate(d); app.switchTo(null);
+    const raw = await call('get_model', { master: true });
+    eq(canon(raw), before, 'get_model { master: true } is the master as stored (no ids)');
+    assert(raw.basics.application.veteransPreference === '10-point (CPS)' && raw.basics.url === 'hanako.example' && !('cvs' in raw.meta.polyglotcv), 'with private data, addresses as typed, no CVs');
+    assert(!JSON.stringify(raw).includes('"_ids"'), 'no ids by default');
+    const rawIds = await call('get_model', { master: true, ids: true });
+    eq(rawIds.work.map((w) => w.id), app.doc.work.map((w) => w.id), 'ids: true keeps the ids');
+    const ids0 = JSON.stringify(app.doc.work.map((w) => [w.id, w._ids]));
+    await call('set_model', { model: raw });
+    eq(canon(stored()), before, 'get_model { master: true } → set_model round-trips exactly');
+    eq(canon(await call('get_model', { master: true })), canon(raw), 'and reads back the same');
+    eq(JSON.stringify(app.doc.work.map((w) => [w.id, w._ids])), ids0, 'entries and items keep their ids');
+    app.switchTo(cvId);
+    eq(canon(await call('get_model', { master: true })), before, 'master: true with a CV open is still the master');
+    app.switchTo(null);
+    // deleting stays possible: explicitly empty, or apply_patch remove
+    const m2 = PCV.util.deepCopy(raw); m2.basics.application.citizenship = ''; delete m2.basics.gender;
+    m2.basics.gender = '';
+    await call('set_model', { model: m2 });
+    eq([app.doc.basics.application.citizenship, app.doc.basics.gender], ['', ''], 'explicitly empty values replace the stored ones');
+    await call('apply_patch', { patch: [{ op: 'remove', path: '/basics/application/veteransPreference' }] });
+    assert(!('veteransPreference' in app.doc.basics.application), 'apply_patch remove deletes a sensitive disclosure');
+    assert(/master: ?true/.test(T.get_model.description) && /sensitive/i.test(T.get_model.description), 'get_model documents master: true and that it may hold sensitive data');
+    assert(/get_model[^.]*master: ?true/.test(T.set_model.description) && /get_model[^.]*master: ?true/.test(T.apply_patch.description), 'set_model and apply_patch name get_model { master: true } as their base');
+  } finally { app.doc = keep; app.switchTo(act); }
+});
+
+test('residual minor: set_model honours the language the model states', async () => {
+  const C = PCV.cvs, app = PCV.app, T = Object.fromEntries(PCV.agent.tools().map((t) => [t.name, t])), call = (n, a) => T[n].execute(a, {});
+  const keep = PCV.util.deepCopy(app.doc), act = app.activeCv;
+  try {
+    app.doc = C.migrate(PCV.model.sample('en')); app.switchTo(null);
+    const ms = app.doc.meta.polyglotcv; ms.accent = '#123456';
+    const m = PCV.model.sample('en'); m.meta.polyglotcv.locale = 'ko-KR'; m.meta.polyglotcv.accent = '#ffffff';
+    await call('set_model', { model: m });
+    eq([app.doc.meta.polyglotcv.locale, app.doc.meta.polyglotcv.accent], ['ko-KR', '#123456'], 'the stated language is taken, other settings are not');
+    const n = PCV.model.sample('en'); delete n.meta;
+    await call('set_model', { model: n });
+    eq(app.doc.meta.polyglotcv.locale, 'ko-KR', 'no language stated: the master’s is kept');
+  } finally { app.doc = keep; app.switchTo(act); }
+});
+
+test('residual R2: with a CV open, apply_patch refuses array indices unless master: true', async () => {
+  const C = PCV.cvs, app = PCV.app, T = Object.fromEntries(PCV.agent.tools().map((t) => [t.name, t])), call = (n, a) => T[n].execute(a, {});
+  const keep = PCV.util.deepCopy(app.doc), act = app.activeCv;
+  const err = async (a) => { try { await call('apply_patch', a); return null; } catch (e) { return e.message; } };
+  try {
+    const d = C.migrate(PCV.model.sample('en'));
+    const cvId = C.createCV(d, { layout: 'default', locale: 'en' });
+    C.setShown(d, cvId, d.work[0].id, false);
+    app.doc = d; app.switchTo(cvId);
+    const names = d.work.map((w) => w.position);
+    assert(names.every(Boolean) && (await call('get_model')).work[0].position === names[1], 'the CV’s view starts at the second job (sanity)');
+    const snap = JSON.stringify(app.doc);
+    const e1 = await err({ patch: [{ op: 'replace', path: '/work/0/position', value: 'X' }] });
+    assert(/master: ?true/.test(e1 || '') && /get_model/.test(e1 || ''), 'refused, saying how: ' + e1);
+    eq(JSON.stringify(app.doc), snap, 'nothing changed');
+    const e2 = await err({ patch: [{ op: 'add', path: '/work/1/highlights/0', value: 'x' }] });
+    const e3 = await err({ patch: [{ op: 'move', from: '/skills/0', path: '/skills/-' }] });
+    const e4 = await err({ patch: [{ op: 'remove', path: '/basics/profiles/0' }] });
+    assert(e2 && e3 && e4, 'list items, a move from an index and profiles are refused too');
+    await call('apply_patch', { patch: [{ op: 'replace', path: '/basics/label', value: 'No index' }, { op: 'add', path: '/skills/-', value: { name: 'Diving' } }] });
+    eq([app.doc.basics.label, app.doc.skills[app.doc.skills.length - 1].name], ['No index', 'Diving'], 'paths without an index (and appends) need no master: true');
+    await call('apply_patch', { patch: [{ op: 'replace', path: '/work/0/position', value: 'X' }], master: true });
+    eq(app.doc.work.map((w) => w.position), ['X', ...names.slice(1)], 'master: true: master entry 0 is edited');
+    eq(app.activeCv, cvId, 'the CV stays open');
+    app.switchTo(null);
+    await call('apply_patch', { patch: [{ op: 'replace', path: '/work/1/position', value: 'Y' }] });
+    eq(app.doc.work[1].position, 'Y', 'with the master open, indices need no master: true');
+    assert(/master: ?true/.test(JSON.stringify(T.apply_patch.inputSchema)), 'apply_patch declares master');
+  } finally { app.doc = keep; app.switchTo(act); }
+});
+
+test('residual minor: no master language → Europass says und, hResume states none', async () => {
+  const C = PCV.cvs, F = PCV.formats;
+  const d = C.migrate(PCV.model.sample('en'));
+  d.meta.polyglotcv.locale = ''; // the master language is not set
+  const m = C.materialize(d, null);
+  assert(!m.meta.polyglotcv.locale, 'no language (sanity)');
+  const xml = F.europass.export(m);
+  assert(/languageCode="und"/.test(xml) && !/languageCode="en"/.test(xml), 'Europass: languageCode (required by its XSD) is und');
+  assert(!F.europass.import(xml).meta.polyglotcv.locale || F.europass.import(xml).meta.polyglotcv.locale !== 'und', 'und is not read back as a language');
+  assert((F.europass.warnings(m) || []).some((w) => /und|language/i.test(typeof w === 'string' ? w : w.message)), 'Europass warns that no language is set');
+  const html = F.hresume.export(m);
+  assert(!/\slang="en"/.test(html.replace(/<li class="pcv-lang"[^>]*>/g, '')) && !/<html lang=/.test(html) && !/<article[^>]*\slang=/.test(html), 'hResume: no lang stated');
+  d.meta.polyglotcv.locale = 'fr';
+  const f = C.materialize(d, null);
+  assert(/languageCode="fr"/.test(F.europass.export(f)) && /<html lang="fr"/.test(F.hresume.export(f)), 'a set language is stated');
 });
 
 test('final I3: ↑/↓ in a CV view change that CV’s order only; the form shows it; focus stays on the button', async () => {

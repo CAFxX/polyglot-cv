@@ -19,7 +19,7 @@ one file that holds all of it.
    optional.
 2. Write it as JSON following `references/data-model.md` and `assets/polyglot-cv.schema.json`.
 3. If you are in a browser with the app open and WebMCP available, call its tools (`set_model` / `apply_patch` for
-   the master; `create_cv`, `switch_cv`, `tailor_field` and `set_settings` for a derived CV; `export_format`,
+   the master, based on `get_model({ master: true })`; `create_cv`, `switch_cv`, `tailor_field` and `set_settings` for a derived CV; `export_format`,
    `download`; see `references/webmcp.md`). Otherwise give the person the JSON file and tell them to open it in
    Polyglot CV (Import, or drag the file onto the page); it becomes the master CV.
 4. Report the app's format warnings (`get_warnings`, each `{ message, path? }`): some formats cannot hold everything.

@@ -873,8 +873,11 @@
    * replaces them, `locale` sets only the language), its CVs, translations and name splits, and `doc.meta` (`meta`
    * replaces its other keys). Entries keep their ids where `model` names an id the master has (their items are paired
    * again by text, as carryIds does); the others are paired like "Use as master" (carryIds), so CVs' tailoring and
-   * translations follow the entries. Nothing is rewritten (no https:// added). Mutates and returns `doc`. */
-  function setMasterContent(doc, model, { settings, locale, meta } = {}) {
+   * translations follow the entries. Nothing is rewritten (no https:// added). With `keepPrivate` (set_model), the
+   * master's private fields — sensitive disclosures, application text and the other ◇ fields the master's view leaves
+   * out (keepPrivateFields) — that `model` omits entirely are kept: a model read from the privacy-stripped view does not
+   * delete them (an explicitly empty value still does). Mutates and returns `doc`. */
+  function setMasterContent(doc, model, { settings, locale, meta, keepPrivate } = {}) {
     const src = U.isObj(model) ? U.deepCopy(model) : {};
     const old = U.deepCopy(doc), ms = docMeta(doc);
     if (U.isObj(settings)) {
@@ -898,13 +901,59 @@
       });
       carryIds(sec, rest, olds.filter((o) => !used.has(o)));
     });
+    if (keepPrivate) keepPrivateFields(doc, old);
     return ensureIds(doc);
+  }
+  /** Paths (below basics, or below an entry of a section) of the master's private fields: the ◇ fields that the
+   * master's own view (Default layout) never prints — sensitive disclosures, application text, readings, citizenship,
+   * gender… — as [scope, path parts]. */
+  const privateFields = () => F.list.filter((fd) => fd.layouts && !fd.layouts.includes('default')).map((fd) => fd.key.split('.'))
+    .filter(([scope]) => scope === 'basics' || M.ARRAYS.includes(scope)).map(([scope, ...path]) => [scope, path])
+    .concat(SENSITIVE.map((k) => ['basics', ['application', k]]));
+  /** Copies into `to` each private field of `from` (the old master) that `to` lacks entirely; entries are matched by id. */
+  function keepPrivateFields(to, from) {
+    const copy = (t, f, path) => {
+      let a = t, b = f;
+      for (const k of path.slice(0, -1)) {
+        if (!U.isObj(b) || !U.isObj(b[k])) return;
+        if (a[k] === undefined) a[k] = {};
+        if (!U.isObj(a[k])) return;
+        a = a[k]; b = b[k];
+      }
+      const last = path[path.length - 1];
+      if (U.isObj(b) && last in b && !(last in a)) a[last] = U.deepCopy(b[last]);
+    };
+    const prune = (t, path) => { // parents made for nothing are removed again
+      for (let n = path.length - 1; n > 0; n--) {
+        const o = path.slice(0, n - 1).reduce((x, k) => (U.isObj(x) ? x[k] : undefined), t), k = path[n - 1];
+        if (U.isObj(o) && U.isObj(o[k]) && !Object.keys(o[k]).length) delete o[k];
+      }
+    };
+    privateFields().forEach(([scope, path]) => {
+      if (scope === 'basics') {
+        const had = path.length > 1 && U.isObj(to.basics) && to.basics[path[0]] !== undefined;
+        copy(to.basics, from.basics, path);
+        if (!had) prune(to.basics, path);
+        return;
+      }
+      const olds = new Map(listOf(from, scope).filter(U.isObj).map((o) => [o.id, o]));
+      listOf(to, scope).filter(U.isObj).forEach((e) => { if (olds.has(e.id)) copy(e, olds.get(e.id), path); });
+    });
+  }
+  /** The master as stored, for agents (get_model { master: true }) and editMaster: every field kept (sensitive disclosures,
+   * application text, ◇ fields, web addresses as typed), entries in the master's own order with every entry (none
+   * hidden), meta.polyglotcv = the master's settings without CVs, translations or name splits. Ids only with
+   * { ids: true }. Never export it: it is private data. */
+  function masterAsStored(doc, { ids } = {}) {
+    const m = U.deepCopy(doc), s = docMeta(m);
+    DOC_KEYS.forEach((k) => delete s[k]);
+    if (!ids) stripIds(m);
+    return m;
   }
   /** Edits the master as stored (ids kept, settings without CVs or translations) with fn(copy) → the new master, then
    * applies it with setMasterContent; fn may throw, and then nothing changes. Returns `doc`. */
   function editMaster(doc, fn) {
-    const base = U.deepCopy(doc), s = docMeta(base);
-    DOC_KEYS.forEach((k) => delete s[k]);
+    const base = masterAsStored(doc, { ids: true }), s = base.meta.polyglotcv;
     const out = fn(base);
     if (!U.isObj(out)) throw new Error('The master must be a JSON object.');
     const om = U.isObj(out.meta) ? out.meta : {};
@@ -987,6 +1036,6 @@
 
   PCV.cvs = { SCHEMA_VERSION, STORAGE_KEY, SENSITIVE, APPLICATION_KEYS, ensureIds, migrate, createCV, duplicateCV, renameCV, deleteCV,
     readPath, setText, getText, translatable, cvLanguage, tailorable, untranslated, staleTranslations, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, orderIn, moveInCV, pendingNew, reviewCount,
-    materialize, backup, isBackup, useAsMaster, addAsCV, setMasterContent, editMaster, defaultTitle, load, save,
+    materialize, backup, isBackup, useAsMaster, addAsCV, setMasterContent, editMaster, masterAsStored, defaultTitle, load, save,
     addEntry, removeEntry, moveEntry, addItem, removeItem, moveItem, setItemText, setItems };
 })();

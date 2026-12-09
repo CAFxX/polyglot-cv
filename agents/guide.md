@@ -22,7 +22,9 @@ is the only export that holds the master with all CVs and translations; importin
    `import_resume`, `set_settings`, `list_cvs`, `create_cv`, `switch_cv`, `tailor_field`, `export_format`, `download`.
    Reads and exports act on the CV that is open (the master or a derived CV, as plain JSON Resume);
    `set_model`, `apply_patch` and `import_resume` change the master's content in place (its settings, the CVs,
-   translations and the open CV stay; they never create a CV). See `webmcp.md`.
+   translations and the open CV stay; they never create a CV). Read the master with `get_model({ master: true })`
+   before `set_model` or `apply_patch`: the plain `get_model` view leaves private fields and hidden entries out.
+   See `webmcp.md`.
 2. **Without the page.** Write a JSON Resume file that follows `../schemas/polyglot-cv.schema.json` and tell the person
    to open it in the app (Import, or drag it onto the page). It becomes the master (or, when asked, one more CV).
    Every format is generated from that one file.

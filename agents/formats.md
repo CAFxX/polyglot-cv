@@ -13,6 +13,8 @@
 - Importing a PDF or ZIP made by the app is lossless (it reads `resume.json`). Other formats keep less; the app
   reports what each one cannot hold (`get_warnings`).
 - There is no Europass JSON-LD or JSON CV format; the schema.org file is the JSON-LD deliverable.
+- With no language set (`meta.polyglotcv.locale` empty) no file claims one: hResume and the PDF (`/Lang`,
+  `dc:language`) state none; Europass, whose `languageCode` is required, says `und` (undetermined) and warns.
 - Every file names the app version: JSON Resume `meta.polyglotcv.generator`, HR Open `documentId.schemeVersionId`,
   Europass an XML comment, JSON-LD `jr:meta`, HTML `<meta name="generator">`, PDF Creator / `xmp:CreatorTool`,
   ZIP archive comment.

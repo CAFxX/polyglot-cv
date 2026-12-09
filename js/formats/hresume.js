@@ -86,7 +86,7 @@
 
   function render(model) {
     const m = model, b = m.basics || {}, s = M.settings(m), L = PCV.i18n.labels(m);
-    const locale = s.locale || 'en', dir = M.direction(m);
+    const locale = s.locale || 'en', dir = M.direction(m); // 'en' formats names and lists only: no language is stated when none is set
     const loc = b.location || {};
     const country = loc.countryCode ? U.displayName('region', loc.countryCode, locale) : '';
     const adrParts = [];
@@ -112,7 +112,7 @@
       ${b.label || b.pronouns ? `<p class="pcv-label">${b.label ? `<span class="p-job-title title">${e(b.label)}</span>` : ''}${b.pronouns ? ` <span class="pcv-pronouns">(${e(b.pronouns)})</span>` : ''}</p>` : ''}
       ${contact ? `<ul class="pcv-contact">${contact}</ul>` : ''}</div></header>`;
     const body = s.order.filter((k) => !(s.hidden || []).includes(k)).map((k) => section(k, m, L, locale)).join('');
-    return `<article class="h-resume hresume pcv-resume" lang="${e(locale)}" dir="${dir}" style="--accent:${e(s.accent || '#1f5f6b')}">
+    return `<article class="h-resume hresume pcv-resume"${s.locale ? ` lang="${e(s.locale)}"` : ''} dir="${dir}" style="--accent:${e(s.accent || '#1f5f6b')}">
 <data class="p-name" value="${e(M.displayName(b) + (b.label ? ' — ' + b.label : ''))}"></data>
 ${header}${body}</article>`;
   }
@@ -122,7 +122,7 @@ ${header}${body}</article>`;
     const jr = JSON.stringify(M.forExport(model), null, 2).replace(/</g, '\\u003c');
     const ld = PCV.formats.jsonld.export(model).replace(/</g, '\\u003c');
     return `<!DOCTYPE html>
-<html lang="${e(s.locale || 'en')}" dir="${M.direction(model)}">
+<html${s.locale ? ` lang="${e(s.locale)}"` : ''} dir="${M.direction(model)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
