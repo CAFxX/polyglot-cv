@@ -149,7 +149,7 @@
     const rows = historyRows(m, cal, date);
     const lic = (m.certificates || []).slice().sort((a, c) => cmp(a.date, c.date)).map((c) => {
       const p = parse(c.date);
-      return { y: yearText(p, cal), m: p && p.m ? String(p.m) : '', text: c.name || '' };
+      return { y: yearText(p, cal), m: p && p.m ? String(p.m) : '', text: c.name || '', src: ctx.M.entryPath('certificates', c, m.certificates.indexOf(c)) };
     });
     // A row whose text is too wide is shrunk a little, then continues on the next row (without a date).
     const CW = X(189.3) - X(49.4);
@@ -157,7 +157,7 @@
       if (!r.text || r.align === 'center' || r.align === 'end') return [r];
       let size = 10.5, lines = T.layout(ctx.P(r.text, st('serif', size, INK)), CW, { dir: 'ltr' }).lines;
       if (lines.length > 1) { size = 9.5; lines = T.layout(ctx.P(r.text, st('serif', size, INK)), CW, { dir: 'ltr' }).lines; }
-      return lines.map((l, i) => Object.assign({}, i ? { y: '', m: '' } : r, { line: l, size }));
+      return lines.map((l, i) => Object.assign({}, i ? { y: '', m: '', src: r.src } : r, { line: l, size }));
     });
     const hist = fitRows(rows), lics = fitRows(lic);
     const drawRow = (pg, r, top, h) => { // top / h in mm
@@ -215,8 +215,16 @@
     /* ---- Anything that did not fit continues on an extra sheet (never dropped, never squeezed) ---- */
     const motRest = mot ? mot.rest : [];
     if (hist.length || lics.length || motRest.length || reqRest.length) {
-      const parts = [hist.length && `${hist.length} 学歴・職歴 row(s)`, lics.length && `${lics.length} 免許・資格 row(s)`, motRest.length && 'the end of 志望の動機', reqRest.length && 'the end of 本人希望記入欄'].filter(Boolean);
-      warnings.push(`履歴書: ${parts.join(', ')} did not fit the official form and continue on an extra sheet. Consider shortening them.`);
+      // one warning per box, on the entry or field where the overflow starts
+      const extra = 'did not fit the official form and continue on an extra sheet. Consider shortening them.';
+      const rowsNote = (list, what) => {
+        if (!list.length) return;
+        const at = list.find((r) => r.src);
+        warnings.push(Object.assign({ message: `履歴書: ${list.length} ${what} row(s)${at ? (at.text ? `, from “${at.text}” on,` : ', from this entry on,') : ''} ${extra}` }, at ? { path: at.src } : {}));
+      };
+      rowsNote(hist, '学歴・職歴'); rowsNote(lics, '免許・資格');
+      if (motRest.length) warnings.push({ message: `履歴書: the end of 志望の動機 ${extra.replace('continue', 'continues')}`, path: 'basics.application.' + (app.selfPR ? 'selfPR' : 'motivation') });
+      if (reqRest.length) warnings.push({ message: `履歴書: the end of 本人希望記入欄 ${extra.replace('continue', 'continues')}`, path: 'basics.application.requests' });
       const f = ctx.flow({ size: [PW, PH], top: mm(27.8), bottom: mm(24) });
       const RH = 9.08, HH = 7.62;
       const tableRows = (head, list) => [
@@ -264,12 +272,16 @@
   }
 
   /** Rows of the 学歴・職歴 table, oldest first: 学歴 heading, one row per event, 職歴 heading, 現在に至る, 以上. */
+  /** The rows of 学歴・職歴; each row of an entry names it (src: its path, see PCV.model.entryPath). */
   function historyRows(m, cal, date) {
-    const rows = [], row = (d, text, align) => { const p = parse(d); rows.push({ y: p ? yearText(p, cal) : '', m: p && p.m ? String(p.m) : '', text, align }); };
+    let src;
+    const rows = [], row = (d, text, align) => { const p = parse(d); rows.push({ y: p ? yearText(p, cal) : '', m: p && p.m ? String(p.m) : '', text, align, src }); };
+    const at = (sec, e) => PCV.model.entryPath(sec, e, m[sec].indexOf(e));
     const join = (...p) => p.filter(Boolean).join('　');
     const edu = (m.education || []).slice().sort((a, b) => cmp(a.startDate || a.endDate, b.startDate || b.endDate));
     row('', T_.edu, 'center');
     edu.forEach((e) => {
+      src = at('education', e);
       const name = [e.institution, e.area, e.studyType].filter(Boolean).join(' ');
       const grad = /大学院|修士|博士|専門職学位|master|doctor|ph\.?d|m\.?sc|mba/i.test([e.institution, e.studyType].join(' '));
       let status = e.status;
@@ -279,10 +291,12 @@
       else if (e.endDate) row(e.endDate, join(name, status === 'withdrawn' ? T_.withdrawn : status === 'coursework' ? T_.coursework : (grad ? T_.complete : T_.graduate) + (status === 'expected' ? T_.expected : '')));
       else if (!e.startDate) row('', name);
     });
+    src = undefined;
     row('', T_.work, 'center');
     const work = (m.work || []).slice().sort((a, b) => cmp(a.startDate, b.startDate));
     if (!work.length) row('', T_.none);
     work.forEach((w) => {
+      src = at('work', w);
       if (!w.name) { row(w.startDate, w.position || w.summary || ''); return; }
       row(w.startDate, join(w.name, w.startNote || T_.join));
       const role = [w.department, w.position].filter(Boolean).join(' ');
@@ -290,6 +304,7 @@
       if (w.endDate) row(w.endDate, w.endNote || join(w.name, T_.leave));
       else if (w.startDate) row('', T_.current);
     });
+    src = undefined;
     row('', T_.end, 'end');
     return rows;
   }

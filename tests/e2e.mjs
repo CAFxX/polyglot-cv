@@ -388,6 +388,53 @@ check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / 
   check(!(await fedNote()) && await page.locator('#editor .field-note', { hasText: 'hours per week' }).count() === 0, 'back in the master (default layout): that warning is gone');
   await page.evaluate((id) => { const a = window.PCV.app; window.PCV.cvs.deleteCV(a.doc, id); a.switchTo(null); }, fed.id);
 }
+// PDF warnings: on the entry/field they come from, and only while they describe the active CV as it is now
+{
+  const listText = () => page.evaluate(() => (document.querySelector('#warnings') || {}).textContent || '');
+  // 履歴書: too many history rows → the first overflowing entry; a too long 志望の動機 → its field
+  const jp = await page.evaluate(async () => {
+    const { PCV } = window, a = PCV.app;
+    a.doc = { basics: { name: '山田 花子' }, work: Array.from({ length: 20 }, (_, i) => ({ name: 'Example Co ' + (10 + i), startDate: String(2000 + i) + '-04', endDate: String(2000 + i) + '-12' })), meta: { polyglotcv: { locale: 'ja-JP' } } };
+    const id = PCV.cvs.createCV(a.doc, { layout: 'jp-rirekisho', locale: 'ja-JP' });
+    a.doc.meta.polyglotcv.cvs.find((c) => c.id === id).application = { motivation: '志望動機の文章です。'.repeat(150) };
+    a.switchTo(id);
+    const res = await a.makePDF({ compress: 'fast' });
+    return { first: a.doc.work[10].id, warnings: res.warnings };
+  });
+  await page.waitForTimeout(200);
+  const jpNotes = await page.evaluate((w) => ({ entry: (document.querySelector(`#n-e-${w} .field-note`) || {}).textContent || '', other: [...document.querySelectorAll('#editor details.item .field-notes > .field-note')].length, mot: (document.querySelector('#n-f-basics-application-motivation .field-note') || {}).textContent || '' }), jp.first);
+  check(/履歴書/.test(jpNotes.entry) && /学歴・職歴/.test(jpNotes.entry) && jpNotes.other === 1, '履歴書: rows that do not fit are noted on the first overflowing entry: ' + JSON.stringify(jpNotes) + ' ' + JSON.stringify(jp.warnings));
+  check(/志望の動機/.test(jpNotes.mot), '履歴書: a 志望の動機 that does not fit is noted on its field: ' + jpNotes.mot);
+  // a fixed problem disappears: no stale PDF copy of a warning the content no longer causes
+  const fed = await page.evaluate(async () => {
+    const { PCV } = window, a = PCV.app;
+    a.doc = PCV.model.sample('en');
+    const id = PCV.cvs.createCV(a.doc, { layout: 'us-federal', locale: 'en-US' });
+    a.doc.work.forEach((x) => { x.hoursPerWeek = 40; });
+    const w = a.doc.work.find((x) => x.name); delete w.hoursPerWeek;
+    a.switchTo(id);
+    await a.makePDF({ compress: 'fast' });
+    return w.id;
+  });
+  await page.waitForTimeout(200);
+  const before = (await listText()).match(/hours per week/g) || [];
+  await page.evaluate((w) => { const d = document.querySelector(`#e-${w}`); d.open = true; }, fed);
+  await page.fill(`#f-work-${fed}-hoursPerWeek`, '40');
+  await page.waitForTimeout(400);
+  check(before.length === 1 && !/hours per week/.test(await listText()) && await page.locator('#editor .field-note', { hasText: 'hours per week' }).count() === 0, `fixing the hours removes the warning everywhere (before: ${before.length} in the list)`);
+  // a photo that could not be loaded: the note goes when the photo is removed
+  await page.evaluate(async () => { const a = window.PCV.app; a.switchTo(null); a.doc.basics.image = 'data:image/png;base64,AAAA'; a.refresh(); await a.makePDF({ compress: 'fast' }); });
+  await page.waitForTimeout(200);
+  const photoBefore = await page.locator('#n-f-basics-image .field-note').count();
+  await page.click('#w-f-basics-image button:text-is("Remove")');
+  await page.waitForTimeout(400);
+  check(photoBefore === 1 && await page.locator('#n-f-basics-image .field-note').count() === 0 && !/photo could not be loaded/.test(await listText()), `removing a photo that could not be loaded removes its note (before: ${photoBefore})`);
+  // exporting a PDF in another layout adds nothing to the active CV's warnings
+  await page.evaluate(async () => { const a = window.PCV.app; delete a.doc.work.find((x) => x.name).hoursPerWeek; a.refresh(); await a.makePDF({ compress: 'fast', layout: 'us-federal' }); });
+  await page.waitForTimeout(200);
+  check(!/US federal resume/.test(await listText()), 'a PDF exported in another layout does not add that layout’s warnings to the active CV');
+  await page.evaluate(() => { window.PCV.app.doc = window.PCV.model.sample('en'); });
+}
 await page.fill('#f-basics-name', 'Ngũgĩ wa Thiong’o');
 await page.waitForTimeout(300);
 check((await page.locator('#page h1').innerText()) === 'Ngũgĩ wa Thiong’o', 'editing the name updates the preview');

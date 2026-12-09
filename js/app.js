@@ -41,7 +41,7 @@
     const t = h('div', { class: 'toast ' + kind, role: kind === 'error' ? 'alert' : 'status' }, msg);
     $('#toasts').append(t); setTimeout(() => t.remove(), kind === 'error' ? 9000 : 4000);
   }
-  let pdfWarnings = []; // of the latest PDF built for the active CV
+  let pdfWarnings = { snap: null, list: [] }; // what typesetting found in the latest PDF of the active CV in its layout, for that content
   const validity = {}; // format id → { snap, r }: latest validation result (js/validate.js), shown while the resume is unchanged
   const note = (source, w) => (typeof w === 'string' ? { source, message: w } : Object.assign({ source }, w));
   /** Every warning about the active CV: { source, message, path? } — path = the field the data came from (a model path
@@ -51,10 +51,9 @@
     const out = [], model = current(), withIds = C.materialize(doc, activeCv, { ids: true });
     FORMAT_IDS.forEach((id) => { const f = PCV.formats[id]; if (f.warnings) f.warnings(withIds).forEach((w) => out.push(note(f.label, w))); });
     const lay = PCV.layouts[M.settings(withIds).layout || 'default'];
-    const own = lay && lay.warnings ? lay.warnings(withIds) : [];
-    own.forEach((w) => out.push(note(lay.label, w)));
-    pdfWarnings.filter((w) => !own.some((o) => o.message === w.message)).forEach((w) => out.push(note('PDF', w)));
+    if (lay && lay.warnings) lay.warnings(withIds).forEach((w) => out.push(note(lay.label, w)));
     const snap = JSON.stringify(model);
+    if (pdfWarnings.snap === snap) pdfWarnings.list.forEach((w) => out.push(note('PDF', w))); // stale once the content changes
     FORMAT_IDS.forEach((id) => { const v = validity[id]; if (v && !v.r.ok && v.snap === snap) out.push(note(PCV.formats[id].label, `not valid (${v.r.validator}): ${v.r.errors.slice(0, 3).join('; ')}${v.r.errors.length > 3 ? '; …' : ''}`)); });
     return out;
   }
@@ -121,7 +120,7 @@
   }
   /** The doc was replaced or the active CV changed: refresh every view, including the open tab. */
   function refreshAll() {
-    cur = null; pdfDirty = true; pdfWarnings = [];
+    cur = null; pdfDirty = true;
     renderBar(); renderEditor(); renderPreview(); save();
     if (settingsOpen) { if (activeRecord()) renderSettings(); else openSettings(false); }
     clearTimeout(pdfT);
@@ -337,9 +336,13 @@
       else U.download(file.name, pdfBytes, 'application/pdf');
     });
   }
-  async function makePDF(opts) {
-    const res = await PCV.pdf.build(current(), opts);
-    pdfWarnings = res.warnings; renderWarnings();
+  /** Builds the PDF of the active CV (opts.layout: in another layout). Built from the CV with its ids, so what typesetting
+   * finds names the entries of the form; the embedded files come from the plain CV. Only a PDF in the CV's own layout
+   * adds to its warnings, and only while the content is unchanged. */
+  async function makePDF(opts = {}) {
+    const model = current(), snap = JSON.stringify(model);
+    const res = await PCV.pdf.build(C.materialize(doc, activeCv, { ids: true }), Object.assign({ data: model }, opts));
+    if (!opts.layout || opts.layout === (M.settings(model).layout || 'default')) { pdfWarnings = { snap, list: res.typesetWarnings }; renderWarnings(); }
     return res;
   }
   async function renderPDF() {

@@ -196,6 +196,14 @@
       return out;
     } catch (e) { return []; }
   }
+  /** A copy of `model` without entries that hold nothing but internal ids (one just added in the form): U.clean leaves out
+   * blank entries, and an id alone must not make one print. */
+  function withoutEmpty(model) {
+    const c = U.deepCopy(model), empty = (e) => U.isObj(e) && U.isBlank(Object.assign({}, e, { id: null, _ids: null }));
+    M.ARRAYS.forEach((k) => { if (Array.isArray(c[k])) c[k] = c[k].filter((e) => !empty(e)); });
+    if (U.isObj(c.basics) && Array.isArray(c.basics.profiles)) c.basics.profiles = c.basics.profiles.filter((e) => !empty(e));
+    return c;
+  }
   /** Fetch (and cache) the fonts a model will need, without building a PDF. */
   async function prefetch(model, layoutId) {
     const L = PCV.i18n.labels(model), s = M.settings(model);
@@ -533,7 +541,11 @@
   }
   const embed = async (doc, bytes) => { const f = padGlyphs(await doc.embedFont(bytes, { subset: true })); freshCodePoints(f.embedder.font); return f; };
 
-  /** opts.compress: 'max' (exports: Zopfli), 'fast' (preview: the browser's native zlib, in parallel), or default. */
+  /** opts.compress: 'max' (exports: Zopfli), 'fast' (preview: the browser's native zlib, in parallel), or default.
+   * opts.data: the model whose files are embedded, when `model` carries the internal ids of the app (PCV.cvs.materialize
+   * with { ids: true }: then warnings name entries by id; ids are never embedded or printed).
+   * → { bytes, pages, warnings, typesetWarnings }: warnings = { message, path? }, all of them; typesetWarnings = those only
+   * typesetting finds (page counts, overflow, fonts, a photo that cannot be loaded), without the layout's data checks. */
   async function build(model, opts = {}) {
     if (opts.compress !== 'fast' || !window.CompressionStream) return buildDoc(model, opts);
     // Fast mode: pdf-lib's JavaScript deflate is bypassed while building; native zlib compresses before saving.
@@ -543,7 +555,7 @@
   }
   async function buildDoc(model, opts = {}) {
     const { PDFDocument, AFRelationship, PDFName, PDFString, ReadingDirection } = PDFLib;
-    const m = U.clean(U.deepCopy(model));
+    const m = U.clean(withoutEmpty(model));
     const s = M.settings(model), L = PCV.i18n.labels(model), locale = s.locale || 'en', dir = M.direction(model);
     const layout = PCV.layouts[opts.layout || s.layout || 'default'] || PCV.layouts.default;
     const fontLocale = (layout.fontLocale && layout.fontLocale(model)) || locale;
@@ -566,7 +578,7 @@
     }
 
     const T = new Typesetter(doc, faces, fallbacks, fontLocale);
-    const files = opts.attachments === false ? [] : attachmentsFor(model);
+    const files = opts.attachments === false ? [] : attachmentsFor(opts.data || model);
     const now = new Date(Math.floor(Date.now() / 1000) * 1000);
     // Attach first, so the note on the page can point at each file (FileAttachment annotations).
     for (const f of files) {
@@ -686,7 +698,6 @@
       },
     };
     await layout.render(ctx);
-    if (layout.warnings) warnings.push(...layout.warnings(model));
     const pages = ctx.pages, nameText = M.displayName(b);
 
     if (T.missing) warnings.push('Some characters have no glyph in any available font and were left out of the PDF. Upload a font that covers them under Language & layout.');
@@ -721,7 +732,9 @@
       bytes = await doc.save({ useObjectStreams: true });
     }
     // warnings: { message, path? } (see PCV.model.entryPath); the engine's own are about no single field
-    return { bytes, warnings: warnings.map((w) => (typeof w === 'string' ? { message: w } : w)), pages: pages.length };
+    const typesetWarnings = warnings.map((w) => (typeof w === 'string' ? { message: w } : w));
+    const checks = layout.warnings ? layout.warnings(model) : [];
+    return { bytes, warnings: typesetWarnings.concat(checks), typesetWarnings, pages: pages.length };
   }
 
   /* ---------------- Maximum standard compression ----------------

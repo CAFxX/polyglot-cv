@@ -1191,6 +1191,17 @@ test('guidance: dates, phones, emails, URLs, codes and numbers show their form i
   eq(bad, [], 'placeholders not showing the form');
 });
 
+test('guidance: readings, other-script names and Korean numbers say their form', () => {
+  const F = PCV.fields, ph = (k) => (F.get(k).parts ? null : F.get(k).placeholder) || '';
+  const part = (k, p) => F.get(k).parts.find((x) => x.key === p);
+  ['basics.nameReading', 'basics.location.addressReading'].forEach((k) => assert(/^[ぁ-ゖー ]+$/.test(ph(k).replace(/^e\.g\. /, '')), k + ': a hiragana placeholder: ' + ph(k)));
+  assert(/^[ぁ-ゖー ]+$/.test((part('basics.contactAddress', 'addressReading').placeholder || '').replace(/^e\.g\. /, '')), 'contact address reading placeholder');
+  assert(/passport/i.test(F.get('basics.altName').hint) && /order/i.test(F.get('basics.altName').hint), 'name in another script: spelling and order as in the passport');
+  assert(ph('basics.application.veteranNumber') && /digit|hyphen/i.test(F.get('basics.application.veteranNumber').hint), '보훈번호: placeholder and form');
+  const dn = part('basics.application.disability', 'number');
+  assert(dn.placeholder && /digit|hyphen/i.test(dn.hint), '장애인 등록번호: placeholder and form');
+});
+
 test('guidance: placeholders use reserved, fictitious examples only', () => {
   const F = PCV.fields, bad = [];
   const all = F.list.flatMap((f) => [f, ...(f.parts || [])]);
@@ -1201,6 +1212,7 @@ test('guidance: placeholders use reserved, fictitious examples only', () => {
     (p.match(/\+?\d[\d ()-]{6,}\d/g) || []).forEach((m) => {
       const digits = m.replace(/\D/g, '');
       if (/^\d{4}(-\d{2}){0,2}$/.test(m.trim())) return; // a date
+      if (/^[0 -]+$/.test(m)) return; // all zeros: obviously no real number
       if (!/^4420794 ?60\d{3}$/.test(digits.replace(/ /g, '')) && !/555-?01\d\d/.test(m)) bad.push(p);
     });
   });
