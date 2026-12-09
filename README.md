@@ -92,7 +92,7 @@ JSON Resume forbids extra keys at the root, but allows them inside `basics`, ins
 
 ## PDF layouts
 
-Choose the layout in the *This CV* panel (at the end of the form; the *This CV* button in the bar jumps to it) → *Layout*; the PDF tab previews it, and the Export menu has one PDF item per layout (the ZIP contains the selected one). A national form's labels are in that form's language, whatever the resume language. Every layout embeds the five data files and keeps the note listing them at the bottom of the last page.
+Choose the layout in the *This CV* panel (at the end of the form; the *This CV* button in the bar jumps to it) → *Layout*; the Preview shows its PDF, and the Export menu has one PDF item per layout (the ZIP contains the selected one). A national form's labels are in that form's language, whatever the resume language. Every layout embeds the five data files and keeps the note listing them at the bottom of the last page.
 
 | Layout | What it follows | Never printed |
 |---|---|---|
@@ -136,6 +136,8 @@ Every generated data file is validated in the browser after it is generated: on 
 | Europass XML | libxml2's `xmllint` (WebAssembly, [xmllint-wasm](https://github.com/noppa/xmllint-wasm)) against the J0ker98 XSD | **unofficial**: Europass publishes no XSD |
 | JSON-LD | [jsonld.js](https://github.com/digitalbazaar/jsonld.js) expansion in safe mode, with the schema.org context bundled (rebuilt from the release's term list; nothing is fetched). Then every type and property is checked against the schema.org vocabulary, including whether the property is expected on that type (Role nodes may carry the property they qualify). `jr:` terms are expected extensions | schema.org publishes no offline validator; the online one is validator.schema.org |
 | hResume | The official microformats2 parser ([microformats-parser](https://github.com/microformats/microformats-parser)) must find exactly one `h-resume` with a name and contact `h-card`, and the same number of experience, education and skill entries as the embedded JSON Resume. The WHATWG HTML parser (parse5) must report no parse errors | official parser |
+
+**PDF.js** (`pdfjs-dist` 3.11.174, legacy build, Apache 2.0) draws the Preview where the browser has no inline PDF viewer. It is copied unmodified from the npm package into `js/vendor/pdfjs/` (`pdf.min.js`, `pdf.worker.min.js`, `LICENSE`) and loaded only on first use: from that folder (same origin; `tools/build-single.mjs` copies it next to `dist/polyglot-cv.html`, `tools/build-site.mjs` into `site/`), else — only outside the deployed site, e.g. a lone copy of the single file — from jsDelivr, checked against the SHA-384 hashes pinned in `js/preview.js`. The 3.x line is the last with classic (non-module) scripts, which `file://` needs; documents are opened with `isEvalSupported: false` (the fix for CVE-2024-4367 in that line), and the Preview only ever shows PDFs the app has just made. To update: `npm pack pdfjs-dist@<version>`, copy `legacy/build/pdf.min.js`, `legacy/build/pdf.worker.min.js` and `LICENSE`, and update `VERSION` and the hashes in `js/preview.js`.
 
 The libraries and schemas are vendored in `js/vendor/` (about 0.95 MB in all, 0.4 MB gzipped; the Europass validator is the bulk of it, a 0.78 MB WebAssembly build of libxml2 stored gzipped). They work offline, from `file://` and in the single-file build. To rebuild them:
 
@@ -195,7 +197,7 @@ The optional second argument serves CDN fonts from a local `node_modules/@expo-g
 
 ## Licences
 
-- Vendored libraries: pdf-lib (MIT), @pdf-lib/fontkit (MIT), regenerator-runtime (MIT) and libphonenumber-js (MIT, with Google's metadata under Apache 2.0).
+- Vendored libraries: pdf-lib (MIT), @pdf-lib/fontkit (MIT), regenerator-runtime (MIT), libphonenumber-js (MIT, with Google's metadata under Apache 2.0) and PDF.js (Mozilla, Apache 2.0, `js/vendor/pdfjs/LICENSE`).
 - Validators: @cfworker/json-schema (MIT); jsonld.js (BSD-3-Clause, with rdf-canonize BSD-3-Clause, canonicalize Apache 2.0, lru-cache and yallist ISC, setimmediate MIT); microformats-parser and parse5 (MIT, with entities BSD-2-Clause); xmllint-wasm and libxml2 (MIT). Each bundle's `*.LICENSE` file lists the packages inside it.
 - Schemas: JSON Resume schema (MIT), HR Open Standards 4.3 schemas (HR Open licence agreement, `hropen-schemas.LICENSE.md`), the Europass XSD by Stefano Zeppieri / J0ker98 (CC BY 4.0, unmodified), and schema.org terms (CC BY-SA 3.0; repository Apache 2.0).
 - Zopfli (Google, Apache 2.0) via @gfx/zopfli (Apache 2.0), bundled by `tools/build-zopfli.mjs`.
@@ -225,14 +227,14 @@ Regenerate the agent files after editing `agents/*.md` or the schema with `node 
 CI publishes the app at **https://polyglotcv.atarimae.dev** after the tests pass on `main`:
 
 1. `node tools/build-single.mjs` builds the single-file app.
-2. `node tools/build-site.mjs polyglotcv.atarimae.dev` assembles `site/`: the app as `index.html` (and `polyglot-cv.html` for download), the agent files, `/.well-known/agent-skills/` and `/.well-known/ard.json` for that domain, `_headers`, and **a mirror of every font** the app can use (about 143 MiB, each file checked against its pinned SHA-384). The deployed app is marked `<meta name="pcv-fonts" content="same-origin">`: it loads fonts only from `fonts/mirror/` on its own origin and never contacts a third-party server. The downloadable single file (opened from `file://`), dev servers and deployments without the mirror use the public CDN mirrors instead. Before uploading, CI runs `tests/site-check.mjs`, which serves `site/` with every other host blocked and builds PDFs in every layout and many scripts.
+2. `node tools/build-site.mjs polyglotcv.atarimae.dev` assembles `site/`: the app as `index.html` (and `polyglot-cv.html` for download), the agent files, `/.well-known/agent-skills/` and `/.well-known/ard.json` for that domain, `_headers`, and **a mirror of every font** the app can use (about 143 MiB, each file checked against its pinned SHA-384). The deployed app is marked `<meta name="pcv-fonts" content="same-origin">`: it loads fonts only from `fonts/mirror/` on its own origin and never contacts a third-party server. The downloadable single file (opened from `file://`), dev servers and deployments without the mirror use the public CDN mirrors instead. `js/vendor/pdfjs/` (PDF.js for the Preview) is copied too, so the Preview also loads from the site itself. Before uploading, CI runs `tests/site-check.mjs`, which serves `site/` with every other host blocked, checks that the Preview draws the PDF (PDF.js from the site, in a worker) and builds PDFs in every layout and many scripts.
 3. `wrangler deploy` (configuration in `wrangler.jsonc`) uploads `site/` as Cloudflare static assets on a Worker named `polyglotcv`, with `polyglotcv.atarimae.dev` as its custom domain.
 
 The deploy job needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a token with the *Edit Cloudflare Workers* permissions for the account and the `atarimae.dev` zone) and `CLOUDFLARE_ACCOUNT_ID`.
 
 ## Phones and installing
 
-- **Phones and tablets:** below 900 px wide, an *Edit / Preview* switch shows one pane at a time, the page preview is scaled to the screen, form fields use one column and 16 px text (no zoom-on-focus), and menus fit the screen. Where the browser cannot show a PDF inside a page (Android, touch devices), the PDF tab offers *Open PDF* and *Share…* instead.
+- **Phones and tablets:** below 900 px wide, an *Edit / Preview* switch shows one pane at a time, the page preview is scaled to the screen, form fields use one column and 16 px text (no zoom-on-focus), and menus fit the screen. The *Preview* is the PDF itself on every device: the browser's own PDF viewer where it has one (desktop), otherwise the pages drawn by PDF.js at the screen's pixel density, with scrolling and pinch-zoom (Ctrl + wheel on desktop).
 - **Install:** served over HTTPS, the app is a Progressive Web App (`manifest.webmanifest`, `sw.js`, `icons/`). Browsers offer *Install* / *Add to Home Screen*. Once installed or visited once, it works offline, fonts included.
 - **Open and share files into the app:** an installed app opens resume files directly (`.json`, `.jsonld`, `.xml`, `.pdf`, `.zip`, `.html`, through the manifest's file handlers), and on Android it appears in the share sheet for those files (share target), e.g. to import a LinkedIn export straight from the Downloads app.
 - From `file://` (the downloaded single file) everything works except installing and offline caching, which browsers only allow over HTTPS.

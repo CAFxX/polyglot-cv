@@ -48,22 +48,15 @@
 
   <section class="preview" aria-label="Preview">
     <nav class="tabs" role="tablist">
-      <button role="tab" data-tab="page" aria-selected="true">Page</button>
-      <button role="tab" data-tab="pdf" aria-selected="false">PDF</button>
-      <button role="tab" data-tab="formats" aria-selected="false">Formats</button>
-      <button id="print" class="btn small ghost" type="button" title="Print the HTML page (the PDF export is the typeset version)">Print</button>
+      <button role="tab" id="tab-btn-preview" data-tab="preview" aria-selected="true" aria-controls="tab-preview">Preview</button>
+      <button role="tab" id="tab-btn-formats" data-tab="formats" aria-selected="false" aria-controls="tab-formats">Formats</button>
     </nav>
     <div id="warnings" class="warnings" hidden></div>
-    <div id="tab-page" class="tab-panel"><div id="page" class="paper-wrap"></div></div>
-    <div id="tab-pdf" class="tab-panel" hidden>
+    <div id="tab-preview" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-preview">
       <p id="pdf-status" class="status"></p>
-      <div id="pdf-actions" class="pdf-actions" hidden>
-        <a id="pdf-open" class="btn primary" target="_blank" rel="noopener">Open PDF</a>
-        <button id="pdf-share" class="btn" type="button" hidden>Share…</button>
-      </div>
-      <iframe id="pdf-frame" title="PDF preview"></iframe>
+      <div id="pdf-view" class="pdf-view" role="group" aria-label="PDF of the CV"></div>
     </div>
-    <div id="tab-formats" class="tab-panel" hidden>
+    <div id="tab-formats" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-formats" hidden>
       <div class="format-bar">
         <select id="format-select" aria-label="Format"></select>
         <span id="format-valid" class="format-valid" role="status" aria-live="polite"></span>
@@ -72,6 +65,7 @@
       </div>
       <ul id="format-notes" class="notes"></ul>
       <pre id="format-code" tabindex="0"></pre>
+      <div id="page" class="paper-wrap" hidden></div>
     </div>
   </section>
 </main>
@@ -129,6 +123,7 @@
 <script src="js/validate.js"></script>
 <script src="js/formats/linkedin.js"></script>
 <script src="js/pdf.js"></script>
+<script src="js/preview.js"></script>
 <script src="js/layouts/default.js"></script>
 <script src="js/layouts/jp-rirekisho.js"></script>
 <script src="js/layouts/jp-shokumu.js"></script>

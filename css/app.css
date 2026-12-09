@@ -49,14 +49,20 @@ main{flex:1;display:grid;grid-template-columns:minmax(360px,520px) 1fr;min-heigh
 .tabs{display:flex;align-items:center;gap:2px;padding:6px 10px 0;border-bottom:1px solid var(--line);background:var(--panel)}
 .tabs [role=tab]{border:0;background:none;padding:8px 12px;border-bottom:2px solid transparent;cursor:pointer;color:var(--muted)}
 .tabs [role=tab][aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
-.tabs #print{margin-inline-start:auto;margin-bottom:6px}
 .saved{margin-inline-start:auto;color:var(--muted);font-size:12px;white-space:nowrap}
 .tab-panel{flex:1;overflow:auto;min-height:0}
 .paper-wrap{padding:28px;display:flex;justify-content:center}
 .paper-wrap .pcv-resume{box-shadow:0 1px 3px rgba(0,0,0,.1),0 8px 30px rgba(0,0,0,.06)}
-#tab-pdf{display:flex;flex-direction:column}
-#tab-pdf[hidden]{display:none}
-#pdf-frame{flex:1;border:0;width:100%;background:#525659;min-height:500px}
+#tab-preview{display:flex;flex-direction:column;overflow:hidden}
+#tab-preview[hidden]{display:none}
+/* the Preview (js/preview.js): the browser's PDF viewer, or PDF.js pages on canvases; white sheets in any theme */
+.pdf-view{flex:1;min-height:0;position:relative;background:#525659;overflow:auto;overscroll-behavior:contain}
+.pdf-view .pdf-native{display:block;border:0;width:100%;height:100%;min-height:500px}
+.pdf-canvas-view{touch-action:pan-x pan-y}
+.pdf-pages{transform-origin:0 0;padding:16px 0;display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;box-sizing:border-box}
+.pdf-page{flex:none;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3),0 6px 20px rgba(0,0,0,.2)}
+.pdf-page canvas{display:block;width:100%;height:100%}
+#page[hidden],#format-code[hidden]{display:none}
 .status{margin:0;padding:6px 14px;color:var(--muted);font-size:12.5px;background:var(--panel);border-bottom:1px solid var(--line)}
 .format-bar{display:flex;gap:8px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 .format-bar select{flex:1;padding:5px 8px;border:1px solid var(--line);border-radius:7px}
@@ -104,8 +110,6 @@ details.item>.grid{padding:4px 10px 12px}
 .toast.error{background:var(--danger)}
 /* Narrow screens: one pane at a time (Edit / Preview switch), page scroll instead of inner scrollers. */
 .pane-switch{display:none}
-.pdf-actions{display:flex;gap:8px;padding:12px 14px}
-.pdf-actions[hidden],#pdf-frame[hidden]{display:none}
 @media (max-width:900px){
   html,body{height:auto}
   body{display:block;-webkit-text-size-adjust:100%}
@@ -127,7 +131,8 @@ details.item>.grid{padding:4px 10px 12px}
   input,select,textarea{font-size:16px}
   .paper-wrap{padding:8px;display:block;overflow:hidden}
   .paper-wrap .pcv-resume{margin:0 auto}
-  #pdf-frame{min-height:70vh}
+  .pdf-view{flex:none;height:calc(100svh - 216px);min-height:320px}
+  .pdf-pages{padding:8px 0;gap:8px}
   .menu-list,.switcher .menu-list{position:fixed;left:8px;right:8px;top:60px;width:auto;min-width:0;max-height:calc(100vh - 136px)}
   #toasts{inset-block-end:72px}
   .format-bar{flex-wrap:wrap}
@@ -136,7 +141,7 @@ details.item>.grid{padding:4px 10px 12px}
 }
 @media print{
   body{background:#fff;display:block}
-  .bar,.editing-bar,.pane-switch,.side,.tabs,.warnings,#toasts,#tab-pdf,#tab-formats{display:none!important}
+  .bar,.editing-bar,.pane-switch,.side,.tabs,.warnings,#toasts,.status,.format-bar,#format-notes,#format-code{display:none!important}
   main{display:block}.preview,.tab-panel{overflow:visible}
   .paper-wrap{padding:0;display:block}.paper-wrap .pcv-resume{box-shadow:none;width:auto}
 }

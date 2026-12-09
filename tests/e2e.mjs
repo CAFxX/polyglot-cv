@@ -121,6 +121,15 @@ mkdirSync(join(out, 'layouts'), { recursive: true });
 const layoutPdfs = [];
 const pdfText = (f) => spawnL('pdftotext', ['-layout', '-enc', 'UTF-8', f, '-'], { encoding: 'utf8' }).stdout || '';
 const squash = (t) => t.replace(/\s+/g, '');
+/** The Preview's canvases (PDF.js): true once at least one is drawn with ink on it (not a blank sheet). */
+const inked = (p, timeout = 60000) => p.waitForFunction(() => [...document.querySelectorAll('#pdf-view canvas')].some((c) => {
+  if (!c.width || !c.height) return false;
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let ink = 0; for (let i = 0; i < d.length; i += 4 * 7) if (d[i] < 160 && d[i + 1] < 160 && d[i + 2] < 160) ink++;
+  return ink > 200;
+}), null, { timeout, polling: 250 }).then(() => true, () => false);
+/** How many preview PDFs the app has built so far. */
+const built = (p) => p.evaluate(() => window.PCV.app.previewPDF.n);
 const LAYOUT_CASES = [
   // [file, layout, sample, patch (applied in the page), labels that must be extracted, strings that must NOT appear, expected pages]
   ['default-ja', 'default', 'ja', null, ['佐藤 花子', '職務経歴'], [], null],
@@ -313,7 +322,9 @@ check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / 
   const order = await page.evaluate(() => window.PCV.app.doc.meta.polyglotcv.order.filter((k) => k !== 'summary').map((k) => 'section:' + k));
   check(JSON.stringify(groups) === JSON.stringify(['you', 'contact', 'where', 'personal', 'summary', ...order]), 'form groups in print order: ' + groups.join(', '));
   check(await page.locator('#f-basics-nameReading').count() === 0, 'master view without CVs: no ◇ reading field');
-  // family name: a radio list of the name's splits
+  // family name: a radio list of the name's splits (a Japanese master meanwhile: the Preview typesets this name with the
+  // fonts of the test set, not a Chinese font chosen for Han text in an English document)
+  const enName = await page.evaluate(() => { const a = window.PCV.app; a.doc.meta.polyglotcv.locale = 'ja-JP'; a.refresh(); return a.doc.basics.name; });
   await page.fill('#f-basics-name', '佐藤 花子');
   await page.check('#editor .splits label:has-text("Family: 佐藤 · Given: 花子") input');
   const parts = await page.evaluate(() => { const b = window.PCV.cvs.materialize(window.PCV.app.doc, null).basics; return [b.familyName, b.givenName]; });
@@ -324,6 +335,7 @@ check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / 
     'a split that no longer fits the name is shown as custom, with its parts');
   await page.click('#editor .splits button:text-is("Clear choice")');
   check(await page.evaluate(() => { const b = window.PCV.app.doc.basics; const ns = window.PCV.app.doc.meta.polyglotcv.nameSplit; return !b.givenName && !b.familyName && !(ns && ns.name); }), 'Clear choice removes the parts');
+  await page.evaluate((n) => { const a = window.PCV.app; a.doc.basics.name = n; a.doc.meta.polyglotcv.locale = 'en-GB'; a.refresh(); }, enName);
   // phone: country prefix in an empty field, national numbers rewritten on leaving it
   await page.evaluate(() => { const a = window.PCV.app; a.doc.basics.phone = ''; a.refresh(); });
   check(await page.inputValue('#f-basics-phone') === '+44 ' && await page.evaluate(() => window.PCV.app.doc.basics.phone === ''), 'empty phone + country GB shows “+44 ” (nothing stored)');
@@ -562,7 +574,7 @@ const hidden = await page.evaluate(() => {
   PCV.app.refresh();
   return { name: w.name, total: d.work.length };
 });
-// (before the PDF tab: headless Chromium has no PDF viewer, so the preview iframe itself counts as a download)
+// (only the export counts: in a browser with a built-in PDF viewer, the Preview's own iframe could count as a download)
 const dl = page.waitForEvent('download', { predicate: (x) => x.suggestedFilename() !== 'download', timeout: 30000 });
 await page.click('#export-btn');
 await page.click('#export-pdf');
@@ -606,36 +618,37 @@ await page.focus('#export-btn'); await page.keyboard.press('ArrowDown');
 check(await page.evaluate(() => document.activeElement.getAttribute('role') === 'menuitem'), 'export menu opens with the keyboard');
 await page.keyboard.press('Escape');
 check(await page.locator('#export-menu').isHidden(), 'Escape closes the export menu (keyboard)');
-await page.click('[data-tab="pdf"]');
+check((await page.locator('.tabs [role=tab]').allInnerTexts()).join('|') === 'Preview|Formats' && await page.locator('#print').count() === 0, 'preview tabs: Preview · Formats (no Print: the PDF covers it)');
+await page.click('[data-tab="preview"]');
 await page.waitForFunction(() => /page/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 30000 });
-check(/5 data files embedded/.test(await page.locator('#pdf-status').innerText()), 'PDF tab renders: ' + await page.locator('#pdf-status').innerText());
-{ // the "This CV" panel: its settings drive the PDF tab
+check(/5 data files embedded/.test(await page.locator('#pdf-status').innerText()), 'Preview tab shows the PDF: ' + await page.locator('#pdf-status').innerText());
+check(await page.evaluate(() => navigator.pdfViewerEnabled) === false && await inked(page), 'desktop without a built-in PDF viewer (headless): the Preview draws the PDF’s pages on canvases');
+{ // the "This CV" panel: its settings drive the Preview
   check(await page.locator('#g-thiscv').count() === 1 && await page.locator('#g-thiscv > summary').innerText().then((t) => /This CV/.test(t)), 'a CV view has the "This CV" panel');
   check(await page.locator('#editor #g-thiscv').evaluate((el) => el === el.parentElement.lastElementChild || el.nextElementSibling.tagName === 'DATALIST'), 'the panel closes the form (spec item 8)');
   await page.click('#open-settings');
   check(await page.locator('#g-thiscv').evaluate((el) => el.open) && await page.evaluate(() => document.activeElement.id) === 'f-settings-layout', 'the "This CV" button opens the panel and focuses its first setting');
   const pdfNow = async (name, prev) => {
-    await page.waitForFunction((b) => document.querySelector('#pdf-open').getAttribute('href') !== b && /page/.test(document.querySelector('#pdf-status').textContent), prev, { timeout: 30000 }).catch(() => {});
-    const bytes = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(document.querySelector('#pdf-open').href)).arrayBuffer())));
+    await page.waitForFunction((b) => window.PCV.app.previewPDF.n !== b && /page/.test(document.querySelector('#pdf-status').textContent), prev, { timeout: 30000 }).catch(() => {});
+    const bytes = await page.evaluate(() => Array.from(window.PCV.app.previewPDF.bytes));
     writeFileSync(join(out, name), Buffer.from(bytes));
     return squash(pdfText(join(out, name)));
   };
-  const href = () => page.locator('#pdf-open').getAttribute('href');
-  const before = await href();
+  const before = await built(page);
   await page.selectOption('#f-settings-layout', 'jp-rirekisho');
   check(await page.locator('#f-settings-calendar').count() === 1 && await page.locator('#f-settings-documentDate').count() === 1, 'choosing the 履歴書 layout shows its options (date, calendar)');
   check(await page.locator('#f-settings-paper').count() === 0 && await page.locator('#f-settings-jpOrder').count() === 0 && await page.locator('#f-settings-blind').count() === 0, 'paper (Default layout only) and the other forms’ options are absent for the 履歴書');
-  check(/履歴書/.test(await pdfNow('preview-rirekisho.pdf', before)) && await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.layout) === 'jp-rirekisho', 'PDF tab preview follows the CV’s layout: 履歴書');
+  check(/履歴書/.test(await pdfNow('preview-rirekisho.pdf', before)) && await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.layout) === 'jp-rirekisho', 'the Preview follows the CV’s layout: 履歴書');
   await page.selectOption('#f-settings-layout', 'default');
   check(await page.locator('#f-settings-paper').count() === 1 && await page.locator('#f-settings-calendar').count() === 0, 'the Default layout shows paper and none of the 履歴書 options');
   const order = await page.evaluate(() => [...document.querySelectorAll('#g-thiscv [data-key]')].map((e) => e.dataset.key).join(' '));
   check(order === 'settings.layout settings.locale settings.paper settings.accent settings.primaryName settings.addressDetail settings.direction settings.headings', 'panel contents in the spec order: ' + order);
   // the address: full, then city and country only
-  let h0 = await href();
+  let h0 = await built(page);
   await page.evaluate(() => { const d = window.PCV.app.doc; d.basics.location = { address: '12 Example Wharf', city: 'Bristol', postalCode: 'BS1 1AA', countryCode: 'GB' }; window.PCV.app.refresh(); });
   const full = await pdfNow('addr-full.pdf', h0);
   check(/ExampleWharf/.test(full) && /Bristol/.test(full), 'full address: the street is printed');
-  h0 = await href();
+  h0 = await built(page);
   await page.selectOption('#f-settings-addressDetail', 'cityCountry');
   const cc = await pdfNow('addr-city.pdf', h0);
   check(!/ExampleWharf/.test(cc) && !/BS11AA/.test(cc) && /Bristol/.test(cc), 'city and country: no street or postal code in the CV’s PDF');
@@ -663,15 +676,15 @@ check(/5 data files embedded/.test(await page.locator('#pdf-status').innerText()
     await page.evaluate(() => { const d = window.PCV.app.doc; if (!(d.education || []).length) d.education = [{ institution: 'Example University', area: 'Civil Engineering', studyType: 'BSc', startDate: '2010', endDate: '2014' }]; window.PCV.app.refresh(); });
     if (!await page.locator('#g-section-education').evaluate((el) => el.open)) await page.click('#g-section-education > summary');
     check(await page.locator('#f-sec-up-education').evaluate((el) => el.offsetHeight >= 44 && el.offsetWidth >= 44), 'the move buttons are 44 px');
-    const h1 = await href();
+    const h1 = await built(page);
     await page.locator('#f-sec-up-education').click();
     check(await page.evaluate(() => document.activeElement.id) === 'f-sec-up-education' || await page.evaluate(() => document.activeElement.id) === 'f-sec-down-education', 'focus stays on the moved section’s button: ' + await page.evaluate(() => document.activeElement.id));
     const ord = await page.evaluate(() => { const a = window.PCV.app; const o = a.model.meta.polyglotcv.order; return [o.indexOf('education') < o.indexOf('work'), JSON.stringify(a.doc.meta.polyglotcv.order)]; });
     check(ord[0] && ord[1] === masterOrder, 'moving Education above Experience changes this CV’s order and not the master’s');
     const marks = await page.evaluate(() => { const m = window.PCV.app.model; return [m.education[0].institution, m.work[0].position]; });
     const E = marks[0].replace(/\s+/g, ''), X = marks[1].replace(/\s+/g, '');
-    let t = '', prevHref = h1;
-    for (let k = 0; k < 4 && !(t.indexOf(E) >= 0 && t.indexOf(E) < t.indexOf(X)); k++) { t = await pdfNow('order.pdf', prevHref); prevHref = await href(); } // earlier rebuilds may still be landing
+    let t = '', prevN = h1;
+    for (let k = 0; k < 4 && !(t.indexOf(E) >= 0 && t.indexOf(E) < t.indexOf(X)); k++) { t = await pdfNow('order.pdf', prevN); prevN = await built(page); } // earlier rebuilds may still be landing
     check(t.indexOf(E) >= 0 && t.indexOf(E) < t.indexOf(X), 'the PDF prints Education before Experience: ' + marks.join(' / '));
     await page.locator('#f-sec-down-education').click();
     check(await page.evaluate(() => { const o = window.PCV.app.model.meta.polyglotcv.order; return o.indexOf('education') > o.indexOf('work'); }), 'Move down puts it back');
@@ -847,6 +860,24 @@ await page.selectOption('#format-select', 'europass');
 check((await page.locator('#format-code').innerText()).includes('<Candidate'), 'Formats tab shows Europass XML');
 await page.waitForFunction(() => /^(ok|bad)$/.test(document.querySelector('#format-valid').dataset.state), null, { timeout: 10000 }).catch(() => {});
 check(/^✓ Valid — unofficial XSD \(J0ker98\)/.test(await page.locator('#format-valid').innerText()), 'Formats tab shows the validation result: ' + await page.locator('#format-valid').innerText());
+{ // the web page is a format like the others; the PDF follows every edit even while Formats is open
+  const opts = await page.locator('#format-select option').allInnerTexts();
+  check(opts.some((o) => /^Web page \(hResume\)/.test(o)), 'Formats lists “Web page (hResume)”: ' + opts.join(' | '));
+  await page.selectOption('#format-select', 'hresume');
+  check(await page.locator('#page .pcv-resume').isVisible() && await page.locator('#format-code').isHidden(), 'Formats → Web page shows the page itself');
+  await page.waitForFunction(() => /^(ok|bad)$/.test(document.querySelector('#format-valid').dataset.state), null, { timeout: 10000 }).catch(() => {});
+  check(/^✓ Valid/.test(await page.locator('#format-valid').innerText()), 'Formats → Web page keeps its validation: ' + await page.locator('#format-valid').innerText());
+  const n0 = await built(page);
+  await page.fill('#f-basics-summary', 'Edited while the Formats tab is open.');
+  const rebuilt = await page.waitForFunction((b) => window.PCV.app.previewPDF.n > b, n0, { timeout: 15000 }).then(() => true, () => false);
+  check(rebuilt, 'an edit rebuilds the preview PDF while the Formats tab is open (PDF warnings stay current)');
+  await page.waitForTimeout(1500);
+  const n1 = await built(page);
+  await page.evaluate(() => window.PCV.app.refresh());
+  await page.waitForTimeout(1500);
+  check(await built(page) === n1, 'unchanged content is not typeset again');
+  await page.selectOption('#format-select', 'europass');
+}
 await page.setInputFiles('#import-input', join(out, 'ja', 'resume.pdf'));
 await answer('Replace everything');
 await page.waitForFunction(() => document.querySelector('#page h1') && document.querySelector('#page h1').textContent === '佐藤 花子', null, { timeout: 10000 }).catch(() => {});
@@ -857,14 +888,17 @@ await page.waitForTimeout(500);
 check((await page.locator('#page h1').innerText()).includes('Minh Khai'), 'Import of Europass XML through the file picker');
 
 // UI screenshots
-await page.click('[data-tab="page"]');
+await page.click('[data-tab="preview"]');
 await page.evaluate(() => { window.PCV.app.doc = window.PCV.model.sample('en'); });
+await page.waitForTimeout(500); await inked(page);
 await page.screenshot({ path: join(out, 'ui.png') });
+await page.click('[data-tab="formats"]');
+await page.selectOption('#format-select', 'hresume');
 await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-en.png') });
 await page.evaluate(() => { window.PCV.app.doc = window.PCV.model.sample('ar'); });
 await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.png') });
 
-// Phones: one-row header, no horizontal overflow, sticky Edit | Preview bar at the bottom, PDF actions instead of an inline viewer
+// Phones: one-row header, no horizontal overflow, sticky Edit | Preview bar at the bottom, the PDF drawn by PDF.js
 {
   const { devices } = createRequire(import.meta.url)('playwright');
   for (const dev of ['Pixel 7', 'iPhone 13']) {
@@ -889,13 +923,36 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
     await mp.evaluate(() => window.scrollTo(0, 2000));
     const barStays = await bottom();
     await mp.click('.pane-switch [data-pane=preview]');
-    const previewFits = await fits(), pageShown = await mp.locator('#page .pcv-resume').isVisible(), editorHidden = await mp.locator('#editor').isHidden();
+    const drawn = await inked(mp);
+    const previewFits = await fits(), editorHidden = await mp.locator('#editor').isHidden();
     check(barAtBottom && barStays, `${dev}: the Edit | Preview bar sticks to the bottom`);
-    await mp.click('[data-tab=pdf]');
-    await mp.waitForFunction(() => /page/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 60000 }).catch(() => {});
-    const pdfOpen = await mp.locator('#pdf-open').isVisible() && /^blob:/.test(await mp.locator('#pdf-open').getAttribute('href') || '');
-    check(editFits && previewFits && pageShown && editorHidden && pdfOpen, `${dev}: fits the screen; Edit/Preview switch; PDF offered via Open (no inline viewer on phones)`);
-    if (dev === 'Pixel 7') await mp.screenshot({ path: join(out, 'ui-phone.png') });
+    const noOpen = await mp.locator('#pdf-open, #pdf-share, #pdf-actions, iframe').count() === 0;
+    check(editFits && previewFits && editorHidden && drawn && noOpen, `${dev}: fits the screen; Edit/Preview switch; the Preview shows the PDF’s pages (canvas, no Open button)`);
+    const sharp = await mp.evaluate(() => [...document.querySelectorAll('#pdf-view canvas')].filter((c) => c.width).every((c) => c.width >= c.getBoundingClientRect().width * devicePixelRatio * 0.95));
+    check(sharp, `${dev}: pages are drawn at the device pixel ratio`);
+    if (dev === 'Pixel 7') {
+      await mp.screenshot({ path: join(out, 'ui-phone.png') });
+      // pinch-zoom: the pages scale (CSS transform), not the whole app, and the point between the fingers stays put
+      const box = await mp.locator('#pdf-view').boundingBox();
+      const cx = box.x + box.width / 2, cy = box.y + Math.min(200, box.height / 2);
+      const at = () => mp.evaluate(([x, y]) => { const v = document.querySelector('#pdf-view'), p = v.querySelector('.pdf-pages'), r = p.getBoundingClientRect(), z = r.width / p.offsetWidth; return { z, ux: (x - r.left) / z, uy: (y - r.top) / z, vv: visualViewport.scale, sl: v.scrollLeft }; }, [cx, cy]);
+      const a0 = await at();
+      const cdp = await ctx.newCDPSession(mp);
+      await cdp.send('Input.synthesizePinchGesture', { x: cx, y: cy, scaleFactor: 2, gestureSourceType: 'touch', relativeSpeed: 300 });
+      await mp.waitForTimeout(800);
+      const a1 = await at();
+      check(a1.z > 1.5 && a1.vv === 1 && a1.sl > 0 && Math.abs(a1.ux - a0.ux) < 25 && Math.abs(a1.uy - a0.uy) < 25, `${dev}: pinch zooms the pages (×${a1.z.toFixed(2)}), not the app, and keeps the point under the fingers (moved ${Math.round(a1.ux - a0.ux)}, ${Math.round(a1.uy - a0.uy)} px)`);
+      const resharp = await mp.waitForFunction(() => [...document.querySelectorAll('#pdf-view canvas')].filter((c) => { const r = c.getBoundingClientRect(); return c.width && r.bottom > 0 && r.top < innerHeight; }).every((c) => c.width >= c.getBoundingClientRect().width * devicePixelRatio * 0.95), null, { timeout: 10000 }).then(() => true, () => false);
+      check(resharp, `${dev}: after zooming, visible pages are redrawn sharp`);
+      // a national layout previews as itself
+      const n0 = await built(mp);
+      await mp.evaluate(() => { const { PCV } = window, a = PCV.app; a.doc = PCV.model.sample('ja'); a.switchTo(PCV.cvs.createCV(a.doc, { layout: 'jp-rirekisho', locale: 'ja' })); });
+      await mp.waitForFunction((b) => window.PCV.app.previewPDF.n > b && window.PCV.app.model.meta.polyglotcv.layout === 'jp-rirekisho', n0, { timeout: 60000 }).catch(() => {});
+      const jp = await mp.evaluate(() => window.PCV.app.model.meta.polyglotcv.layout);
+      await mp.waitForTimeout(300);
+      check(jp === 'jp-rirekisho' && await inked(mp) && await mp.locator('#pdf-open').count() === 0, `${dev}: a 履歴書 CV previews as its PDF (canvas, no Open button)`);
+      await mp.screenshot({ path: join(out, 'ui-phone-rirekisho.png') });
+    }
     await ctx.close();
   }
 }

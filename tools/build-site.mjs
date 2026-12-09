@@ -1,6 +1,7 @@
 // Assembles the deployable site in site/ (run tools/build-single.mjs first):
 //   index.html, polyglot-cv.html      the single-file app (also offered as a download)
 //   llms.txt, llms-full.txt, agents/, schemas/, skills/, AGENTS.md   agent-facing files
+//   js/vendor/pdfjs/                  PDF.js for the Preview (loaded on first use, from this origin only)
 //   fonts/mirror/<key>/<path>         every font the app can use, verified against its pinned SHA-384, so the
 //                                     deployed app loads fonts from its own origin (CDN mirrors stay as fallback)
 //   .well-known/agent-skills/, .well-known/ard.json   domain-anchored discovery files
@@ -29,6 +30,8 @@ if (!html.includes('name="pcv-fonts"')) throw new Error('could not mark the buil
 writeFileSync(join(site, 'index.html'), html);
 cpSync(join(root, 'dist', 'polyglot-cv.html'), join(site, 'polyglot-cv.html'));
 for (const f of ['llms.txt', 'llms-full.txt', 'agents', 'schemas', 'skills', 'AGENTS.md', 'icons', 'manifest.webmanifest']) cpSync(join(root, f), join(site, f), { recursive: true });
+// PDF.js for the Preview: same origin like the fonts (js/preview.js never uses its CDN fallback on this build).
+cpSync(join(root, 'js', 'vendor', 'pdfjs'), join(site, 'js', 'vendor', 'pdfjs'), { recursive: true });
 // Service worker: a new cache per build, so a deployment replaces the offline copy.
 writeFileSync(join(site, 'sw.js'), readFileSync(join(root, 'sw.js'), 'utf8').replace('BUILD_ID', createHash('sha256').update(html).digest('hex').slice(0, 16)));
 
@@ -99,6 +102,9 @@ writeFileSync(join(site, '_headers'), `/*
 /fonts/mirror/*
   Cache-Control: public, max-age=31536000, immutable
   Access-Control-Allow-Origin: *
+
+/js/vendor/pdfjs/*
+  Cache-Control: public, max-age=86400
 
 /sw.js
   Cache-Control: no-cache

@@ -1,6 +1,7 @@
 /* App shell around the document (js/cvs.js): state { doc, activeCv }, header (CV switcher, ⋯, Export), import and
- * backup, preview tabs. Everything shown or exported is current() = the active CV (the master when
- * none) materialised to plain JSON Resume; the form (js/editor.js) shows the active CV and edits the master. */
+ * backup, preview tabs (Preview: the PDF, shown by js/preview.js; Formats). Everything shown or exported is current() =
+ * the active CV (the master when none) materialised to plain JSON Resume; the form (js/editor.js) shows the active CV
+ * and edits the master. */
 (function () {
   'use strict';
   const PCV = window.PCV, U = PCV.util, M = PCV.model, C = PCV.cvs, { h } = PCV.editor;
@@ -107,23 +108,23 @@
   }
 
   /* ---------- change handling ---------- */
-  let saveT, previewT, pdfT, pdfDirty = true;
-  /** The doc was edited in place (form): new entries get ids, views follow. */
+  let saveT, previewT, pdfT, formatT;
+  /** The doc was edited in place (form): new entries get ids, views follow. The PDF is typeset again after every edit
+   * (debounced), whichever tab is open: what only typesetting finds (page counts, overflow) stays among the warnings. */
   function changed(structural) {
     cur = null; C.ensureIds(doc);
     if (structural) renderEditor();
     clearTimeout(saveT); saveT = setTimeout(save, 400);
     clearTimeout(previewT); previewT = setTimeout(() => { renderPreview(); renderBar(); }, 120);
-    pdfDirty = true;
-    if (activeTab === 'pdf') { clearTimeout(pdfT); pdfT = setTimeout(renderPDF, 900); }
-    if (activeTab === 'formats') { clearTimeout(pdfT); pdfT = setTimeout(renderFormat, 300); }
+    schedulePDF(900);
+    if (activeTab === 'formats') { clearTimeout(formatT); formatT = setTimeout(renderFormat, 300); }
   }
   /** The doc was replaced or the active CV changed: refresh every view, including the open tab. */
   function refreshAll() {
-    cur = null; pdfDirty = true;
+    cur = null;
     renderBar(); renderEditor(); renderPreview(); save();
-    clearTimeout(pdfT);
-    if (activeTab === 'pdf') renderPDF();
+    schedulePDF(50);
+    clearTimeout(formatT);
     if (activeTab === 'formats') renderFormat();
   }
   function save() {
@@ -226,7 +227,7 @@
   $('#open-settings').addEventListener('click', () => { showPane('edit'); PCV.editor.reveal('settings.layout'); });
 
   /* ---------- preview tabs ---------- */
-  let activeTab = 'page';
+  let activeTab = 'preview';
   /* The preview uses the same per-script fonts as the PDF: fetched (and cached) in the background while typing. */
   const previewFonts = new Set();
   let prefetchT = null;
@@ -257,19 +258,6 @@
     document.documentElement.style.setProperty('--paper-w', model.meta.polyglotcv.paper === 'Letter' ? '8.5in' : '210mm');
     renderWarnings();
   }
-  let pdfUrl = null, pdfBusy = false, pdfBytes = null;
-  /* Browsers that cannot show a PDF inside the page (Android, some in-app browsers) get Open / Share buttons. */
-  const inlinePDF = navigator.pdfViewerEnabled !== false && !/Android/i.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches;
-  $('#pdf-actions').hidden = inlinePDF; $('#pdf-frame').hidden = !inlinePDF;
-  if (!inlinePDF && navigator.canShare) {
-    $('#pdf-share').hidden = false;
-    $('#pdf-share').addEventListener('click', async () => {
-      if (!pdfBytes) return;
-      const file = new File([pdfBytes], fileBase() + '.pdf', { type: 'application/pdf' });
-      if (navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: M.displayName(current().basics) || 'Resume' }); } catch (e) { /* cancelled */ } }
-      else U.download(file.name, pdfBytes, 'application/pdf');
-    });
-  }
   /** Builds the PDF of the active CV (opts.layout: in another layout). Built from the CV with its ids, so what typesetting
    * finds names the entries of the form; the embedded files come from the plain CV. Only a PDF in the CV's own layout
    * adds to its warnings, and only while the content is unchanged. */
@@ -279,21 +267,29 @@
     if (!opts.layout || opts.layout === (M.settings(model).layout || 'default')) { pdfWarnings = { snap, list: res.typesetWarnings }; renderWarnings(); }
     return res;
   }
+  /* The preview PDF: rebuilt (fast compression) when the content changed; shown when the Preview is on screen. */
+  let pdfBusy = false;
+  const pdf = { key: null, bytes: null, n: 0, shown: 0 }; // n: PDFs built so far; shown: the one on screen
+  function schedulePDF(ms) { clearTimeout(pdfT); pdfT = setTimeout(renderPDF, ms); }
   async function renderPDF() {
-    if (pdfBusy) { pdfT = setTimeout(renderPDF, 500); return; }
-    if (!pdfDirty && pdfUrl) return;
+    if (pdfBusy) { schedulePDF(500); return; }
+    const key = JSON.stringify(C.materialize(doc, activeCv, { ids: true })); // everything the PDF is made from
+    if (key === pdf.key) { showPDF(); return; }
     pdfBusy = true; $('#pdf-status').textContent = 'Typesetting…';
     try {
-      pdfDirty = false; // edits made while typesetting mark it dirty again
       const { bytes, pages } = await makePDF({ compress: 'fast' });
-      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
-      pdfUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-      pdfBytes = bytes;
-      if (inlinePDF) $('#pdf-frame').src = pdfUrl + '#view=FitH';
-      $('#pdf-open').href = pdfUrl;
+      Object.assign(pdf, { key, bytes, n: pdf.n + 1 });
       $('#pdf-status').textContent = `${pages} page${pages > 1 ? 's' : ''} · ${(bytes.length / 1024).toFixed(0)} KB · 5 data files embedded`;
-    } catch (e) { console.error(e); pdfDirty = true; $('#pdf-status').textContent = 'PDF error: ' + e.message; }
+      showPDF();
+    } catch (e) { console.error(e); pdf.key = null; $('#pdf-status').textContent = 'PDF error: ' + e.message; }
     finally { pdfBusy = false; }
+  }
+  /** Puts the latest PDF on screen, if the Preview is visible (else when it becomes visible). */
+  function showPDF() {
+    const view = $('#pdf-view');
+    if (!pdf.bytes || pdf.shown === pdf.n || activeTab !== 'preview' || !view.getClientRects().length) return;
+    pdf.shown = pdf.n;
+    PCV.preview.show(view, pdf.bytes).catch((e) => { console.error(e); pdf.shown = 0; $('#pdf-status').textContent = 'The preview could not be shown (' + e.message + '). Export → PDF still works.'; });
   }
   let activeFormat = 'jsonresume';
   function renderFormat() {
@@ -301,6 +297,9 @@
     let text;
     try { text = f.export(model); } catch (e) { text = 'Export error: ' + e.message; console.error(e); }
     $('#format-code').textContent = text;
+    const web = activeFormat === 'hresume'; // the web page is shown as a page
+    $('#format-code').hidden = web; $('#page').hidden = !web;
+    if (web) fitPage();
     const ws = f.warnings ? f.warnings(model) : [];
     $('#format-notes').innerHTML = '';
     $('#format-notes').append(...ws.map((w) => h('li', null, typeof w === 'string' ? w : w.message)));
@@ -310,11 +309,11 @@
     activeTab = btn.dataset.tab;
     document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b === btn));
     document.querySelectorAll('.tab-panel').forEach((p) => (p.hidden = p.id !== 'tab-' + activeTab));
-    if (activeTab === 'pdf') renderPDF();
+    if (activeTab === 'preview') showPDF();
     if (activeTab === 'formats') renderFormat();
   }));
   const fmtSel = $('#format-select');
-  FORMAT_IDS.forEach((id) => fmtSel.append(h('option', { value: id }, PCV.formats[id].label + ' — ' + PCV.formats[id].filename)));
+  FORMAT_IDS.forEach((id) => fmtSel.append(h('option', { value: id }, (id === 'hresume' ? 'Web page (hResume)' : PCV.formats[id].label) + ' — ' + PCV.formats[id].filename)));
   fmtSel.addEventListener('change', (e) => { activeFormat = e.target.value; renderFormat(); });
   $('#format-copy').addEventListener('click', async () => { await navigator.clipboard.writeText($('#format-code').textContent); toast('Copied'); });
   $('#format-download').addEventListener('click', () => downloadFormat(activeFormat));
@@ -532,7 +531,7 @@
     if ((document.body.dataset.pane || 'edit') === pane) return;
     document.body.dataset.pane = pane;
     document.querySelectorAll('.pane-switch [data-pane]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.pane === pane)));
-    if (pane === 'preview') { fitPage(); if (activeTab === 'pdf') renderPDF(); }
+    if (pane === 'preview') { fitPage(); showPDF(); }
     window.scrollTo(0, 0);
   }
   document.querySelectorAll('.pane-switch [data-pane]').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.pane)));
@@ -568,7 +567,7 @@
     dlg.showModal(); show();
   })();
 
-  renderBar(); renderEditor(); renderPreview();
+  renderBar(); renderEditor(); renderPreview(); renderPDF();
   PCV.app = {
     /** The CV being viewed, as plain JSON Resume (a copy). */
     get model() { return C.materialize(doc, activeCv); },
@@ -582,6 +581,8 @@
     get activeCv() { return activeCv; },
     switchTo, refresh: () => { C.ensureIds(doc); refreshAll(); },
     importFile, importText, makePDF,
+    /** The latest preview PDF of the CV being viewed: { n: how many were built so far, bytes }. */
+    get previewPDF() { return { n: pdf.n, bytes: pdf.bytes }; },
     download: async (fmt) => (fmt === 'pdf' ? exportPDF() : fmt === 'zip' ? exportZip() : PCV.formats[fmt] && !PCV.formats[fmt].importOnly ? downloadFormat(fmt) : Promise.reject(new Error('Unknown format: ' + fmt))),
   };
 })();

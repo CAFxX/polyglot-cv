@@ -1,5 +1,6 @@
 // Inline every stylesheet and script referenced by index.html into dist/polyglot-cv.html,
-// a single self-contained file that works offline from file:// (extra-script fonts still come from the CDN).
+// a single self-contained file that works offline from file:// (extra-script fonts still come from the CDN; PDF.js for
+// the Preview is loaded on first use from dist/js/vendor/pdfjs/, else from the CDN).
 // Usage: node tools/build-single.mjs
 import { readFileSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,4 +22,7 @@ mkdirSync(join(root, 'dist'), { recursive: true });
 writeFileSync(join(root, 'dist/polyglot-cv.html'), html);
 // Agent-facing files next to the single file, so its "for AI agents" link and <link rel="describedby"> resolve when hosted.
 for (const f of ['llms.txt', 'llms-full.txt', 'agents', 'schemas', 'skills', 'icons', 'manifest.webmanifest', 'sw.js']) cpSync(join(root, f), join(root, 'dist', f), { recursive: true });
+// PDF.js (the Preview) is too large to inline and is loaded on first use from js/vendor/pdfjs/ next to the page; a lone
+// copy of the single file (no folder next to it) falls back to the integrity-checked CDN copy (js/preview.js).
+cpSync(join(root, 'js/vendor/pdfjs'), join(root, 'dist/js/vendor/pdfjs'), { recursive: true });
 console.log(`dist/polyglot-cv.html ${(Buffer.byteLength(html) / 1048576).toFixed(2)} MiB`);
