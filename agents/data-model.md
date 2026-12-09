@@ -22,4 +22,13 @@ schema plus the extensions).
 | `work[].category` | Kind of work, for the 職務経歴書 キャリア式 (grouped by this text). |
 | `certificates[].number` | Licence number. Exported files carry a year-or-month date as `partialDate`. |
 | `languages[].code`, `.native`, `.cefr{listening,reading,spokenInteraction,spokenProduction,writing}` | BCP 47 code; several languages may be native; CEFR A1–C2 per skill. |
+| `id`, `_ids` (entries) | Internal stable ids of entries and of the strings in their lists (`highlights`, `keywords`, `courses`, `roles`; `_ids` holds one id per string). Present in the master document and in backups, never in a CV's exports. |
 | `meta.polyglotcv` | Settings: `locale` (BCP 47), `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout`, `documentDate`, `calendar`, `jpOrder` (chronological, reverse, career), `blind`, `signature`, `signaturePlace`, and `generator` (app version that wrote the file). |
+| `meta.polyglotcv.cvs[]` | Derived CVs of the master (master document and backups only): `{ id, title, applyingTo, createdFrom, settings{layout, locale, direction, paper, accent, showPhoto, addressDetail, order, hidden, headings, …}, primaryName, nameSplit, include{sensitive fields}, show{id: bool}, order{section: [ids]}, overrides{path: {value, masterAt}}, application{…}, reviewed[] }`. Paths name fields by id: `work[w-abc].highlights[h-xyz]`. |
+| `meta.polyglotcv.i18n` | Master text in other languages: `{ "ja-jpan": { path: { text, from } } }`; `from` is the master text it was translated from (a changed original marks the translation for review). |
+| `meta.polyglotcv.nameSplit` | The master's choice of family-name split per name (`name`, `altName`); never guessed. |
+
+A *document* (the master with its CVs, ids and translations; what "Back up everything" and the stored data hold) and a
+*CV export* (one materialised CV: the master text in the CV's language, its overrides, selection and order, its
+application text and settings, without what it does not print) are both valid JSON Resume. Only the document has
+`cvs`, `i18n`, `nameSplit` and ids. Importing a CV export gives a master; importing a backup restores everything.

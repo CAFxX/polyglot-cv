@@ -27,12 +27,31 @@ Any of these files can be imported again: the PDF, a ZIP of all formats, any sin
 
 There is no login and no backend. Your data stays in `localStorage` and never leaves the browser. The one exception is fonts for scripts outside Latin, Greek and Cyrillic, which are downloaded automatically (see [Fonts](#fonts)); no resume text is sent with those requests.
 
+## Using the app
+
+**One master CV, many CVs.** The *master CV* holds everything about you, in your main language. For each job, country or language you make a *derived CV* (the title menu at the top: **New CV for an application…**, or Duplicate, Rename, Delete under *This CV*). A derived CV starts from the master and:
+
+- **chooses what to show:** each entry and each bullet has *Show in this CV*; entries you add to the master later are offered as *New — show here?* and shown until you decide;
+- **tailors fields:** hover or focus a field and press **Tailor** to write a version for this CV only (*Edited for this CV*, with *Use master version* to go back). If the master text changes afterwards, the tailored field is flagged *to review*;
+- **translates:** a CV in another language prints the master's translations; **Translate** on a field adds one (untranslated fields show the master text greyed). A translation made from text that has since changed is flagged for review;
+- **has its own settings:** the **This CV** panel holds its layout and its options (paper, accent, photo, address detail, section order and headings, the Japanese, Korean, US and German form options), which name comes first, the sensitive disclosures it may print (off by default: the person decides per CV), and the application text (position, motivation, 自己PR, 자기소개서 answers, …).
+
+Typing in the form goes to the master by default, so a fix reaches every CV; moving or removing an entry in a CV view edits the master (you are told, and asked to confirm). The master's language is set in the master view.
+
+**Preview.** The *Preview* tab is the PDF itself, drawn with PDF.js and rebuilt after every edit; it keeps its scroll position and zoom. *Formats* shows every file the CV produces, with its validation result and warnings.
+
+**Export menu.** Everything exported is the **open CV** only: its materialised content, never the other CVs, hidden entries, excluded sensitive fields, unused form-specific data or internal ids. Choose a PDF layout, a ZIP of everything, or one format. **Share PDF…** appears where the device can share files (phones, tablets, some desktops). **⋯ → Back up everything** saves the master with every CV and translation as one JSON file (valid JSON Resume); *Import* reads it back and asks before replacing. Everything stays in this browser until you export.
+
+**Field hints and warnings.** Every field has a placeholder showing the form to type (with a fictitious example: `2021-04`, `+44 20 7946 0000`, `https://…`, `de-CH`), and most have a hint (the **(i)** button next to it, readable by keyboard and screen reader) saying what it is for, where it prints and what is optional. Warnings about what a format or layout cannot hold ("Europass cannot hold pronouns", "履歴書 has room for 6 history rows", "exceeds 2 pages") appear as a small marked note under the field they come from, with no pop-up and no change of focus; warnings with no single field stay in the Warnings list, which links to the field.
+
+**Dark mode** follows the system setting. Only the app is dark; the preview stays a white sheet. Controls are at least 44 px high and work with the keyboard, screen readers, touch and right-to-left text.
+
 ## Running it
 
 - **Single file:** `dist/polyglot-cv.html`, built by `npm run build` (or download the `polyglot-cv` artifact of any CI run). Open it directly or host it anywhere; everything is inlined (about 4.8 MB, 1.8 MB gzipped).
 - **From source:** serve the folder with any static server, or open `index.html` from disk. There is no build step.
 - **Examples:** `examples/` holds PDFs generated from the built-in samples, one per layout. Each has the five data files attached.
-- **Export menu:** one PDF per layout (Default, 履歴書, 職務経歴書, 이력서, US federal, Lebenslauf), a ZIP of everything (with the PDF in the selected layout), or any single format. It works with the keyboard (arrow keys, Escape).
+- **Export menu:** the open CV as one PDF per layout (Default, 履歴書, 職務経歴書, 이력서, US federal, Lebenslauf), a ZIP of everything (with the PDF in the selected layout), or any single format; *Share PDF…* where the device can share files. It works with the keyboard (arrow keys, Escape).
 - **Rebuild the single file:**
   ```bash
   node tools/build-single.mjs
@@ -86,7 +105,11 @@ The model is JSON Resume v1.0.0. The extra properties below are all optional. No
 | `education[].location`, `.credits` | Free text (e.g. `Adelphi, MD`, `120 semester hours`). |
 | `certificates[].number` | Licence or certificate number. |
 | `languages[].code`, `.native`, `.cefr{listening,reading,spokenInteraction,spokenProduction,writing}` | Language code, native flag and CEFR levels. |
-| `meta.polyglotcv` | Presentation settings: `locale`, `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout` (PDF layout), `documentDate` (date printed on the forms; default today), `calendar` (`gregorian` or `japanese` era years), `jpOrder` (職務経歴書: `chronological` 編年体式, the default; `reverse` 逆編年体式; `career` キャリア式), `blind` (Korean public-sector blind hiring: no 학력사항), `signature` (`false` hides the German signature line), `signaturePlace`. |
+| `id`, `_ids` | Internal stable ids of entries and of the strings in their lists, in the master document and backups only (never in a CV's exports). |
+| `meta.polyglotcv.cvs[]`, `.i18n`, `.nameSplit` | The derived CVs of the master (settings, selection, order, tailored fields, application text, sensitive-field switches), the master's translations and its family-name choices. Only in the master document ("Back up everything", the stored data), never in a CV's exports. See `agents/data-model.md` and the schema. |
+| `meta.polyglotcv` | Presentation settings (the master's; each CV has its own in `cvs[].settings`): `locale`, `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout` (PDF layout), `documentDate` (date printed on the forms; default today), `calendar` (`gregorian` or `japanese` era years), `jpOrder` (職務経歴書: `chronological` 編年体式, the default; `reverse` 逆編年体式; `career` キャリア式), `blind` (Korean public-sector blind hiring: no 학력사항), `signature` (`false` hides the German signature line), `signaturePlace`. |
+
+A CV's export (every file the Export menu makes) is that one CV materialised: the master text in the CV's language, with its tailored fields, its selection and order, its application text and settings, and nothing it does not print. A backup is the whole document and is still a valid JSON Resume.
 
 JSON Resume forbids extra keys at the root, but allows them inside `basics`, inside items and inside `meta`, so the exported `resume.json` stays valid. The other formats don't map the fields above; JSON Resume (and so the PDF, ZIP and hResume, which embed it) keeps them.
 
@@ -193,6 +216,8 @@ The test also validates every exported file in the browser, together with a deli
 | `EUROPASS_XSD=path/to/europass-cv/schema` | `xmllint --schema europass-candidate.xsd` |
 | `VNU_JAR=path/to/vnu.jar` | the W3C Nu HTML Checker (`java -jar vnu.jar --errors-only`) on `hresume.html` |
 
+With `JSONRESUME_VALIDATOR` and python-jsonschema the test also validates the samples as documents (with their CVs, translations and ids), a backup and a CV export against `schemas/polyglot-cv.schema.json` (`tests/validators/schema-check.py`), and checks that a broken CV record is rejected.
+
 The optional second argument serves CDN fonts from a local `node_modules/@expo-google-fonts` so the test runs offline; without it the fonts come from the real mirrors, which also checks their integrity hashes (this is what CI does). Set `PCV_PAGE=/abs/path/dist/polyglot-cv.html` to test the single-file build instead.
 
 ## Licences
@@ -209,7 +234,7 @@ The optional second argument serves CDN fonts from a local `node_modules/@expo-g
 
 The app describes itself to agents in the current conventions:
 - **`llms.txt`** (llmstxt.org v2.1) at the app root, linked from the page with `<link rel="describedby">`, plus `llms-full.txt`. It points to `agents/` (guide, data model, formats, tools) and `schemas/polyglot-cv.schema.json` (JSON Schema of the model: the official JSON Resume 1.0.0 schema plus the extensions).
-- **WebMCP tools** (`js/agent.js`, W3C Web Machine Learning CG draft): in browsers that support `document.modelContext`, the page registers `get_instructions`, `get_schema`, `get_model`, `list_formats`, `get_warnings`, `set_model`, `apply_patch` (RFC 6902), `import_resume`, `set_settings`, `export_format` and `download`. Tools returning resume content are marked untrusted; tools that change data or download are marked consequential. They also work in the single-file build.
+- **WebMCP tools** (`js/agent.js`, W3C Web Machine Learning CG draft): in browsers that support `document.modelContext`, the page registers 15 tools: `get_instructions`, `get_schema`, `get_model`, `list_formats`, `get_warnings` (`{ message, path? }`), `set_model`, `apply_patch` (RFC 6902), `import_resume`, `set_settings`, `list_cvs`, `create_cv`, `switch_cv`, `tailor_field`, `export_format` and `download`. Reads and exports act on the open CV; `set_model`, `apply_patch` and `import_resume` change the master; `set_settings` and `tailor_field` the open derived CV. Tools returning resume content are marked untrusted; tools that change data or download are marked consequential. They also work in the single-file build.
 - **Agent Skill** (`skills/polyglot-cv/SKILL.md`, agentskills.io format) for agents that write or convert resumes.
 - **`AGENTS.md`** for coding agents working on this repository.
 - **schema.org `WebApplication`** metadata in the page head.

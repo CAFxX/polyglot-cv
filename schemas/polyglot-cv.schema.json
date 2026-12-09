@@ -175,6 +175,18 @@
                   "description": "Korean 자기소개서 5: successful collaboration"
                 }
               }
+            },
+            "profiles": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+                  }
+                }
+              }
             }
           }
         },
@@ -241,6 +253,20 @@
               "category": {
                 "type": "string",
                 "description": "職務経歴書 キャリア式: kind of work; jobs with the same text are grouped"
+              },
+              "id": {
+                "type": "string",
+                "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+              },
+              "_ids": {
+                "type": "object",
+                "description": "Ids of the strings in the entry's lists (highlights, keywords, courses, roles): one id per string, in the same order. Internal, like id.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }
@@ -279,6 +305,20 @@
                   ""
                 ],
                 "description": "Korean form: level of education (학력 구분)"
+              },
+              "id": {
+                "type": "string",
+                "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+              },
+              "_ids": {
+                "type": "object",
+                "description": "Ids of the strings in the entry's lists (highlights, keywords, courses, roles): one id per string, in the same order. Internal, like id.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }
@@ -296,6 +336,20 @@
                 "type": "string",
                 "pattern": "^\\d{4}(-\\d{2}(-\\d{2})?)?$",
                 "description": "Used in exported files when the date is only a year or month (JSON Resume 1.0.0 requires date to be YYYY-MM-DD)"
+              },
+              "id": {
+                "type": "string",
+                "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+              },
+              "_ids": {
+                "type": "object",
+                "description": "Ids of the strings in the entry's lists (highlights, keywords, courses, roles): one id per string, in the same order. Internal, like id.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }
@@ -373,6 +427,20 @@
                     ]
                   }
                 }
+              },
+              "id": {
+                "type": "string",
+                "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+              },
+              "_ids": {
+                "type": "object",
+                "description": "Ids of the strings in the entry's lists (highlights, keywords, courses, roles): one id per string, in the same order. Internal, like id.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }
@@ -382,7 +450,7 @@
           "properties": {
             "polyglotcv": {
               "type": "object",
-              "description": "Presentation settings",
+              "description": "Presentation settings of the master and, in a document with derived CVs, the CVs themselves (cvs), translations (i18n) and the master's name choices. A single CV exported from the app holds settings only.",
               "properties": {
                 "generator": {
                   "type": "string",
@@ -468,6 +536,313 @@
                 "signaturePlace": {
                   "type": "string",
                   "description": ""
+                },
+                "addressDetail": {
+                  "enum": [
+                    "full",
+                    "cityCountry"
+                  ],
+                  "description": "How much of the address a CV prints: everything, or only city and country"
+                },
+                "labels": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Section heading overrides (merged into headings when a CV is exported)"
+                },
+                "nameSplit": {
+                  "type": "object",
+                  "description": "Choice of the family-name split of a name: { name?, altName? }; each is a split {family, given, side, at}, 'none' (no family name) or 'custom'",
+                  "properties": {
+                    "name": {},
+                    "altName": {}
+                  }
+                },
+                "i18n": {
+                  "type": "object",
+                  "description": "Master text in other languages: { language-script key (e.g. \"ja-jpan\"): { path: { text, from } } }; path names a field by entry id (\"work[w-abc].summary\"); from = the master text it was translated from (to detect a changed original). Only in the master document.",
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "from": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ]
+                    }
+                  }
+                },
+                "cvs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "A derived CV: the master with its own selection, tailored text, settings and application text. Only in the master document (a single CV exported from the app is a plain resume).",
+                    "required": [
+                      "id",
+                      "title"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "applyingTo": {
+                        "type": "string",
+                        "description": "Who it is for, free text"
+                      },
+                      "createdFrom": {
+                        "type": "string",
+                        "description": "'master', 'import' or the id of the CV it was duplicated from"
+                      },
+                      "settings": {
+                        "type": "object",
+                        "description": "The presentation settings of this CV (same keys as meta.polyglotcv settings: layout, locale, direction, paper, accent, showPhoto, addressDetail, headings, labels, order, hidden, documentDate, calendar, jpOrder, blind, signature, signaturePlace)"
+                      },
+                      "primaryName": {
+                        "enum": [
+                          "name",
+                          "altName"
+                        ],
+                        "description": "Which name the CV prints first"
+                      },
+                      "nameSplit": {
+                        "type": "object",
+                        "description": "Choice of the family-name split of a name: { name?, altName? }; each is a split {family, given, side, at}, 'none' (no family name) or 'custom'",
+                        "properties": {
+                          "name": {},
+                          "altName": {}
+                        }
+                      },
+                      "include": {
+                        "type": "object",
+                        "description": "Sensitive disclosures this CV prints: { veteranNumber, disability, lowIncome, veteransPreference: boolean }, all off by default",
+                        "additionalProperties": {
+                          "type": "boolean"
+                        }
+                      },
+                      "show": {
+                        "type": "object",
+                        "description": "{ entryId or itemId: boolean }; false hides it in this CV, no key = shown",
+                        "additionalProperties": {
+                          "type": "boolean"
+                        }
+                      },
+                      "order": {
+                        "type": "object",
+                        "description": "{ section or \"work[id].highlights\": [ids] }; listed ids first, the rest in master order",
+                        "additionalProperties": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "overrides": {
+                        "type": "object",
+                        "description": "{ path: { value, masterAt } }: text written for this CV only; masterAt = the master value it was made against (a later master change is flagged for review)",
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "value": {},
+                            "masterAt": {}
+                          },
+                          "required": [
+                            "value"
+                          ]
+                        }
+                      },
+                      "application": {
+                        "type": "object",
+                        "description": "Text of this one application: position, announcementNumber, motivation, selfPR, requests, applicantType, expertise, resourcefulness, challenge, collaboration"
+                      },
+                      "reviewed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Ids of master entries and items this CV has already seen; others are offered as new"
+                      }
+                    }
+                  },
+                  "description": "Derived CVs (master document and backups only)"
+                },
+                "backup": {
+                  "type": "integer",
+                  "description": "Marks a backup made by 'Back up everything' (the document format version)"
+                },
+                "backupSchemeAdded": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "JSON Pointers of web addresses that got https:// to be valid JSON Resume; removed again when a backup is read"
+                }
+              }
+            }
+          }
+        },
+        "volunteer": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+              },
+              "_ids": {
+                "type": "object",
+                "description": "Ids of the strings in the entry's lists (highlights, keywords, courses, roles): one id per string, in the same order. Internal, like id.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "awards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+              },
+              "_ids": {
+                "type": "object",
+                "description": "Ids of the strings in the entry's lists (highlights, keywords, courses, roles): one id per string, in the same order. Internal, like id.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "publications": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+              },
+              "_ids": {
+                "type": "object",
+                "description": "Ids of the strings in the entry's lists (highlights, keywords, courses, roles): one id per string, in the same order. Internal, like id.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+              },
+              "_ids": {
+                "type": "object",
+                "description": "Ids of the strings in the entry's lists (highlights, keywords, courses, roles): one id per string, in the same order. Internal, like id.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "interests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+              },
+              "_ids": {
+                "type": "object",
+                "description": "Ids of the strings in the entry's lists (highlights, keywords, courses, roles): one id per string, in the same order. Internal, like id.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+              },
+              "_ids": {
+                "type": "object",
+                "description": "Ids of the strings in the entry's lists (highlights, keywords, courses, roles): one id per string, in the same order. Internal, like id.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Internal stable id of this entry. Present in the master document and in backups; never in a CV's exports."
+              },
+              "_ids": {
+                "type": "object",
+                "description": "Ids of the strings in the entry's lists (highlights, keywords, courses, roles): one id per string, in the same order. Internal, like id.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             }

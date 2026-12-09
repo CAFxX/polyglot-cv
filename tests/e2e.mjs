@@ -211,7 +211,7 @@ check(JSON.stringify(li.work) === JSON.stringify([['Example & Co', '2021-02', ''
 // WebMCP tools for agents
 const mcp = await page.evaluate(async () => {
   const T = window.__webmcpTools, call = (n, a = {}) => T.get(n).execute(a, {});
-  const before = window.PCV.app.model;
+  const before = JSON.parse(JSON.stringify(window.PCV.app.doc));
   const names = [...T.keys()];
   const guide = (await call('get_instructions')).markdown;
   const schema = await call('get_schema');
@@ -222,13 +222,88 @@ const mcp = await page.evaluate(async () => {
   const jr = await call('export_format', { format: 'jsonresume' });
   const pdf = await call('export_format', { format: 'pdf', layout: 'de-lebenslauf' });
   const formats = await call('list_formats');
-  window.PCV.app.model = before;
-  return { names, guide: guide.includes('Never split or reorder a name'), schema: !!(schema.allOf && schema.$schema), label: m.basics.label, skills: m.skills.length, bad, jrValid: jr.validation && jr.validation.ok, pdf: pdf.base64.slice(0, 8), layouts: formats.layouts.length, annotated: [...T.values()].filter((t) => t.annotations && t.annotations.consequentialHint).length };
+  // master / derived CVs
+  await call('switch_cv', { id: null });
+  const withIds = await call('get_model', { ids: true });
+  const workId = withIds.work[0].id, hid = withIds.work[0]._ids.highlights[0];
+  const err = async (n, a) => { try { await call(n, a); return null; } catch (e) { return e.message; } };
+  const noCvTailor = await err('tailor_field', { path: 'basics.summary', value: 'x' });
+  const created = await call('create_cv', { layout: 'de-lebenslauf', locale: 'de', applyingTo: 'Example GmbH' });
+  const stillMaster = (await call('list_cvs')).active;
+  await call('switch_cv', { id: created.id });
+  const tailored = await call('tailor_field', { path: 'basics.summary', value: 'Tailored for the bridge job.' });
+  await call('tailor_field', { path: `work[${workId}].highlights[${hid}]`, value: 'Tailored bullet.' });
+  const wholeEntry = await err('tailor_field', { path: `work[${workId}]`, value: {} });
+  const wholeList = await err('tailor_field', { path: `work[${workId}].highlights`, value: ['a'] });
+  const unknownCv = await err('switch_cv', { id: 'cv-nope' });
+  const inCv = await call('get_model');
+  const masterSummary = window.PCV.app.master.basics.summary;
+  await call('set_settings', { accent: '#112233', layout: 'us-federal' });
+  const cvSettings = window.PCV.app.doc.meta.polyglotcv.cvs.find((x) => x.id === created.id).settings;
+  const masterAccent = window.PCV.app.master.meta.polyglotcv.accent;
+  const jrCv = JSON.parse((await call('export_format', { format: 'jsonresume' })).text);
+  const warnings = await call('get_warnings');
+  const wl = Object.values(warnings).flat();
+  const list = await call('list_cvs'), docTotal = window.PCV.app.doc.meta.polyglotcv.cvs.length;
+  await call('apply_patch', { patch: [{ op: 'replace', path: '/basics/label', value: 'Master label' }] }); // always the master
+  const masterLabel = window.PCV.app.master.basics.label, cvLabel = window.PCV.app.model.basics.label;
+  await call('switch_cv', { id: null });
+  const noCvLayout = await err('set_settings', { layout: 'us-federal' });
+  await call('set_settings', { locale: 'fr' });
+  const masterLocale = window.PCV.app.master.meta.polyglotcv.locale;
+  window.PCV.app.doc = before;
+  return { cvTools: { noCvTailor, created: /^cv-/.test(created.id), createdId: created.id, stillMaster, tailored: tailored.ok, wholeEntry, wholeList, unknownCv, inCvSummary: inCv.basics.summary, masterSummary, cvAccent: cvSettings.accent, cvLayout: cvSettings.layout, masterAccent, jrLocale: jrCv.meta.polyglotcv.locale, jrCvs: 'cvs' in jrCv.meta.polyglotcv, jrIds: JSON.stringify(jrCv).includes('"_ids"') || JSON.stringify(jrCv).includes('"id":'), warnShape: wl.length > 0 && wl.every((w) => typeof w.message === 'string' && (w.path === undefined || typeof w.path === 'string')), listed: list.cvs.filter((c) => c.id === created.id).map((c) => [c.title, c.applyingTo, c.layout, c.locale]), total: list.cvs.length, docTotal, listActive: list.active, masterLabel, cvLabel, noCvLayout, masterLocale }, names, guide: guide.includes('Never split or reorder a name'), schema: !!(schema.allOf && schema.$schema), label: m.basics.label, skills: m.skills.length, bad, jrValid: jr.validation && jr.validation.ok, pdf: pdf.base64.slice(0, 8), layouts: formats.layouts.length, annotated: [...T.values()].filter((t) => t.annotations && t.annotations.consequentialHint).length };
 });
 console.log('\n== WebMCP tools', JSON.stringify(mcp));
-check(mcp.names.length === 11 && mcp.guide && mcp.schema && mcp.layouts === 6, 'WebMCP: 11 tools registered; guide, schema and layouts served');
+check(mcp.names.length === 15 && mcp.guide && mcp.schema && mcp.layouts === 6, 'WebMCP: 15 tools registered; guide, schema and layouts served');
+{
+  const c = mcp.cvTools;
+  check(/no cv/i.test(c.noCvTailor || '') && c.created && c.stillMaster === null && c.tailored === true && c.inCvSummary === 'Tailored for the bridge job.' && c.masterSummary !== c.inCvSummary, 'WebMCP: create_cv / switch_cv / tailor_field tailor the active CV only (refused with no CV open)');
+  check(/whole|entry/i.test(c.wholeEntry || '') && /whole|list/i.test(c.wholeList || '') && /unknown/i.test(c.unknownCv || ''), 'WebMCP: tailor_field refuses whole entries and lists; switch_cv refuses an unknown CV');
+  check(c.cvAccent === '#112233' && c.cvLayout === 'us-federal' && c.masterAccent !== '#112233' && /cv/i.test(c.noCvLayout || '') && c.masterLocale === 'fr', 'WebMCP: set_settings changes the active CV (the master language when none is open)');
+  check(c.jrLocale === 'de', 'WebMCP: export_format of a CV carries its locale');
+  check(!c.jrCvs && !c.jrIds, 'WebMCP: a CV export has no cvs and no internal ids');
+  check(c.warnShape && c.masterLabel === 'Master label' && c.cvLabel === 'Master label', 'WebMCP: warnings are { message, path? }; apply_patch edits the master');
+  check(c.total === c.docTotal && c.listed.length === 1 && c.listed[0][1] === 'Example GmbH' && c.listed[0][3] === 'de' && c.listActive === c.createdId, 'WebMCP: list_cvs');
+}
 check(mcp.label === 'Bridge Engineer' && mcp.skills === 3 && /Test failed/.test(mcp.bad || ''), 'WebMCP: set_model + apply_patch (RFC 6902, all-or-nothing)');
 check(mcp.jrValid === true && mcp.pdf === 'JVBERi0x' && mcp.annotated >= 5, 'WebMCP: export_format returns validated files and PDFs; mutating tools are marked consequential');
+
+// The model schema (schemas/polyglot-cv.schema.json) accepts what the app writes: every sample as the document with
+// its CVs and ids, a backup, and one CV's export; and rejects a broken CV record.
+// Needs python3 with jsonschema and JSONRESUME_VALIDATOR (its schema.json is the official JSON Resume schema).
+{
+  const { spawnSync } = await import('node:child_process');
+  const have = process.env.JSONRESUME_VALIDATOR && spawnSync('python3', ['-c', 'import jsonschema, referencing']).status === 0;
+  console.log('\n== model schema');
+  if (!have) console.log('  (skipped: set JSONRESUME_VALIDATOR and install python3 jsonschema)');
+  else {
+    const docs = await page.evaluate(() => {
+      const { PCV } = window, out = {};
+      for (const k of ['en', 'ar', 'ja', 'ko', 'de', 'us']) {
+        PCV.app.doc = PCV.model.sample(k);
+        const d = PCV.app.doc;
+        d.meta.polyglotcv.i18n = { 'fr': { 'basics.summary': { text: 'Résumé', from: d.basics.summary } } };
+        PCV.app.refresh();
+        out[k + '-doc'] = JSON.stringify(d);
+        out[k + '-backup'] = PCV.cvs.backup(d);
+        const cv = d.meta.polyglotcv.cvs[0];
+        if (cv) out[k + '-cv'] = JSON.stringify(PCV.model.forExport(PCV.cvs.materialize(d, cv.id)));
+      }
+      const d = PCV.app.doc; d.meta.polyglotcv.cvs[0].id = 3; d.meta.polyglotcv.cvs[0].show = { x: 'yes' };
+      out.broken = JSON.stringify(d);
+      return out;
+    });
+    const sdir = join(out, 'schema'); mkdirSync(sdir, { recursive: true });
+    const jr = join(resolve(process.env.JSONRESUME_VALIDATOR), 'schema.json');
+    for (const [name, text] of Object.entries(docs)) {
+      writeFileSync(join(sdir, name + '.json'), text);
+      const x = spawnSync('python3', ['-I', join(root, 'tests/validators/schema-check.py'), join(root, 'schemas/polyglot-cv.schema.json'), jr, join(sdir, name + '.json')], { encoding: 'utf8' });
+      check((x.status === 0) === (name !== 'broken'), `schema: ${name} ${name === 'broken' ? 'rejected' : 'valid'}` + (x.status !== 0 && name !== 'broken' ? '\n      ' + (x.stdout + x.stderr).slice(0, 600) : ''));
+    }
+  }
+  await page.evaluate(() => { window.PCV.app.doc = window.PCV.model.sample('en'); });
+}
 
 // microformats-only import (no embedded JSON)
 const mf = await page.evaluate(() => {
