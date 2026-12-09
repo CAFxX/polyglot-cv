@@ -322,6 +322,47 @@ console.log('\n== LinkedIn import', JSON.stringify(li));
 check(li.source === 'LinkedIn data export' && li.name === 'Amaka Okafor' && li.given === 'Amaka' && li.email === 'amaka@example.org' && li.url === 'https://amaka.example.org' && li.summary === 'Builds pipelines, "at scale".', 'LinkedIn export: profile, primary email, website, quoted CSV');
 check(JSON.stringify(li.work) === JSON.stringify([['Example & Co', '2021-02', '', 2], ['Old Example Corp', '2019', '2020-12', 0]]) && li.edu === '2019' && li.native.join() === 'Igbo' && li.cert === 'CloudOrg|2022-01' && li.pub === '2023-03-05' && li.profiles === 2, 'LinkedIn export: positions, dates, languages, certifications (mapped by header), publications');
 
+// Default layout with long, LinkedIn-like content (synthetic): pagination leaves no page mostly empty mid-document,
+// skills without level or keywords print inline, an education entry without school or degree gets a heading.
+{
+  const r = await page.evaluate(async () => {
+    const { PCV } = window;
+    const m = PCV.model.empty();
+    const words = 'design build measure improve platform service team review deploy pipeline example network storage latency budget roadmap customer quality release process'.split(' ');
+    let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const sentence = (n) => { const w = Array.from({ length: n }, () => words[Math.floor(rnd() * words.length)]); w[0] = w[0][0].toUpperCase() + w[0].slice(1); return w.join(' ') + '.'; };
+    const para = (k, n = 14) => Array.from({ length: k }, () => sentence(n)).join(' ');
+    Object.assign(m.basics, { name: 'Robin Sample', label: 'Example Engineer', email: 'robin@example.com', summary: para(5) });
+    const shape = [[3, 2], [9, 14], [2, 1], [6, 6], [4, 8], [1, 0], [7, 5], [3, 3], [5, 10], [2, 2]];
+    m.work = shape.map(([k, h], i) => ({ name: `Example Org ${i + 1}`, position: `Example Role ${i + 1}`, location: 'Example City', startDate: `${2020 - i}-01`, endDate: `${2021 - i}-01`, summary: para(k), highlights: Array.from({ length: h }, () => sentence(18)) }));
+    m.education = [{ institution: 'Example University', studyType: 'MSc', startDate: '2010', endDate: '2012', summary: 'Thesis on examples.' },
+      { startDate: '2009', endDate: '2010', summary: 'Exchange student\n\nChess club' }, { studyType: 'BSc', startDate: '2005', endDate: '2009' }, { institution: 'Example High School', startDate: '2000', endDate: '2005' }];
+    m.skills = [{ name: 'Example Modeling', level: 'Expert' }, ...Array.from({ length: 60 }, (_, i) => ({ name: `Example Skill ${String(i + 1).padStart(2, '0')}` }))];
+    m.references = [{ name: 'Alex Example', reference: para(2) + '\n\n---\n\n' + para(2) }];
+    const pdf = await PCV.pdf.build(m);
+    return { bytes: Array.from(pdf.bytes), pages: pdf.pages };
+  });
+  const f = join(out, 'layouts', 'default-long.pdf');
+  writeFileSync(f, Buffer.from(r.bytes));
+  const bbox = spawnL('pdftotext', ['-bbox', f, '-'], { encoding: 'utf8' }).stdout || '';
+  // largest empty band between the top margin, the lines of text and the bottom margin, as a share of the text area
+  const gaps = bbox.split('<page ').slice(1).map((pg) => {
+    const H = +/height="([\d.]+)"/.exec(pg)[1], top = 52, bottom = H - 58;
+    const ys = [...pg.matchAll(/<word xMin="[\d.]+" yMin="([\d.]+)" xMax="[\d.]+" yMax="([\d.]+)">/g)].map((x) => [+x[1], +x[2]]).filter(([y0]) => y0 < bottom + 4).sort((a, b) => a[0] - b[0]);
+    let at = top, gap = 0;
+    for (const [y0, y1] of ys) { gap = Math.max(gap, y0 - at); at = Math.max(at, y1); }
+    return Math.max(gap, bottom - at) / (bottom - top);
+  });
+  const blank = gaps.slice(0, -1);
+  check(r.pages === gaps.length && blank.every((b) => b <= 0.35), `default-long: no page but the last has an empty band over 35% of its height (largest: ${blank.map((b) => Math.round(b * 100) + '%').join(', ')} on ${r.pages} pages)`);
+  const text = pdfText(f), lines = text.split('\n');
+  const skillLines = lines.filter((l) => /Example Skill \d\d/.test(l)).length;
+  check(skillLines > 0 && skillLines <= 20 && /Example Modeling\s+Expert/.test(text), `default-long: skills without level or keywords print inline (${skillLines} lines for 60 skills); a skill with a level keeps its own line`);
+  const eduLine = lines.find((l) => /2009 – 2010/.test(l)) || '';
+  check(/Exchange student/.test(eduLine), `default-long: an education entry without school or degree has a heading next to its dates (“${eduLine.trim()}”)`);
+  check(!/---/.test(text), 'default-long: a --- line between paragraphs of a reference prints as a break, not as dashes');
+}
+
 // WebMCP tools for agents
 const mcp = await page.evaluate(async () => {
   const T = window.__webmcpTools, call = (n, a = {}) => T.get(n).execute(a, {});

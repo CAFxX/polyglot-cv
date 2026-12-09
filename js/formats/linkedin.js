@@ -174,7 +174,7 @@
     b.email = ((mails.find((e) => /yes/i.test(e.Primary || '')) || mails.find((e) => /yes/i.test(e.Confirmed || '')) || mails[0]) || {})['Email Address'] || '';
     // A row may hold only a country calling code ("+44"): take the first number with enough digits to dial.
     const phones = find(files, 'PhoneNumbers.csv').filter((x) => (x.Number || '').replace(/\D/g, '').length >= 6);
-    const ph = phones.find((x) => /mobile/i.test(x.Type || '')) || phones[0];
+    const ph = phones[0];
     b.phone = ph ? ph.Number.trim() + (ph.Extension ? ' ext. ' + ph.Extension.trim() : '') : '';
 
     const col = (r, ...ks) => { for (const k of ks) if (r[k]) return r[k]; return ''; };
