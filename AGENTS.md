@@ -21,7 +21,7 @@ into `dist/polyglot-cv.html`.
   `js/layouts/<id>.js` page designs registered as `PCV.layouts[id] = { id, label, render(ctx), fontLocale?, texts?,
   warnings?(model) }` (data checks of the layout, shown without building the PDF).
 - `js/font-table.js` (generated) which Noto font covers each Unicode script, with mirrors and SRI hashes.
-- `js/editor.js` the form, `js/app.js` the shell, `js/preview.js` the Preview (the PDF: native viewer or PDF.js canvases; PDF.js vendored in `js/vendor/pdfjs/`, loaded on first use), `js/agent.js` WebMCP tools, `js/validate.js` validators.
+- `js/editor.js` the form, `js/app.js` the shell, `js/preview.js` the Preview (the PDF drawn by PDF.js on canvases; PDF.js vendored in `js/vendor/pdfjs/`, inlined by the single-file build, loaded on first use), `js/agent.js` WebMCP tools, `js/validate.js` validators.
 
 ## Rules
 - Never encode falsehoods about people: never split or reorder a name in code (only explicit `givenName` /

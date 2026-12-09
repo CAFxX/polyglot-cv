@@ -108,7 +108,7 @@
   }
 
   /* ---------- change handling ---------- */
-  let saveT, previewT, pdfT, formatT;
+  let saveT, previewT, pdfT, formatT, pdfIdle = null;
   /** The doc was edited in place (form): new entries get ids, views follow. The PDF is typeset again after every edit
    * (debounced), whichever tab is open: what only typesetting finds (page counts, overflow) stays among the warnings. */
   function changed(structural) {
@@ -270,7 +270,20 @@
   /* The preview PDF: rebuilt (fast compression) when the content changed; shown when the Preview is on screen. */
   let pdfBusy = false;
   const pdf = { key: null, bytes: null, n: 0, shown: 0 }; // n: PDFs built so far; shown: the one on screen
-  function schedulePDF(ms) { clearTimeout(pdfT); pdfT = setTimeout(renderPDF, ms); }
+  /** Is the Preview on screen (its tab chosen and, on a phone, the Preview pane shown)? */
+  const previewVisible = () => activeTab === 'preview' && $('#pdf-view').getClientRects().length > 0;
+  /** Typesets the preview PDF after `ms`; while the Preview is hidden (Formats tab, Edit pane on a phone) later and only
+   * when the browser is idle, so typing stays smooth — still after every edit, which keeps PDF warnings current. */
+  function schedulePDF(ms) {
+    clearTimeout(pdfT);
+    if (pdfIdle && window.cancelIdleCallback) cancelIdleCallback(pdfIdle);
+    pdfIdle = null;
+    if (previewVisible()) { pdfT = setTimeout(renderPDF, ms); return; }
+    pdfT = setTimeout(() => {
+      if (window.requestIdleCallback) pdfIdle = requestIdleCallback(() => { pdfIdle = null; renderPDF(); }, { timeout: 2000 });
+      else renderPDF();
+    }, Math.max(ms, 2500));
+  }
   async function renderPDF() {
     if (pdfBusy) { schedulePDF(500); return; }
     const key = JSON.stringify(C.materialize(doc, activeCv, { ids: true })); // everything the PDF is made from
@@ -287,7 +300,7 @@
   /** Puts the latest PDF on screen, if the Preview is visible (else when it becomes visible). */
   function showPDF() {
     const view = $('#pdf-view');
-    if (!pdf.bytes || pdf.shown === pdf.n || activeTab !== 'preview' || !view.getClientRects().length) return;
+    if (!pdf.bytes || pdf.shown === pdf.n || !previewVisible()) return;
     pdf.shown = pdf.n;
     PCV.preview.show(view, pdf.bytes).catch((e) => { console.error(e); pdf.shown = 0; $('#pdf-status').textContent = 'The preview could not be shown (' + e.message + '). Export → PDF still works.'; });
   }
@@ -309,7 +322,7 @@
     activeTab = btn.dataset.tab;
     document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b === btn));
     document.querySelectorAll('.tab-panel').forEach((p) => (p.hidden = p.id !== 'tab-' + activeTab));
-    if (activeTab === 'preview') showPDF();
+    if (activeTab === 'preview') schedulePDF(0); // typesets now if a hidden rebuild is still waiting, else just shows
     if (activeTab === 'formats') renderFormat();
   }));
   const fmtSel = $('#format-select');
@@ -327,11 +340,28 @@
     const out = n.replace(/[^A-Za-z0-9 ._'-]+/g, ' ').trim().replace(/\s+/g, '-').slice(0, 60);
     return /[A-Za-z]/.test(out) ? out : 'resume';
   }
+  /** The exported PDF of the CV being viewed (in its layout, maximum compression) and its file name. */
+  async function exportedPDF() {
+    const id = PCV.layouts[current().meta.polyglotcv.layout] ? current().meta.polyglotcv.layout : 'default';
+    const { bytes } = await makePDF({ compress: 'max', layout: id });
+    return { bytes, name: fileBase() + (id === 'default' ? '' : '-' + id) + '.pdf' };
+  }
   async function exportPDF() {
     toast('Typesetting PDF…');
-    const id = PCV.layouts[current().meta.polyglotcv.layout] ? current().meta.polyglotcv.layout : 'default';
-    try { const { bytes } = await makePDF({ compress: 'max', layout: id }); U.download(fileBase() + (id === 'default' ? '' : '-' + id) + '.pdf', bytes, 'application/pdf'); await checkFiles(exportsOf(FORMAT_IDS)); }
+    try { const { bytes, name } = await exportedPDF(); U.download(name, bytes, 'application/pdf'); await checkFiles(exportsOf(FORMAT_IDS)); }
     catch (e) { console.error(e); toast('PDF failed: ' + e.message, 'error'); }
+  }
+  /** Devices that can share files (Web Share with files: phones, tablets, some desktops) get "Share PDF…". */
+  const canShareFiles = (() => { try { return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [new File([new Uint8Array(1)], 'resume.pdf', { type: 'application/pdf' })] })); } catch (e) { return false; } })();
+  async function sharePDF() {
+    toast('Typesetting PDF…');
+    let data;
+    try { const { bytes, name } = await exportedPDF(); data = { files: [new File([bytes], name, { type: 'application/pdf' })], title: M.displayName(current().basics) || 'Resume' }; }
+    catch (e) { console.error(e); toast('PDF failed: ' + e.message, 'error'); return; }
+    const share = async () => { try { await navigator.share(data); return true; } catch (e) { if (e.name === 'NotAllowedError') return false; if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message, 'error'); return true; } };
+    // Typesetting can outlast the tap that allows sharing: then one more tap shares the ready PDF.
+    if (!await share() && await ask({ id: 'share-ready', title: 'Your PDF is ready', text: data.files[0].name, buttons: [['share', 'Share PDF…', 'primary']] })) await share();
+    checkFiles(exportsOf(FORMAT_IDS));
   }
   async function exportZip() {
     toast('Preparing all formats…');
@@ -357,6 +387,7 @@
   }
   $('#export-menu').append(
     item('PDF', '', exportPDF, 'export-pdf'),
+    ...(canShareFiles ? [item('Share PDF…', 'Send the PDF to an app: mail, messages, cloud storage', sharePDF, 'export-share')] : []),
     item('Everything (.zip)', 'The PDF plus each format below as its own file', exportZip, 'export-zip'),
     dataBtn, dataMenu,
   );
@@ -531,7 +562,7 @@
     if ((document.body.dataset.pane || 'edit') === pane) return;
     document.body.dataset.pane = pane;
     document.querySelectorAll('.pane-switch [data-pane]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.pane === pane)));
-    if (pane === 'preview') { fitPage(); showPDF(); }
+    if (pane === 'preview') { fitPage(); schedulePDF(0); }
     window.scrollTo(0, 0);
   }
   document.querySelectorAll('.pane-switch [data-pane]').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.pane)));

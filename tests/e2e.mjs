@@ -4,7 +4,7 @@
 //   Without it, fonts come from the real mirrors (as for users), which also checks their SRI hashes.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, copyFileSync, rmSync } from 'node:fs';
 import { join, resolve, dirname, basename, extname } from 'node:path';
 
 const out = resolve(process.argv[2] || 'test-out');
@@ -622,7 +622,27 @@ check((await page.locator('.tabs [role=tab]').allInnerTexts()).join('|') === 'Pr
 await page.click('[data-tab="preview"]');
 await page.waitForFunction(() => /page/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 30000 });
 check(/5 data files embedded/.test(await page.locator('#pdf-status').innerText()), 'Preview tab shows the PDF: ' + await page.locator('#pdf-status').innerText());
-check(await page.evaluate(() => navigator.pdfViewerEnabled) === false && await inked(page), 'desktop without a built-in PDF viewer (headless): the Preview draws the PDF’s pages on canvases');
+check(await inked(page) && await page.locator('#pdf-view iframe').count() === 0, 'desktop: the Preview draws the PDF’s pages on canvases (PDF.js)');
+{ // a rebuild keeps the place: scrolled to page 2, an edit leaves the view on page 2, with no blank page meanwhile
+  const pages = await page.locator('#pdf-view .pdf-page').count();
+  await page.evaluate(() => { const v = document.querySelector('#pdf-view'), p2 = v.querySelectorAll('.pdf-page')[1]; v.scrollTop = p2.offsetTop - 8; });
+  await page.waitForTimeout(300); await inked(page);
+  const at = () => page.evaluate(() => { const v = document.querySelector('#pdf-view'), r = v.getBoundingClientRect(), mid = r.top + r.height / 2; const i = [...v.querySelectorAll('.pdf-page')].findIndex((p) => { const b = p.getBoundingClientRect(); return b.top <= mid && b.bottom >= mid; }); return { top: v.scrollTop, page: i + 1 }; });
+  const a0 = await at();
+  await page.evaluate(() => { // any moment where a page in view has no drawing counts as a flash
+    window.__blank = 0; const v = document.querySelector('#pdf-view');
+    window.__mo = new MutationObserver(() => { const r = v.getBoundingClientRect(); v.querySelectorAll('.pdf-page').forEach((p) => { const b = p.getBoundingClientRect(); if (b.bottom > r.top && b.top < r.bottom && !p.querySelector('canvas')) window.__blank++; }); });
+    window.__mo.observe(v, { childList: true, subtree: true });
+  });
+  const n0 = await built(page);
+  const email0 = await page.inputValue('#f-basics-email');
+  await page.fill('#f-basics-email', 'edited.' + email0);
+  await page.waitForFunction((b) => window.PCV.app.previewPDF.n > b, n0, { timeout: 30000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+  const a1 = await at(), blank = await page.evaluate(() => { window.__mo.disconnect(); return window.__blank; });
+  await page.fill('#f-basics-email', email0);
+  check(pages >= 2 && a0.page === 2 && a1.page === 2 && Math.abs(a1.top - a0.top) <= 2 && blank === 0 && await built(page) > n0 && await inked(page), `a rebuild keeps the place: still on page 2 (scroll ${a0.top} → ${a1.top}), no blank page meanwhile (${blank})`);
+}
 { // the "This CV" panel: its settings drive the Preview
   check(await page.locator('#g-thiscv').count() === 1 && await page.locator('#g-thiscv > summary').innerText().then((t) => /This CV/.test(t)), 'a CV view has the "This CV" panel');
   check(await page.locator('#editor #g-thiscv').evaluate((el) => el === el.parentElement.lastElementChild || el.nextElementSibling.tagName === 'DATALIST'), 'the panel closes the form (spec item 8)');
@@ -927,6 +947,8 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
     const previewFits = await fits(), editorHidden = await mp.locator('#editor').isHidden();
     check(barAtBottom && barStays, `${dev}: the Edit | Preview bar sticks to the bottom`);
     const noOpen = await mp.locator('#pdf-open, #pdf-share, #pdf-actions, iframe').count() === 0;
+    const fitsH = await mp.evaluate(() => { const v = document.querySelector('#pdf-view').getBoundingClientRect(), b = document.querySelector('.pane-switch').getBoundingClientRect(); return v.bottom <= b.top + 1 && v.height >= 300 && document.documentElement.scrollHeight <= innerHeight + 1; });
+    check(fitsH, `${dev}: the viewer fills the screen down to the Edit | Preview bar (no page scroll)`);
     check(editFits && previewFits && editorHidden && drawn && noOpen, `${dev}: fits the screen; Edit/Preview switch; the Preview shows the PDF’s pages (canvas, no Open button)`);
     const sharp = await mp.evaluate(() => [...document.querySelectorAll('#pdf-view canvas')].filter((c) => c.width).every((c) => c.width >= c.getBoundingClientRect().width * devicePixelRatio * 0.95));
     check(sharp, `${dev}: pages are drawn at the device pixel ratio`);
@@ -955,6 +977,52 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
     }
     await ctx.close();
   }
+}
+
+// Share PDF… (where the device can share files): the export-quality PDF of the CV being viewed; and canvases even
+// where the browser has its own PDF viewer (it would jump back to page 1 on every rebuild)
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.addInitScript(() => {
+    try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ }
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { get: () => true });
+    navigator.canShare = (d) => !!(d && d.files && d.files.every((f) => f.type === 'application/pdf'));
+    navigator.share = async (d) => { window.__shared = { title: d.title, files: await Promise.all(d.files.map(async (f) => ({ name: f.name, type: f.type, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) }))) }; };
+  });
+  const sp = await ctx.newPage();
+  await sp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await sp.waitForFunction(() => window.PCV && window.PCV.app);
+  check(await inked(sp) && await sp.locator('#pdf-view iframe').count() === 0, 'with a built-in PDF viewer too, the Preview is drawn by PDF.js (keeps its place across rebuilds)');
+  await sp.click('#export-btn');
+  const top = await sp.locator('#export-menu > [role=menuitem] b').allInnerTexts();
+  check(top.join('|') === 'PDF|Share PDF…|Everything (.zip)|Data only', 'where files can be shared, Export offers “Share PDF…”: ' + top.join(' · '));
+  await sp.click('#export-share');
+  const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: 60000 }).then((h) => h.jsonValue(), () => null);
+  const f = shared && shared.files[0];
+  if (f) writeFileSync(join(out, 'shared.pdf'), Buffer.from(f.bytes));
+  const att = f && await sp.evaluate(async (b) => (await window.PCV.pdf.extract(new Uint8Array(b))).map((x) => x.name).join(), f.bytes);
+  const exp = f && await sp.evaluate(async () => (await window.PCV.app.makePDF({ compress: 'max' })).bytes.length);
+  check(!!f && shared.files.length === 1 && f.type === 'application/pdf' && /\.pdf$/.test(f.name) && /^%PDF/.test(Buffer.from(f.bytes.slice(0, 4)).toString()) && /resume\.json/.test(att) && Math.abs(f.bytes.length - exp) < 64,
+    'Share PDF… shares the exported PDF of the CV (max compression, data files embedded): ' + (f ? `${f.name}, ${f.bytes.length} B, ${att}` : 'nothing shared'));
+  await ctx.close();
+  const plain = await browser.newContext();
+  const pp = await plain.newPage();
+  await pp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await pp.waitForFunction(() => window.PCV && window.PCV.app);
+  check(await pp.locator('#export-share').isHidden(), 'where files cannot be shared, there is no Share PDF…');
+  await plain.close();
+}
+// The single file inlines everything: a lone copy, offline, still draws the Preview (PDF.js inlined)
+if (process.env.PCV_PAGE) {
+  const lone = join(out, 'lone'); rmSync(lone, { recursive: true, force: true }); mkdirSync(lone, { recursive: true });
+  copyFileSync(process.env.PCV_PAGE, join(lone, 'polyglot-cv.html'));
+  const ctx = await browser.newContext({ offline: true });
+  const asked = [];
+  await ctx.route((u) => u.protocol !== 'file:' && u.protocol !== 'blob:' && u.protocol !== 'data:', (r) => { asked.push(r.request().url()); return r.abort(); });
+  await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+  const lp = await ctx.newPage(); const files = [];
+  lp.on('request', (r) => { if (r.url().startsWith('file:') && !r.url().endsWith('polyglot-cv.html')) files.push(r.url()); });
+  await lp.goto('file://' + join(lone, 'polyglot-cv.html')); await lp.waitForFunction(() => window.PCV && window.PCV.app);
+  check(await inked(lp) && !files.length && !asked.some((u) => /pdfjs/.test(u)), 'a lone copy of the single file, offline, draws the Preview (PDF.js inlined)' + (files.length ? ': ' + files.join(' ') : ''));
+  await ctx.close();
 }
 
 // Installable app (manifest, service worker, offline) — served over HTTP, as deployed

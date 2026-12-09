@@ -3,7 +3,7 @@
  * The build (tools/build-site.mjs) replaces BUILD_ID so each deployment starts a fresh app cache. */
 const BUILD = 'BUILD_ID';
 const APP = 'polyglot-cv-app-' + BUILD, FONTS = 'polyglot-cv-fonts-v1', INBOX = 'polyglot-cv-share-inbox';
-const CORE = ['./', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'js/vendor/pdfjs/pdf.min.js', 'js/vendor/pdfjs/pdf.worker.min.js']; // PDF.js: the Preview offline
+const CORE = ['./', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(APP).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));

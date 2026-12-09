@@ -1,6 +1,6 @@
 // Checks a built site (tools/build-site.mjs) before it is deployed: served over HTTP with every other host blocked,
-// the app must build PDFs in many scripts and every layout without warnings, show its Preview (PDF.js, from the
-// site itself, in a worker), and must not try to contact any third-party server (fonts come only from its own mirror).
+// the app must build PDFs in many scripts and every layout without warnings, show its Preview (PDF.js, inlined in
+// the page, in a worker), and must not try to contact any third-party server (fonts come only from its own mirror).
 // Usage: node tests/site-check.mjs [siteDir]
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -51,9 +51,9 @@ await browser.close(); server.close();
 
 let failed = !result.sameOriginOnly;
 console.log(result.sameOriginOnly ? 'ok   fonts restricted to the same origin' : 'FAIL the build is not marked same-origin');
-const pdfjsHere = served.has('/js/vendor/pdfjs/pdf.min.js') && served.has('/js/vendor/pdfjs/pdf.worker.min.js');
-const previewOk = previewDrawn && pdfjsHere && previewWorker; failed ||= !previewOk;
-console.log(`${previewOk ? 'ok  ' : 'FAIL'} the Preview draws the PDF with PDF.js from this site, in a worker (drawn: ${previewDrawn}, served here: ${pdfjsHere}, worker: ${previewWorker})`);
+const inlined = ![...served].some((p) => /pdfjs|pdf\.(worker\.)?min\.js/.test(p));
+const previewOk = previewDrawn && inlined && previewWorker; failed ||= !previewOk;
+console.log(`${previewOk ? 'ok  ' : 'FAIL'} the Preview draws the PDF with PDF.js inlined in the page, in a worker (drawn: ${previewDrawn}, inlined: ${inlined}, worker: ${previewWorker})`);
 for (const [name, pages, warnings] of result.out) {
   const ok = pages > 0 && warnings.length === 0; failed ||= !ok;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${pages} page(s)${warnings.length ? ' — ' + warnings.join(' | ') : ''}`);

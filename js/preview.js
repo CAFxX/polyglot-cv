@@ -1,66 +1,45 @@
-/* The Preview: the PDF of the active CV itself, on every device (so national layouts preview as they print).
- *  - Where the browser shows PDFs inside a page (desktop with a PDF viewer and a fine pointer): its own viewer, in an
- *    <iframe>.
- *  - Everywhere else (phones, tablets, browsers without a viewer): PDF.js draws the pages on <canvas> elements.
- * PDF.js (pdfjs-dist, legacy build: classic scripts, older browsers) is loaded on first use, from js/vendor/pdfjs/ —
- * the same origin, mirrored into the deployed site by tools/build-site.mjs. Only where the page is not restricted to
- * its own origin (file://, dev servers, a lone copy of the single file) does it fall back to jsDelivr, checked against
- * the pinned SHA-384 hashes below. Over http(s) from this origin the parsing runs in a worker; otherwise (file://
- * cannot start workers; a CDN worker could not be integrity-checked) in the page ("fake worker").
+/* The Preview: the PDF of the active CV itself, drawn with PDF.js on every device (so national layouts preview as
+ * they print, and the view keeps its place: browsers' own viewers jump back to page 1 whenever the PDF is rebuilt).
+ * PDF.js (pdfjs-dist, legacy build: classic scripts, older browsers) is loaded on first use: from the copy inlined in
+ * the single-file build (tools/build-single.mjs: non-running <script type="text/plain"> blocks, run here through a
+ * blob: URL), else from js/vendor/pdfjs/ next to index.html. Over http(s) the parsing runs in a worker; under file://
+ * (no workers) in the page ("fake worker").
  * Pages are sized to the width, drawn lazily (pages in view first) at the device pixel ratio; a pinch (or Ctrl + wheel)
  * zooms them with a CSS transform around the fingers, scrolling so the point under them stays put, then redraws the
- * pages in view sharp. Previews are white sheets whatever the theme. */
+ * pages in view sharp. A new PDF is drawn off-screen for the pages in view and swapped in at once: scroll position and
+ * zoom stay, nothing flashes. Previews are white sheets whatever the theme. */
 (function () {
   'use strict';
   const PCV = window.PCV;
-  const VERSION = '3.11.174', LOCAL = 'js/vendor/pdfjs/', CDN = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${VERSION}/legacy/build/`;
-  const SRI = {
-    'pdf.min.js': 'sha384-OemFRmhjDZwhIKuUld0HJozkF2YErsgDaCL41trxGQZt4/WgnopJQqQl2DvDZ07Z',
-    'pdf.worker.min.js': 'sha384-sS8B4COeBqzQV9DaPpp5cbpF+xz2jPcFbN3L8FL3/dx0RMC6WLUwTUOFm0iFb1lw',
-  };
-  const MIN_ZOOM = 1, MAX_ZOOM = 4, MAX_PIXELS = 16e6, GAP = 12;
+  const VERSION = '3.11.174', LOCAL = 'js/vendor/pdfjs/';
+  const MIN_ZOOM = 1, MAX_ZOOM = 4, MAX_PIXELS = 16e6;
 
   /* ---------- loading PDF.js ---------- */
-  function script(src, integrity) {
+  function script(src) {
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = src;
-      if (integrity) { s.integrity = integrity; s.crossOrigin = 'anonymous'; }
       s.onload = () => resolve();
       s.onerror = () => { s.remove(); reject(new Error('could not load ' + src)); };
       document.head.append(s);
     });
   }
-  /** Loads `file` from this origin, else (unless the build is same-origin only) from the CDN. → the URL that loaded. */
-  async function loadFirst(file) {
-    const sources = [[LOCAL + file, null]];
-    if (!(PCV.pdf && PCV.pdf.sameOriginOnly)) sources.push([CDN + file, SRI[file]]);
-    let err;
-    for (const [src, sri] of sources) { try { await script(src, sri); return src; } catch (e) { err = e; } }
-    throw err;
+  /** Where `file` comes from: the inlined copy as a blob: URL (single-file build), else the vendored file. */
+  function source(file) {
+    const el = document.getElementById('pcv-pdfjs-' + file.replace(/\W/g, '-'));
+    return el ? URL.createObjectURL(new Blob([el.textContent], { type: 'text/javascript' })) : LOCAL + file;
   }
   let libP = null;
   function lib() {
     return libP || (libP = (async () => {
-      const from = await loadFirst('pdf.min.js'), L = window.pdfjsLib;
+      await script(source('pdf.min.js'));
+      const L = window.pdfjsLib;
       if (!L) throw new Error('PDF.js did not load');
-      if (/^https?:$/.test(location.protocol) && from === LOCAL + 'pdf.min.js') L.GlobalWorkerOptions.workerSrc = new URL(LOCAL + 'pdf.worker.min.js', location.href).href;
-      else await loadFirst('pdf.worker.min.js'); // sets window.pdfjsWorker: PDF.js then parses in the page
+      const worker = source('pdf.worker.min.js');
+      if (/^https?:$/.test(location.protocol)) L.GlobalWorkerOptions.workerSrc = new URL(worker, location.href).href;
+      else await script(worker); // sets window.pdfjsWorker: PDF.js then parses in the page
       return L;
     })().catch((e) => { libP = null; throw e; }));
-  }
-
-  /** The browser's own viewer, where it has one and the pointer is fine (phones' viewers, if any, are not inline). */
-  const native = () => navigator.pdfViewerEnabled === true && !matchMedia('(pointer: coarse)').matches;
-
-  /* ---------- native viewer ---------- */
-  function showNative(el, bytes) {
-    let f = el.querySelector('iframe.pdf-native');
-    if (!f) { f = document.createElement('iframe'); f.className = 'pdf-native'; f.title = 'PDF preview'; el.replaceChildren(f); }
-    const old = f.dataset.url, url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-    f.dataset.url = url;
-    f.src = url + '#view=FitH';
-    if (old) setTimeout(() => URL.revokeObjectURL(old), 5000);
   }
 
   /* ---------- PDF.js canvases ---------- */
@@ -124,22 +103,33 @@
       }
     } finally { v.drawing = false; }
   }
+  /** A page of `doc` drawn at scale `s` into a new canvas (not yet in the page). */
+  async function renderPage(doc, n, count, s) {
+    const page = await doc.getPage(n);
+    const vp = page.getViewport({ scale: s });
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    c.setAttribute('role', 'img');
+    c.setAttribute('aria-label', `Page ${n} of ${count}`);
+    const ctx = c.getContext('2d', { alpha: false });
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    return c;
+  }
+  /** Puts a drawing into its page box in one step; the old canvas's memory is released (WebKit caps canvas memory). */
+  function swap(p, c, s) {
+    const old = p.wrap.querySelector('canvas');
+    if (c) p.wrap.replaceChildren(c); else p.wrap.replaceChildren();
+    if (old) { old.width = 0; old.height = 0; }
+    p.drawn = c ? s : 0;
+  }
   /** Draws a page into a fresh canvas, swapped in when done (the old drawing stays until then: no flash). */
   async function draw(v, p) {
     const s = target(v, p), seq = v.seq;
     try {
-      const page = await v.doc.getPage(p.n);
-      const vp = page.getViewport({ scale: s });
-      const c = document.createElement('canvas');
-      c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
-      c.setAttribute('role', 'img');
-      c.setAttribute('aria-label', `Page ${p.n} of ${v.list.length}`);
-      const ctx = c.getContext('2d', { alpha: false });
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const c = await renderPage(v.doc, p.n, v.list.length, s);
       if (seq !== v.seq) return; // a newer PDF arrived meanwhile: drawn again from it
-      p.wrap.replaceChildren(c);
-      p.drawn = s;
+      swap(p, c, s);
     } catch (e) {
       if (seq !== v.seq) return;
       console.warn('PDF preview: page ' + p.n, e);
@@ -149,15 +139,26 @@
   async function showCanvas(el, bytes) {
     const L = await lib(), v = view(el), seq = ++v.seq;
     const doc = await L.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
-    if (seq !== v.seq) { doc.destroy(); return; }
+    const stale = () => { if (seq === v.seq) return false; doc.destroy(); return true; };
+    if (stale()) return;
     const sizes = [];
-    for (let n = 1; n <= doc.numPages; n++) { const vp = (await doc.getPage(n)).getViewport({ scale: 1 }); sizes.push([vp.width, vp.height]); }
-    if (seq !== v.seq) { doc.destroy(); return; }
+    for (let n = 1; n <= doc.numPages; n++) { const vp = (await doc.getPage(n)).getViewport({ scale: 1 }); sizes.push({ w: vp.width, h: vp.height }); }
+    if (stale()) return;
+    // The pages in view (and just around), drawn from the new PDF off-screen first …
+    const fresh = new Map();
+    for (let i = 0; i < Math.min(sizes.length, v.list.length); i++) {
+      if (!v.list[i].visible) continue;
+      const q = Object.assign({}, sizes[i]);
+      q.scale = baseScale(v, q);
+      const s = target(v, q);
+      try { fresh.set(i, [await renderPage(doc, i + 1, sizes.length, s), s]); } catch (e) { console.warn('PDF preview: page ' + (i + 1), e); }
+      if (stale()) return;
+    }
+    // … then swapped in all at once, in the same page boxes: same scroll position and zoom.
     const old = v.doc;
     v.doc = doc;
-    // Keep the page boxes (and their old drawings until the new ones are ready): same scroll position, no flash.
-    while (v.list.length > sizes.length) { const p = v.list.pop(); v.io.unobserve(p.wrap); p.wrap.remove(); }
-    sizes.forEach(([w, h], i) => {
+    while (v.list.length > sizes.length) { const p = v.list.pop(); v.io.unobserve(p.wrap); swap(p, null); p.wrap.remove(); }
+    sizes.forEach(({ w, h }, i) => {
       let p = v.list[i];
       if (!p) {
         const wrap = document.createElement('div');
@@ -167,8 +168,10 @@
         v.list.push(p);
         v.io.observe(wrap);
       }
-      Object.assign(p, { w, h, drawn: 0 });
-      if (!p.visible) p.wrap.replaceChildren(); // out of view: drawn from the new PDF when scrolled to
+      Object.assign(p, { w, h });
+      const f = fresh.get(i);
+      if (f) swap(p, f[0], f[1]);
+      else swap(p, null); // out of view: drawn from the new PDF when scrolled to
     });
     layout(v);
     if (old) old.destroy();
@@ -214,10 +217,7 @@
   }
 
   /* ---------- API ---------- */
-  /** Shows the PDF `bytes` in `container` (replacing what it showed). Resolves once the pages are laid out. */
-  async function show(container, bytes) {
-    if (native()) return showNative(container, bytes);
-    return showCanvas(container, bytes);
-  }
-  PCV.preview = { show, native, load: lib, VERSION };
+  /** Shows the PDF `bytes` in `container` (replacing what it showed). Resolves once the pages are in place. */
+  const show = (container, bytes) => showCanvas(container, bytes);
+  PCV.preview = { show, load: lib, VERSION };
 })();
