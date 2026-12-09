@@ -1,0 +1,84 @@
+# UI rework — decisions made during implementation
+
+Every controller ruling from the implementation ledger, in order. Each says what it costs if wrong.
+
+- Ruling: T2 and T4 use a temporary local list until T6; T6 must switch them to PCV.fields — avoids blocking on T6 — cost if wrong: duplicate lists linger (T6 reviewer checks).
+- Ruling: each task that removes or changes UI also updates/removes the e2e checks of that UI (keeps ALL PASSED meaningful) — cost: test churn per task.
+- Ruling: new master entries default to shown (flagged) in existing CVs until decided — matches plan; spec silent — cost: a tailored CV briefly shows an unreviewed entry, visibly flagged in the form.
+- Ruling: old localStorage (polyglotcv:v1) ignored — owner decision.
+- Ruling: between T7 and T10 the CV settings stay reachable via the existing settings code — avoids an interim regression.
+- Task 2: DONE_WITH_CONCERNS (66d9b4f). Rulings:
+- Ruling: materialize strips layout-unused ◇ fields even though the brief's migration test wanted every string — spec privacy rule wins — cost: none.
+- Ruling: application text moves from master into the CV created by migrate(); kept in master when no CV is created — spec "This CV only" — cost: master view must surface leftover application text (Task 8).
+- Ruling: backup() must be exactly lossless (only reversible transforms) — anti-goal "no hidden data loss" — cost: backup file may not validate as strict JSON Resume.
+- Task 2: Ruling: Important 3 (TEMP_USED_BY duplicates editor.js USED_BY) is plan-mandated — keep until Task 6; Task 6 must adopt its deliberate differences (status/education location not ◇, contactAddress collapsed) — cost: two maps briefly.
+- Task 3: DONE_WITH_CONCERNS (b59e1e4). Rulings:
+- Ruling: CVs track `reviewed: [ids]` instead of reviewedAt (ids carry no time) — equivalent behaviour — cost: none.
+- Ruling: pending flag stays out of materialize output; Task 9 flags pendingNew in the form — keeps exports clean.
+- Ruling: staleness compares master-language text until Task 4 makes textLang CV-aware — Task 4 must update it.
+- Ruling: stale overrides on hidden entries still count in reviewCount (conservative: nothing hidden from the user) — cost: occasional nag about a hidden entry.
+- Ruling: whole-entry/whole-list overrides refused (would break _ids pairing) — matches spec's per-field tailoring.
+- Ruling: list helpers (insert/remove/move keeping _ids in step) must be provided by Task 7/8 — carry into Task 8 dispatch.
+- Task 3: Ruling: setOverride on an existing override keeps its original masterAt (deviates from brief's literal "masterAt: readPath(master)") — editing a tailored field must not silently clear staleness (spec anti-goal) — cost: none.
+- Task 4: DONE_WITH_CONCERNS (9883b15). Rulings:
+- Ruling: translations record the master text they were made from (i18n[lang][path] = { text, from }, plain strings still accepted); staleTranslations(doc, lang) reports changed sources and counts in reviewCount for CVs in that language — spec anti-goal "silently going stale"; storage shape is the builder's per spec — cost: slightly larger i18n.
+- Task 4: Ruling: Task 6 must replace TEMP_TRANSLATABLE with PCV.fields.
+- Task 4: Ruling (plan-mandated Important 1): translation keys = language + script from CLDR likely subtags (Intl.Locale(...).maximize()), lowercased, e.g. en-latn, zh-hans, zh-hant, sr-latn — the spec's "that language's text" means the written language; zh-Hans/zh-Hant/zh-TW must not share text; using CLDR data is not guessing about a person — cost: keys differ from the brief's bare subtag.
+- Task 5: DONE_WITH_CONCERNS (9c558e7). Rulings (all accepted as reasonable readings of the spec):
+- Ruling: match() may return 'none' (exact inverse of apply) besides split|'custom'|null.
+- Ruling: CV with primaryName 'altName' swaps names in its export (original → altName) and drops nameReading (it reads the other name).
+- Ruling: CV without its own split uses the master's nameSplit; a stale/custom split keeps stored parts.
+- Ruling: altName primary with no split → no given/family in the export (never print the other name's parts).
+- Ruling: replacing the old chips in editor.js belongs to Task 8 (form renderer), not Task 7.
+- Ruling: Task 5 ⚠️ stale/custom split kept in export (tests/unit.mjs:793) — carry to Task 7/8 dispatch: the form MUST show a stale stored split as "custom" and let the user re-pick — cost if wrong: a stale family name exported silently.
+- Task 6: DONE_WITH_CONCERNS (3286c09). Rulings:
+- Ruling: registry keys are full document paths (basics.nameReading, work.department) — Task 8/9 use them — cost: none.
+- Ruling: work.description and basics.altName are not ◇ (always shown; ◇ would strip them from other layouts' exports / break the altName primary swap) — spec lists description unmarked; altName is needed by any CV with primaryName altName — cost: one extra visible field.
+- Ruling: free given/family boxes replaced by basics.nameParts (the split picker) — spec "Name entry" — cost: none.
+- Task 6: Ruling (Important 1, needs placement decision): position applied for, announcementNumber, applicantType → group `you` right after the headline (they print in the header); prose application text (志望動機, 自己PR, 本人希望, 자기소개서 answers) → group `summary` after basics.summary; all keep scope `application` (badged "This CV only" by Task 9) — spec "edited inline where it prints"; This CV panel holds exactly spec item 8 — cost if wrong: a group move in fields.js.
+- Task 7: dispatched (BASE 98b975f, implementer ae381349a72b3f04f, opus). Ruling: until Task 8 the old editor edits the master; preview/export use current() — cost: none (temporary).
+- Task 7: resumed by owner. Rulings on concerns:
+- Ruling: master's own language/settings control → Task 10 (This CV panel shows a master-language control when the master is active) — cost: none until then.
+- Ruling: agent.js apply_patch/set_settings start from PCV.app.master — prevents overwriting the master with a tailored view; full rework in Task 13.
+- Ruling: application text in the old form going to the master is temporary → Task 9 routes it to the CV.
+- Ruling: "Add as a new CV" matching by exact content is accepted (no guessing which entry was "meant") — cost: a near-duplicate entry the user can delete.
+- Task 7: Ruling (Important 1 fix shape): useAsMaster pairs unmatched entries per section first by identity (name/institution/organization + startDate), then the rest by position, keeping the old id, so overrides/translations surface as stale ("to review") instead of being orphaned — pairing is visible to the user via review, so it's not silent guessing — cost: an occasional wrong pairing the user sees flagged.
+- Task 8: dispatched (BASE 9997ab8, implementer aafa673df2964a78f, opus). Ruling: Task 8 typing goes to master; tailoring affordances + application-text routing are Task 9; list helpers + stale split shown as custom are Task 8.
+- Task 8: DONE_WITH_CONCERNS (291ad30). Rulings:
+- Ruling: HR Open invalid export with a two-line address (extendedLines/0 missing `type`, js/formats/hropen.js) — real bug, likely pre-existing on main; fix it in Task 8's fix round with a regression test — cost: small scope creep.
+- Ruling: CV-view split choice writes to the CV only when it already has its own split (else master); per-CV primary name/split choice UI → Task 10.
+- Ruling: per-CV include switches inside the Sensitive group accepted; Task 10 panel must write the same cv.include values.
+- Ruling: 26 px move/remove buttons → Task 12 (a11y) must raise them to 44 px.
+- Task 8b: dispatched (BASE a52ac15, implementer a0b8f6f6985504208, opus). Ruling: English copy in the registry if no UI string table exists; toggletip (not title) for hints; inline note without focus change/toast.
+- Task 8b: DONE_WITH_CONCERNS (8e06392). Rulings:
+- Ruling: Task 10 This CV panel uses the registry's thiscv placeholders/hints and drops app.js's interim ones.
+- Ruling: agent warnings gain `path` in Task 13.
+- Ruling: dist/ is regenerated by CI/build, not committed per task.
+- Task 8b: Ruling: stale PDF warnings (Minor 1) and the three copy gaps (reading placeholder, altName spelling/order, Korean 보훈번호/장애인 등록번호 form) are folded into fix round 1 — owner's 'no guesswork' + warnings must be correct — cost: small scope.
+- Task 8b: Ruling: PDF warnings vanish on edit until the next rebuild (~0.9 s with preview open) — accepted; Task 11 makes the PDF preview always-on, so rebuilds follow every edit — cost: brief flicker.
+- Ruling (owner asked to research, 2026-12-09): 보훈번호 = 2-digit category + hyphen + 6 digits (00-000000) for 국가유공자 etc.; 참전유공자 numbers are longer (10–11 digits, sources disagree) → keep placeholder `00-000000`, hint: "as printed on your 국가유공자증/보훈등록증; 참전유공자 numbers are longer". 장애인 등록번호: no published format found (the 장애인등록증 carries the resident registration number) → placeholder without a digit pattern ("as printed on your 장애인등록증"), hint must not invite entering a 주민등록번호 unless the form asks. Apply in the next task touching js/fields.js (Task 10) — cost: copy only.
+- Task 9: DONE_WITH_CONCERNS (d262e70). Rulings:
+- Ruling: moving/removing entries in a CV view still edits the master, with a warning pointing to "Show in this CV" — spec: structure lives in the master; selection per CV — cost: none.
+- Ruling: non-tailorable fields (name→Task 10 primary name, photo, CEFR, sensitive→include switches; keywords/roles use per-item show) accepted.
+- Task 9: Ruling (Important 2, Tailor clutter): keep Tailor on every tailorable field (spec "each field") but reveal the Tailor/Translate controls only while the field (or its row) has focus/hover — keyboard- and touch-reachable; each control carries a one-line effect text ("only this CV" / "every <lang> CV"); the "Edited for this CV", stale and "This CV only" badges stay always visible — owner complaint "too many buttons" — cost: Tailor is less discoverable (mitigated by the welcome text in Task 12/13).
+- Task 9: Ruling (Important 3): bullet ✕ in a CV view behaves like entry removal there: labelled "Remove from the master (all CVs)" and confirmed, pointing to "Show in this CV" — consistent with the entry ruling — cost: one extra click.
+- Task 10: dispatched (BASE a8c07d6, implementer a9e1582df3692b525, sonnet). Ruling: master-language control lives in the master view (not a This CV panel); panel's include switches share cv.include with the Sensitive group.
+- Task 10: DONE_WITH_CONCERNS (ee7f497). Rulings: unused layout options hidden (registry ◇ rule, owner asked "irrelevant fields disabled" earlier; hiding is the spec's rule now) — accepted; cityCountry drops region and keeps the 履歴書 contact address (separate field) — accepted; master-language change re-keys translation status by design. Note: e2e not run RED first (impl+tests together).
+- Task 10: Ruling: section reorder → move up/down on section headers (CV view writes cv.settings.order; master view writes the master's order) — spec keeps per-CV order.
+- Task 10: Ruling: reviewer minor "panel shows nothing for a stale split it stores" promoted to Important — Task 5 ⚠️ ruling requires a stale/custom split to be visible and re-pickable.
+- Task 11: dispatched (BASE 3c251b0, implementer a5c8b4e2f1fa8ccba, opus). Ruling: preview PDF rebuilt debounced after every edit regardless of tab visibility (keeps PDF warnings current).
+- Task 11: Ruling (I1): single-file build inlines PDF.js as non-executing text blocks loaded via Blob URL on first use — global constraint "build-single must inline everything" — cost: ~+1.3 MB file size.
+- Task 11: Ruling (I2): "Share PDF…" item in the Export menu wherever navigator.canShare({files}) is true (any device) — owner wants frictionless mobile; spec anti-goal: no phone-only features — cost: one menu item.
+- Task 11: Ruling (I3) + SPEC AMENDMENT: preview uses PDF.js canvases on every device (native iframe dropped) so rebuilds keep scroll position and zoom; spec Preview section updated accordingly — cost: native viewer's text selection/search in preview (the exported PDF keeps them).
+- Task 12: DONE_WITH_CONCERNS (1430a63). Ruling: Ctrl/Cmd+P opens the export PDF; menu-driven print shows a note pointing to Export → PDF — accepted (lazy screen-res canvases can't print well) — cost: phone menu print gives a note page. Left to reviewer: reveal overlay covers field border / next bullet top; no real screen reader run.
+- Task 13: dispatched (BASE d9b2480, implementer a155dd00f380b3ff6, sonnet). Ruling: implementer commits only; controller pushes ui-rework; deploy only on merge to main with owner go-ahead. Agent warnings gain path. set_settings acts on active CV.
+- Task 13: DONE_WITH_CONCERNS (1c82b49). Rulings: get_model {ids:true} option accepted (needed for tailor_field/warning paths); tailor_field scalar-only accepted; schema-check runs only where validators exist (CI).
+- Task 13: Ruling (Important 1): tailor_field value must match the registry field type; null/booleans refused; explicit clear:true removes an override. README move-confirm claim corrected. Task 13: minor (deferred): schema-check e2e skipped without validators (CI has them).
+- Final review (c97a4d7..bcccff6): ready after fixes — 1 Critical, 3 Important, 6 fix-before-merge minors. Rulings for the fix wave:
+- Ruling (C1): exporting from the master view applies the same privacy strip as a CV: sensitive disclosures off, ◇ data unused by the master's own layout stripped; internal callers keep a raw view — spec "exports contain only materialised content" — cost: a master export has less data than the backup (the backup stays lossless).
+- Ruling (I1): Edit source applies only on an explicit Apply, refuses non-object JSON, and confirms before anything would remove CVs; Cancel reverts — anti-goal "no data deleted without explicit choice".
+- Ruling (I2): agent set_model/apply_patch edit the master in place (keep master settings, section order, CVs, i18n; no new CV, no switch, no URL scheme added); import_resume keeps the UI's import choices semantics but never creates a CV unasked.
+- Ruling (I3, reverses Task 9 ruling on moves): in a CV view ↑/↓ on entries and bullets change that CV's order only (setOrder), the form shows the CV's order, focus stays on the moved control; master view moves the master — consistent with Task 10 sections — cost: a CV order diverges from the master by design.
+- Ruling (N1–N6): fixed in the same wave (import dialog says what Use as master replaces; Replace everything keeps "no language" instead of en; editing a language name keeps its code unless the user clears it; phone national trunk 0 after a prefilled +cc normalised on blur; unit test comment bug; README/pdf.js copy).
+- Ruling (residual R1): get_model (stripped export view) → set_model deletes master's private/◇ data; proposed smallest fix: get_model({master:true}) raw as documented patch/set base, set_model keeps private/◇ keys the input omits (delete via apply_patch remove).
+- Ruling (residual R2): with a CV open, apply_patch array indices from get_model can hit the wrong master entry; proposed fix: apply_patch refuses section/list index paths while a CV is open unless `master: true` (base from get_model({master:true})).
