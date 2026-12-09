@@ -18,7 +18,7 @@ into `dist/polyglot-cv.html`.
   import(text, json), detect(text, json), warnings?(model) }`. Import-only formats set `importOnly: true`. Warnings are
   `{ message, path? }`: `path` names the field the data came from (`PCV.model.entryPath`), so the form shows it there.
 - `js/pdf.js` the PDF engine (fonts, shaping, bidi, line breaking, metadata, PDF/A-3u, attachments, Zopfli);
-  `js/microtype.js` microtypography (protrusion tables, font expansion, total-fit line breaking; pure, unit-tested);
+  `js/microtype.js` microtypography (microtype's protrusion tables and right-to-left mirroring; pure, unit-tested);
   `js/layouts/<id>.js` page designs registered as `PCV.layouts[id] = { id, label, render(ctx), fontLocale?, texts?,
   warnings?(model) }` (data checks of the layout, shown without building the PDF).
 - `js/font-table.js` (generated) which Noto font covers each Unicode script, with mirrors and SRI hashes.

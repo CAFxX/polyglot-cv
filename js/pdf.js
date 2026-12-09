@@ -8,8 +8,7 @@
  *    other scripts load the matching Noto font on demand.
  *  - Bidirectional text (simplified UAX #9: strong types, numbers, neutrals, L2 reordering), RTL page mirroring.
  *  - Line breaking via Intl.Segmenter, so scripts without spaces (CJK, Thai, Khmer, …) wrap correctly.
- *  - Microtypography after LaTeX's microtype (js/microtype.js): character protrusion at both margins, and for justified
- *    paragraphs (opt.justify) total-fit line breaking with font expansion (Tz) and stretched interword spaces. */
+ *  - Microtypography after LaTeX's microtype (js/microtype.js): character protrusion at both margins. */
 (function () {
   'use strict';
   const PCV = window.PCV, U = PCV.util, M = PCV.model;
@@ -228,7 +227,6 @@
   // Chinese, Japanese and Korean text gets no protrusion: their conventions (JIS X 4051 / JLREQ burasagari) hang only
   // 、。 and only as an option, and the forms that print them (履歴書, 이력서) put text in ruled cells.
   const RE_CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}\u3000-\u303f\uff00-\uffef]/u;
-  const RE_STRETCH_SPACE = /[ \u00a0]/u; // spaces a justified line may stretch (U+2007, U+202F and the like keep their width)
 
   function bidiType(ch) {
     if (ch === '\u200E') return 'L';
@@ -391,15 +389,7 @@
         cur = { a: s, b, w: measure(s, b), wCore: measure(s, e) };
       }
       if (cur) pushLine(cur.a, cur.b);
-      // Justified paragraphs (Latin, Greek, Cyrillic): total-fit breaks when they need no more lines than first-fit.
-      const just = !!opt.justify && ltr && lines.length > 1 && PCV.micro.justifiable(str);
-      let breaks = lines;
-      if (just) {
-        const nbsp = (a, e) => { let w = 0; for (let i = a; i < e; i++) if (cps[i] === '\u00a0') w += this.runWidth(fonts[i], cps[i], styleOf(i).size, styleOf(i).tracking); return w; };
-        const kp = PCV.micro.totalFit(info.map(({ a, b, e, wCore, wAll }) => ({ w: wCore, sw: wAll - wCore, fs: nbsp(a, e), pl: e > a ? pAt(a, 'l') : 0, pr: e > a ? pAt(e - 1, 'r') : 0, flagged: e === b && e > a && /[-\u2010\u2011\u2013\u2014]/.test(cps[e - 1]) })), width);
-        if (kp && kp.length <= lines.length) breaks = kp.map((j, k) => [info[k ? kp[k - 1] + 1 : 0].a, info[j].b]);
-      }
-      const out = breaks.map(([a, b], li) => {
+      const out = lines.map(([a, b]) => {
         while (b > a && RE_SPACE.test(cps[b - 1])) b--;
         const runs = []; let i = a;
         while (i < b) {
@@ -411,19 +401,10 @@
           i = j;
         }
         const maxSize = Math.max(...runs.map((r) => r.size), 0) || Math.max(...spans.map((s) => s.size));
-        let ratio = null;
-        if (just && b > a) { // expansion (Tz) and interword stretch, as pdfTeX: lines end flush at the measure + protrusion
-          let S = 0, n = 0;
-          for (const r of runs) { r.nsp = 0; for (const ch of r.text) if (RE_STRETCH_SPACE.test(ch)) { r.nsp++; S += this.runWidth(r.font, ch, r.size, r.tracking); } n += r.nsp; }
-          const W = runs.reduce((s, r) => s + r.width, 0);
-          const set = PCV.micro.setLine(W, S, n, width + pAt(a, 'l') + pAt(b - 1, 'r'), li === breaks.length - 1);
-          ratio = set.r;
-          if (set.expand !== 1 || set.space) for (const r of runs) { r.expand = set.expand; r.spaceExtra = set.space; r.width = r.width * set.expand + set.space * r.nsp; }
-        }
         const vis = reorderRuns(runs), ed = PCV.micro.edges(vis);
         // The characters at the line's visual edges hang into the margins (right-to-left runs mirror the tables).
         const edge = (e) => (e && protrude ? this.protrudeAt(e.ch, e.run.font, e.run.size, e.side) : 0);
-        return { runs: vis, width: runs.reduce((s, r) => s + r.width, 0), size: maxSize, height: maxSize * lead, protL: edge(ed.left), protR: edge(ed.right), ratio };
+        return { runs: vis, width: runs.reduce((s, r) => s + r.width, 0), size: maxSize, height: maxSize * lead, protL: edge(ed.left), protR: edge(ed.right) };
       });
       return { lines: out, height: out.reduce((s, l) => s + l.height, 0) };
     }
@@ -440,7 +421,7 @@
     }
     drawRun(page, r, x, y) {
       const { PDFHexString, PDFOperator, PDFOperatorNames: Op, beginText, endText, setFontAndSize, setTextMatrix, setCharacterSpacing, pushGraphicsState, popGraphicsState, setFillingRgbColor, showText, PDFName, PDFString } = PDFLib;
-      const { glyphs, positions, upm } = r.shaped, scale = r.size / upm, ex = r.expand || 1, sx = r.spaceExtra || 0;
+      const { glyphs, positions, upm } = r.shaped, scale = r.size / upm;
       const c = r.color || [0, 0, 0];
       // Left-to-right runs whose glyph order differs from character order (Indic pre-base vowel signs, etc.) or
       // that carry individually positioned marks (Thai, Devanagari…)
@@ -455,28 +436,26 @@
       ops.push(beginText());
       if (r.fake) ops.push(PDFLib.setTextRenderingMode(PDFLib.TextRenderingMode.FillAndOutline));
       if (r.tracking) ops.push(setCharacterSpacing(r.tracking));
-      if (ex !== 1) ops.push(PDFLib.setCharacterSqueeze(Math.round(ex * 1e4) / 100)); // font expansion: Tz, the glyphs stay text
       ops.push(setTextMatrix(1, 0, 0, 1, x, y));
       let pen = x, arr = [], cur = null;
       const flush = () => { if (arr.length) { ops.push(PDFOperator.of(Op.ShowTextAdjusted, [this.doc.context.obj(arr)])); arr = []; } };
       for (let i = 0; i < glyphs.length; i++) {
         const g = glyphs[i], p = positions[i];
-        if (!g.id) { this.missing = true; pen += (p.xAdvance * scale + r.tracking) * ex; flush(); ops.push(setTextMatrix(1, 0, 0, 1, pen, y)); continue; } // PDF/A forbids drawing .notdef
+        if (!g.id) { this.missing = true; pen += p.xAdvance * scale + r.tracking; flush(); ops.push(setTextMatrix(1, 0, 0, 1, pen, y)); continue; } // PDF/A forbids drawing .notdef
         const font = this.instanceFor(r.font, g);
         if (font !== cur) { flush(); page.setFont(font); ops.push(setFontAndSize(page.fontKey, r.size)); cur = font; }
         const hex = this.encode(font, g);
         if (p.xOffset || p.yOffset) {
           flush();
-          ops.push(setTextMatrix(1, 0, 0, 1, pen + p.xOffset * scale * ex, y + p.yOffset * scale), showText(hex));
-          pen += (p.xAdvance * scale + r.tracking) * ex;
+          ops.push(setTextMatrix(1, 0, 0, 1, pen + p.xOffset * scale, y + p.yOffset * scale), showText(hex));
+          pen += p.xAdvance * scale + r.tracking;
           ops.push(setTextMatrix(1, 0, 0, 1, pen, y));
           continue;
         }
         arr.push(hex);
-        const stretch = sx && RE_STRETCH_SPACE.test(String.fromCodePoint(...(g.codePoints || [0]))) ? sx : 0; // justified: wider space
-        const adj = ((g.advanceWidth - p.xAdvance) * 1000) / upm - (stretch * 1000) / (r.size * ex);
+        const adj = ((g.advanceWidth - p.xAdvance) * 1000) / upm;
         if (Math.abs(adj) > 0.01) arr.push(Math.round(adj * 100) / 100);
-        pen += (p.xAdvance * scale + r.tracking) * ex + stretch;
+        pen += p.xAdvance * scale + r.tracking;
       }
       flush();
       ops.push(endText()); if (actual) ops.push(PDFOperator.of(Op.EndMarkedContent)); ops.push(popGraphicsState());

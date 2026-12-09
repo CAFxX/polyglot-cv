@@ -1913,44 +1913,6 @@ test('microtype: right-to-left lines mirror protrusion (logical end at the visua
   eq([l.left.ch, l.left.side, l.right.ch, l.right.side], ['T', 'l', '.', 'r'], 'LTR');
 });
 
-test('microtype: font expansion stays within ±2 % in 0.1 % steps; justified lines fill the measure', () => {
-  const { setLine } = PCV.micro;
-  for (const [W, S, n, L] of [[300, 30, 10, 310], [300, 30, 10, 296], [300, 30, 10, 330], [300, 0, 0, 303], [300, 0, 0, 290], [250, 20, 8, 260]]) {
-    const r = setLine(W, S, n, L, false);
-    assert(r.expand >= 0.98 - 1e-9 && r.expand <= 1.02 + 1e-9, `expand ${r.expand} within ±2 % (W ${W}, L ${L})`);
-    assert(Math.abs(Math.round((r.expand - 1) * 1000) - (r.expand - 1) * 1000) < 1e-6, `expand ${r.expand} is a multiple of 0.1 %`);
-    if (n) assert(Math.abs(r.expand * W + n * r.space - L) < 1e-6, `line fills the measure (W ${W} → L ${L})`);
-    if (n && L < W) assert(r.space >= -(S / n) / 3 - 1e-9, 'spaces shrink by at most a third');
-  }
-  eq(setLine(280, 30, 10, 300, true), { expand: 1, space: 0, r: 0 }, 'the last line keeps its natural width');
-  const tight = setLine(304, 30, 10, 300, true);
-  assert(tight.expand < 1 && Math.abs(tight.expand * 304 + 10 * tight.space - 300) < 1e-6, 'a last line set tighter by total-fit is shrunk to the measure');
-});
-
-test('microtype: total-fit breaking beats first-fit on a fixed text (no overfull lines, more even spacing)', () => {
-  const { totalFit, ratio, badness } = PCV.micro;
-  const text = 'Chartered structural engineer with twelve years of experience designing bridges and public buildings across three continents. I specialise in timber-concrete composite systems and in retrofitting ageing infrastructure for a changing climate, with a focus on low-carbon materials, long service lives and designs that local crews can build and maintain without specialist equipment or imported parts.';
-  const CH = 4.6, SP = 2.4, width = 260;
-  const units = text.split(' ').map((w, i, a) => ({ w: w.length * CH, sw: i < a.length - 1 ? SP : 0, fs: 0, pl: 0, pr: /[.,]$/.test(w) ? (/\.$/.test(w) ? 0.7 : 0.5) * 1.2 : 0 }));
-  const lineOf = (i, j) => { let W = 0, S = 0; for (let k = i; k <= j; k++) { W += units[k].w + (k < j ? units[k].sw : 0); if (k < j) S += units[k].sw; } return { W, S, L: width + units[j].pr }; };
-  const greedy = []; let start = 0;
-  for (let j = 0; j < units.length; j++) { const { W, L } = lineOf(start, j); if (W > L && j > start) { greedy.push(j - 1); start = j; } }
-  greedy.push(units.length - 1);
-  const kp = totalFit(units, width);
-  assert(kp && kp[kp.length - 1] === units.length - 1, 'total-fit finds breaks');
-  const stats = (br) => br.map((j, k) => { const { W, S, L } = lineOf(k ? br[k - 1] + 1 : 0, j); return ratio(W, S, L, k === br.length - 1); });
-  const rg = stats(greedy), rk = stats(kp);
-  assert(rk.every((r) => r >= -1), 'no overfull line');
-  assert(kp.length <= greedy.length, `no more lines than first-fit (${kp.length} vs ${greedy.length})`);
-  const worst = (rs) => Math.max(...rs.slice(0, -1).map(Math.abs)), sum = (rs) => rs.slice(0, -1).reduce((s, r) => s + badness(r), 0);
-  assert(worst(rk) <= worst(rg) + 1e-9, `loosest line no looser than first-fit (${worst(rk).toFixed(2)} vs ${worst(rg).toFixed(2)})`);
-  assert(sum(rk) <= sum(rg), `total badness no higher (${sum(rk)} vs ${sum(rg)})`);
-  eq(totalFit([{ w: 500, sw: 0, fs: 0 }], 260), null, 'a unit wider than the measure: no total-fit solution (the engine keeps its own breaks)');
-  eq(totalFit([], 260), []);
-  // an explicit hyphen is a (penalised) break: used only when it helps
-  eq(totalFit([{ w: 100, sw: 0, flagged: true }, { w: 100, sw: 0 }], 200), [1], 'hyphen break not taken when the whole fits');
-});
-
 test('microtype: typesetter — kerning and ligatures on; protrusion hangs punctuation into the margin', async () => {
   const T = await PCV.pdf._typesetter('en');
   const sh = (t) => T.shape(T.faces.serif, t, false);
@@ -1982,41 +1944,27 @@ test('microtype: typesetter — kerning and ligatures on; protrusion hangs punct
   eq([jaDoc.protL, jaDoc.protR], [0, 0], 'a Japanese document: its Latin fragments (dates in 履歴書 cells) do not protrude either');
   // CJK: no protrusion, breaks unchanged
   const ja = [Object.assign({ text: '構造設計の経験は十二年です。橋梁と公共建築を担当しました。Bridge.' }, st)];
-  const jl = T.layout(ja, 60, { justify: true }).lines;
-  assert(jl.every((l) => !l.protL && !l.protR && !l.runs.some((r) => r.expand || r.spaceExtra)), 'CJK paragraph: no protrusion, no expansion');
+  const jl = T.layout(ja, 60, {}).lines;
+  assert(jl.every((l) => !l.protL && !l.protR), 'CJK paragraph: no protrusion');
   eq(jl.map((l) => l.runs.map((r) => r.text).join('')), T.layout(ja, 60, { protrude: false }).lines.map((l) => l.runs.map((r) => r.text).join('')), 'CJK: same breaks as without microtype');
 });
 
-test('microtype: typesetter — justified paragraphs: flush at both margins, ±2 % expansion, text unchanged, no more lines', async () => {
+test('microtype: typesetter — ragged text: protrusion only, text unchanged, never more lines', async () => {
   const T = await PCV.pdf._typesetter('en');
   const st = { face: 'serif', size: 9.4, color: [0, 0, 0] };
-  const text = 'Chartered structural engineer with twelve years of experience designing bridges and public buildings across three continents. I specialise in timber–concrete composite systems and in retrofitting ageing infrastructure for a changing climate. Comfortable leading multidisciplinary teams, mentoring juniors, and explaining engineering trade-offs to non\u2011specialists “without jargon”: 20\u00a0years, 3\u202fcontinents.';
-  const W = 379;
-  const rag = T.layout([Object.assign({ text }, st)], W, {}), just = T.layout([Object.assign({ text }, st)], W, { justify: true });
-  // the lines, in order, are the text itself: only the spaces where lines break are left out
-  let pos = 0;
-  for (const l of just.lines) { const t = l.runs.map((r) => r.text).join(''); assert(text.startsWith(t, pos), 'line text is the source text: ' + t); pos += t.length; if (text[pos] === ' ') pos++; }
-  eq(pos, text.length, 'the text is unchanged (quotes, dashes, NBSP, narrow NBSP)');
-  assert(just.lines.length <= rag.lines.length, `no more lines than ragged (${just.lines.length} vs ${rag.lines.length})`);
-  just.lines.forEach((l, i) => {
-    const e = l.runs[0].expand || 1;
-    assert(e >= 0.98 && e <= 1.02, `line ${i}: expansion ${e} within ±2 %`);
-    if (i < just.lines.length - 1) assert(Math.abs(l.width - (W + l.protL + l.protR)) < 1e-6, `line ${i}: flush (width ${l.width} = ${W} + ${l.protL} + ${l.protR})`);
-    else assert(l.width <= W + l.protL + l.protR + 1e-6 && e === 1, 'last line: natural width');
-    assert(l.ratio === null || l.ratio >= -1, `line ${i}: not overfull (r ${l.ratio})`);
-  });
-  // compared with the old first-fit breaks justified the same way: the loosest line is no looser
-  const sp = T.runWidth(T.faces.serif, ' ', 9.4, 0);
-  const rOf = (l, last) => { const n = l.runs.reduce((s, r) => s + (r.text.match(/[ \u00a0]/g) || []).length, 0); const nat = l.runs.reduce((s, r) => s + r.width / (r.expand || 1) - (r.spaceExtra || 0) * (r.nsp || 0) / (r.expand || 1), 0); return PCV.micro.ratio(nat, n * sp, W + l.protL + l.protR, last); };
-  const worst = (lay) => Math.max(...lay.lines.slice(0, -1).map((l) => Math.abs(rOf(l, false))));
-  assert(worst(just) <= worst(rag) + 1e-6, `loosest justified line r ${worst(just).toFixed(2)} ≤ first-fit's ${worst(rag).toFixed(2)}`);
-  // other scripts and directions keep their behaviour
-  const el = T.layout([Object.assign({ text: 'Ελληνικά κείμενα στοιχειοθετούνται επίσης πλήρως ευθυγραμμισμένα σε αυτή τη διάταξη, όπως και τα λατινικά.' }, st)], 240, { justify: true });
-  assert(el.lines.length > 1 && el.lines.slice(0, -1).every((l) => Math.abs(l.width - (240 + l.protL + l.protR)) < 1e-6), 'Greek is justified');
-  // a line that would gape (a long unbreakable token beside it) stays at its natural width
-  const url = T.layout([Object.assign({ text: 'See https://example.org/a/very/long/path/without/any/spaces/at/all/index.html for details.' }, st)], 200, { justify: true });
-  assert(url.lines.every((l) => l.width <= 200 + l.protL + l.protR + 1e-6 && (l.ratio === null || l.ratio <= PCV.micro.MAX_STRETCH || !l.runs.some((r) => r.spaceExtra))), 'no gaping lines: ' + url.lines.map((l) => l.ratio).join(', '));
-  eq(PCV.micro.setLine(100, 3, 1, 160, false), { expand: 1, space: 0, r: PCV.micro.ratio(100, 3, 160, false) }, 'setLine leaves a gaping line natural');
+  const text = 'Chartered structural engineer with twelve years of experience designing bridges and public buildings across three continents. I specialise in timber–concrete composite systems and in retrofitting ageing infrastructure for a changing climate. Comfortable leading multidisciplinary teams, mentoring juniors, and explaining engineering trade-offs to non‑specialists “without jargon”: 20 years, 3 continents.';
+  for (const W of [379, 300, 241, 180]) {
+    const lay = T.layout([Object.assign({ text }, st)], W, {}), plain = T.layout([Object.assign({ text }, st)], W, { protrude: false });
+    // the lines, in order, are the text itself: only the spaces where lines break are left out
+    let pos = 0;
+    for (const l of lay.lines) { const t = l.runs.map((r) => r.text).join(''); assert(text.startsWith(t, pos), 'line text is the source text: ' + t); pos += t.length; if (text[pos] === ' ') pos++; }
+    eq(pos, text.length, 'the text is unchanged (quotes, dashes, NBSP, narrow NBSP)');
+    assert(lay.lines.length <= plain.lines.length, `no more lines than without protrusion (${lay.lines.length} vs ${plain.lines.length})`);
+    lay.lines.forEach((l, i) => {
+      assert(l.width <= W + l.protL + l.protR + 1e-6, `line ${i}: only protruding characters pass the measure`);
+      assert(l.runs.every((r) => !r.expand && !r.spaceExtra), `line ${i}: ragged, no expansion or stretched spaces`);
+    });
+  }
 });
 
 const browser = await chromium.launch();

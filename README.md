@@ -181,13 +181,13 @@ Fonts are provided automatically; there is nothing to upload.
 - **Prefetch:** fonts are fetched in the background while you type, and the on-screen preview uses the same fonts as the PDF.
 - **Bold:** where a script's Noto font has no bold weight, the PDF draws a synthetic bold (outlines filled and stroked).
 - **No free font yet:** Garay, Gurung Khema, Kirat Rai, Ol Onal, Tulu-Tigalari, Beria Erfe, Sidetic, Tai Yo, Tolong Siki and the Unicode 18 draft scripts have no Noto font. For those, the app looks for an installed font whose name mentions the script (the browser asks permission first), and otherwise says which characters were left out.
-- **Microtypography** (after LaTeX's `microtype`, `js/microtype.js`): kerning and ligatures from the fonts; character protrusion at both margins (microtype's default tables: punctuation, quotes, dashes and some Latin and Cyrillic letters hang slightly into the margin; mirrored for right-to-left lines; none in Chinese, Japanese and Korean documents). The Default layout's body text is justified when it is Latin, Greek or Cyrillic: total-fit (Knuth–Plass) line breaking with font expansion of at most ±2 % (the PDF's horizontal scaling, so text stays searchable) and never more lines than before. Other scripts and the national forms keep ragged, first-fit lines.
+- **Microtypography** (after LaTeX's `microtype`, `js/microtype.js`): kerning and ligatures from the fonts; character protrusion at both margins (microtype's default tables: punctuation, quotes, dashes and some Latin and Cyrillic letters hang slightly into the margin; mirrored for right-to-left lines; none in Chinese, Japanese and Korean documents). A line may take in what hangs into the margin, so lines break as before or slightly later, never into more lines. Text is set ragged-right, so microtype's font expansion (which only acts on justified lines) is not used.
 - **Self-hosting:** set `PCV.pdf.fontBase` to a folder that mirrors the sources (`e/<npm path>`, `N/<notofonts path>`, …) to try it first.
 
 ## Limitations
 
 - Bidi is a simplified UAX #9: embedding levels and L2 reordering, but no isolate or override controls inside text.
-- Line breaking uses `Intl.Segmenter`. There is no hyphenation, so justified paragraphs rely on stretching spaces and font expansion alone (a line that would gape is left ragged).
+- Line breaking uses `Intl.Segmenter`. There is no hyphenation and no justification.
 - The PDF is PDF/A-3**u**, not PDF/A-3**a**: it is not tagged, so it makes no PDF/UA (accessibility) claim either.
 - Whether the Europass editor imports a PDF made here (it reads `attachment.xml` from its own PDFs) is untested; importing the XML file itself works.
 - Ongoing entries are those with no end date; there is no separate "present" flag.

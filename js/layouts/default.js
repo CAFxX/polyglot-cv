@@ -84,8 +84,7 @@
       return out;
     };
     const BULLET_IND = 10;
-    // Body text is justified (Latin, Greek and Cyrillic paragraphs; the engine keeps other scripts ragged).
-    const layoutBody = (blocks) => blocks.map((bl) => ({ bullet: bl.bullet, lay: T.layout(bl.spans, CW - (bl.bullet ? BULLET_IND : 0), { dir, justify: true }) }));
+    const layoutBody = (blocks) => blocks.map((bl) => ({ bullet: bl.bullet, lay: T.layout(bl.spans, CW - (bl.bullet ? BULLET_IND : 0), { dir }) }));
     const drawBody = (body) => {
       body.forEach((bl, bi) => {
         if (bi && !bl.bullet) y -= 3;

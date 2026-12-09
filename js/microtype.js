@@ -1,7 +1,6 @@
 /* Microtypography for the PDF engine (js/pdf.js), after LaTeX's microtype package (R. Schlicht; settings from
- * microtype.cfg, v3.2): character protrusion (margin kerning), font expansion (hz) and a total-fit (Knuth–Plass)
- * line breaker for justified paragraphs that takes both into account. Pure functions on numbers and characters,
- * so they are unit-tested without fonts; js/pdf.js measures the glyphs and draws the result.
+ * microtype.cfg, v3.2): character protrusion (margin kerning). Pure functions on characters, so they are unit-tested
+ * without fonts; js/pdf.js measures the glyphs and draws the result.
  *
  *  - Protrusion: microtype's default tables (amounts in thousandths of the character's own width; left = at a line's
  *    start, right = at its end). Upright: the `default` set with the T1/TU and T2A (Cyrillic) additions; italic: the
@@ -9,11 +8,8 @@
  *    from their base letter (microtype's \DeclareCharacterInheritance for TU). Right-to-left lines are mirrored: the
  *    logical start of the line (visually its right edge) takes the `left` amount. Arabic comma, semicolon, question
  *    mark and full stop take the amounts of their Latin counterparts. CJK: none (see js/pdf.js).
- *  - Expansion: stretch 20, shrink 20 (±2 %), step 1 (0.1 %), all characters alike (microtype's defaults, `selected`
- *    false). Drawn with the PDF's horizontal scaling (Tz), which keeps every glyph and its text intact.
- *  - Line breaking: TeX's algorithm (pretolerance 100, tolerance 200, then an emergency pass; linepenalty 10,
- *    adjdemerits 10000, doublehyphendemerits 10000, exhyphenpenalty 50), interword glue stretch ½ and shrink ⅓ of the
- *    space (TeX's text fonts), plus the expansion's stretch and shrink of the characters (pdfTeX). */
+ *  - Text stays ragged-right (the owner's choice), so font expansion and justification are not used: in microtype
+ *    they only act on justified lines. */
 (function () {
   'use strict';
   const PCV = window.PCV || (window.PCV = {});
@@ -61,85 +57,5 @@
     return { left: at(runs[0], true), right: at(runs[runs.length - 1], false) };
   }
 
-  /* ---------------- Expansion and glue ---------------- */
-  const EXPANSION = { stretch: 0.02, shrink: 0.02, step: 0.001 };
-  const GLUE = { stretch: 1 / 2, shrink: 1 / 3 };
-  // A line stretched beyond badness 1000 (r > 2.15: what TeX reports as an underfull box at \hbadness 1000, e.g. beside
-  // a long unbreakable URL) is left at its natural width instead of gaping.
-  const MAX_STRETCH = Math.cbrt(10);
-  const KP = { pretolerance: 100, tolerance: 200, linepenalty: 10, adjdemerits: 10000, doublehyphendemerits: 10000, hyphenpenalty: 50 };
-
-  /** Stretch (Y) and shrink (Z) of a line with natural width W, of which S is stretchable spaces. */
-  const elasticity = (W, S) => ({ Y: S * GLUE.stretch + (W - S) * EXPANSION.stretch, Z: S * GLUE.shrink + (W - S) * EXPANSION.shrink });
-  /** Adjustment ratio of a line set to width L (TeX's r; < -1 = overfull; Infinity = cannot stretch). */
-  function ratio(W, S, L, last) {
-    const { Y, Z } = elasticity(W, S);
-    if (W > L) return Z > 0 ? (L - W) / Z : -Infinity;
-    if (last || W === L) return 0;
-    return Y > 0 ? (L - W) / Y : Infinity;
-  }
-  const badness = (r) => (r === Infinity ? 10000 : Math.min(10000, Math.round(100 * Math.abs(r) ** 3)));
-
-  /** How to set a line: natural width W (n stretchable spaces totalling S) at width L.
-   *  → { expand (horizontal scale, 1 = none), space (extra width per stretchable space, pt), r }.
-   *  As pdfTeX: the characters are expanded by r × the limit (rounded to the step), the spaces take the rest. */
-  function setLine(W, S, n, L, last) {
-    const r = W > 0 ? ratio(W, S, L, last) : 0;
-    if (r === 0 || r > MAX_STRETCH) return { expand: 1, space: 0, r }; // natural; a line that would gape stays ragged
-    const c = Math.max(-1, Math.min(1, r)), lim = c > 0 ? EXPANSION.stretch : EXPANSION.shrink;
-    let expand = 1 + Math.round((c * lim) / EXPANSION.step) * EXPANSION.step, space = 0;
-    if (n) space = Math.max(-(S / n) * GLUE.shrink, (L - expand * W) / n); // never more than the glue's shrink
-    else expand = Math.max(1 - EXPANSION.shrink, Math.min(1 + EXPANSION.stretch, L / W));
-    return { expand: Math.round(expand * 1e4) / 1e4, space, r };
-  }
-
-  /** Total-fit line breaking (Knuth & Plass 1981, as TeX's \linebreak without hyphenation).
-   *  units: [{ w (natural width up to the break), sw (width of the discardable space after it; 0 if none),
-   *            fs (width of stretchable spaces inside the unit), pl, pr (protrusion in pt if the unit starts / ends a
-   *            line), flagged (break after an explicit hyphen or dash) }]; width: the measure.
-   *  → indices of the units that end each line (the last is units.length - 1), or null when no line set fits
-   *  (a unit wider than the measure): then the caller keeps its own breaks. */
-  function totalFit(units, width, o = {}) {
-    const N = units.length;
-    if (!N) return [];
-    const cw = [0], cs = [0];
-    for (const u of units) { cw.push(cw[cw.length - 1] + u.w + u.sw); cs.push(cs[cs.length - 1] + u.sw + (u.fs || 0)); }
-    const passes = [o.pretolerance ?? KP.pretolerance, o.tolerance ?? KP.tolerance, Infinity];
-    for (const tol of passes) {
-      let active = [{ pos: 0, demerits: 0, fit: 2, prev: null, flagged: false, end: -1 }];
-      let done = null;
-      for (let j = 0; j < N && active.length; j++) {
-        const last = j === N - 1, u = units[j], flagged = !last && !!u.flagged;
-        const best = new Map(), dead = new Set();
-        for (const a of active) {
-          const i = a.pos;
-          const W = cw[j] - cw[i] + u.w, S = cs[j] - cs[i] + (u.fs || 0);
-          const L = width + (units[i].pl || 0) + (u.pr || 0);
-          const r = ratio(W, S, L, last);
-          if (r < -1) { dead.add(a); continue; }
-          const b = badness(r);
-          if (b > tol) continue;
-          const pen = flagged ? KP.hyphenpenalty : 0;
-          let d = (KP.linepenalty + b) ** 2 + pen * pen;
-          if (flagged && a.flagged) d += KP.doublehyphendemerits;
-          const fit = r < -0.5 ? 3 : r <= 0.5 ? 2 : r <= 1 ? 1 : 0;
-          if (Math.abs(fit - a.fit) > 1) d += KP.adjdemerits;
-          const total = a.demerits + d, cur = best.get(fit);
-          if (!cur || total < cur.demerits) best.set(fit, { pos: j + 1, demerits: total, fit, prev: a, flagged, end: j });
-        }
-        active = active.filter((a) => !dead.has(a));
-        if (last) { done = [...best.values()].sort((x, y) => x.demerits - y.demerits)[0] || null; break; }
-        active.push(...best.values());
-      }
-      if (done) { const out = []; for (let n = done; n && n.end >= 0; n = n.prev) out.unshift(n.end); return out; }
-    }
-    return null;
-  }
-
-  /** Scripts whose paragraphs are justified by stretching interword spaces (TeX's model): Latin, Greek, Cyrillic, with
-   *  their marks, digits, punctuation and symbols. Everything else keeps the engine's own breaking and stays ragged. */
-  const RE_JUSTIFIABLE = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{M}\p{N}\p{P}\p{Zs}\p{S}​-‍]*$/u;
-  const justifiable = (text) => RE_JUSTIFIABLE.test(text) && /\p{L}/u.test(text);
-
-  PCV.micro = { protrusion, edges, EXPANSION, GLUE, KP, MAX_STRETCH, elasticity, ratio, badness, setLine, totalFit, justifiable };
+  PCV.micro = { protrusion, edges };
 })();
