@@ -437,7 +437,11 @@ check(mcp.jrValid === true && mcp.pdf === 'JVBERi0x' && mcp.annotated >= 5, 'Web
         const cv = d.meta.polyglotcv.cvs[0];
         if (cv) out[k + '-cv'] = JSON.stringify(PCV.model.forExport(PCV.cvs.materialize(d, cv.id)));
       }
-      const d = PCV.app.doc; d.meta.polyglotcv.cvs[0].id = 3; d.meta.polyglotcv.cvs[0].show = { x: 'yes' };
+      // a broken CV record: made here, not taken from whichever sample came last (some samples bring no CV)
+      PCV.app.doc = PCV.model.sample('en');
+      const d = PCV.app.doc, cvId = PCV.cvs.createCV(d, { layout: 'default', locale: 'en-GB' });
+      const bad = d.meta.polyglotcv.cvs.find((c) => c.id === cvId);
+      bad.id = 3; bad.show = { x: 'yes' };
       out.broken = JSON.stringify(d);
       return out;
     });
