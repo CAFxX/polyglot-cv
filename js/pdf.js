@@ -700,7 +700,7 @@
     await layout.render(ctx);
     const pages = ctx.pages, nameText = M.displayName(b);
 
-    if (T.missing) warnings.push('Some characters have no glyph in any available font and were left out of the PDF. Upload a font that covers them under Language & layout.');
+    if (T.missing) warnings.push('Some characters have no glyph in any available font and were left out of the PDF. Upload a font that covers them.');
 
     /* Metadata */
     const title = [nameText, b.label].filter(Boolean).join(' — ') || 'Resume';

@@ -92,7 +92,7 @@ JSON Resume forbids extra keys at the root, but allows them inside `basics`, ins
 
 ## PDF layouts
 
-Choose the layout under *Language & layout → PDF layout*; the PDF tab previews it, and the Export menu has one PDF item per layout (the ZIP contains the selected one). A national form's labels are in that form's language, whatever the resume language. Every layout embeds the five data files and keeps the note listing them at the bottom of the last page.
+Choose the layout in the *This CV* panel (at the end of the form; the *This CV* button in the bar jumps to it) → *Layout*; the PDF tab previews it, and the Export menu has one PDF item per layout (the ZIP contains the selected one). A national form's labels are in that form's language, whatever the resume language. Every layout embeds the five data files and keeps the note listing them at the bottom of the last page.
 
 | Layout | What it follows | Never printed |
 |---|---|---|

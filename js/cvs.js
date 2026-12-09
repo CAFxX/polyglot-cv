@@ -531,6 +531,9 @@
   function stripUnused(m, s) {
     const lay = PCV.layouts && !PCV.layouts[s.layout] ? 'default' : s.layout;
     if (s.showPhoto === false) delete m.basics.image;
+    if (s.addressDetail === 'cityCountry' && U.isObj(m.basics.location)) { // city and country only: no street, postal code, region
+      ['address', 'addressReading', 'postalCode', 'region'].forEach((k) => delete m.basics.location[k]);
+    }
     if (lay === KR && s.blind) { // blind hiring: no 학력사항, and training (nonFormal) rows without their providers
       m.education = (m.education || []).filter((e) => U.isObj(e) && e.level === 'nonFormal');
       m.education.forEach((e) => { delete e.institution; delete e.url; });

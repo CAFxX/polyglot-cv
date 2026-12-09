@@ -875,6 +875,16 @@ test('registry: placement and layout-only settings', () => {
   ['settings.calendar', 'settings.jpOrder', 'settings.blind', 'settings.signature', 'include.veteranNumber'].forEach((k) => assert(!out.includes(k), k + ' hidden on default'));
   assert(ks('thiscv', { layout: 'jp-rirekisho' }).includes('settings.calendar'), 'shown for its layout');
 });
+test('materialize: address detail city + country leaves out street, postal code, region', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en'));
+  doc.basics.location = { address: '12 Example Wharf', postalCode: 'BS1 1AA', city: 'Bristol', region: 'Somerset', countryCode: 'GB' };
+  const id = C.createCV(doc, { layout: 'default', locale: 'en' }), cv = doc.meta.polyglotcv.cvs.find((c) => c.id === id);
+  eq(C.materialize(doc, id).basics.location, doc.basics.location, 'full address: everything');
+  cv.settings.addressDetail = 'cityCountry';
+  eq(C.materialize(doc, id).basics.location, { city: 'Bristol', countryCode: 'GB' }, 'city and country only');
+  eq(C.materialize(doc, null).basics.location, doc.basics.location, 'the master is untouched');
+  eq(doc.basics.location.address, '12 Example Wharf', 'the doc keeps the street');
+});
 test('registry: usedBy, translatable, sensitive', () => {
   const F = PCV.fields;
   eq(F.usedBy('basics.image'), ['default', 'de-lebenslauf', 'jp-rirekisho']);
@@ -1197,9 +1207,12 @@ test('guidance: readings, other-script names and Korean numbers say their form',
   ['basics.nameReading', 'basics.location.addressReading'].forEach((k) => assert(/^[ぁ-ゖー ]+$/.test(ph(k).replace(/^e\.g\. /, '')), k + ': a hiragana placeholder: ' + ph(k)));
   assert(/^[ぁ-ゖー ]+$/.test((part('basics.contactAddress', 'addressReading').placeholder || '').replace(/^e\.g\. /, '')), 'contact address reading placeholder');
   assert(/passport/i.test(F.get('basics.altName').hint) && /order/i.test(F.get('basics.altName').hint), 'name in another script: spelling and order as in the passport');
-  assert(ph('basics.application.veteranNumber') && /digit|hyphen/i.test(F.get('basics.application.veteranNumber').hint), '보훈번호: placeholder and form');
+  const vn = F.get('basics.application.veteranNumber');
+  eq(vn.placeholder, '00-000000', '보훈번호: two digits, hyphen, six digits');
+  assert(/국가유공자증/.test(vn.hint) && /보훈등록증/.test(vn.hint) && /참전유공자/.test(vn.hint) && /longer/i.test(vn.hint), '보훈번호: as printed on the certificate; 참전유공자 numbers are longer');
   const dn = part('basics.application.disability', 'number');
-  assert(dn.placeholder && /digit|hyphen/i.test(dn.hint), '장애인 등록번호: placeholder and form');
+  assert(dn.placeholder && !/\d/.test(dn.placeholder) && /장애인등록증/.test(dn.placeholder), '장애인 등록번호: placeholder without a digit pattern, as printed on the card');
+  assert(/장애인등록증/.test(dn.hint) && !/주민등록번호/.test(dn.hint.replace(/(do not|don’t|never|not)[^.]*주민등록번호[^.]*/i, '')), '장애인 등록번호: the hint does not invite entering a 주민등록번호');
 });
 
 test('guidance: placeholders use reserved, fictitious examples only', () => {

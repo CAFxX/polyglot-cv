@@ -37,17 +37,13 @@
 </header>
 <div class="editing-bar">
   <span id="editing-title" class="editing-title" role="status" aria-live="polite">Editing: Master CV</span>
-  <button id="open-settings" class="btn small" type="button" aria-controls="side-settings" aria-expanded="false" hidden>Layout &amp; language</button>
+  <button id="open-settings" class="btn small" type="button" aria-controls="g-thiscv" hidden>This CV</button>
   <span id="saved" class="saved"></span>
 </div>
 
 <main>
   <section class="side" aria-label="Editor">
     <div id="side-edit" class="side-panel"><form id="editor" onsubmit="return false" autocomplete="off"></form></div>
-    <div id="side-settings" class="side-panel" hidden>
-      <div class="settings-head"><h2 id="settings-title">Layout &amp; language of this CV</h2><button id="close-settings" class="btn small primary" type="button">Done</button></div>
-      <div id="settings"></div>
-    </div>
   </section>
 
   <section class="preview" aria-label="Preview">

@@ -21,8 +21,6 @@ button,input,select,textarea{font:inherit;color:inherit}
 .editing-bar{display:flex;align-items:center;gap:10px;padding:4px 18px;min-height:40px;background:var(--accent-2);border-bottom:1px solid var(--line);font-size:13.5px}
 .editing-title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;unicode-bidi:plaintext}
 .editing-bar .btn{min-height:32px}
-.settings-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-.settings-head h2{flex:1;font-size:15px;margin:0}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);padding:7px 13px;border-radius:8px;cursor:pointer;white-space:nowrap}
 .btn:hover{border-color:#c9c5bd}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -99,12 +97,9 @@ details.item>.grid{padding:4px 10px 12px}
 .photo input[type=url]{flex:1;min-width:160px}
 .photo-prev{width:40px;height:40px;object-fit:cover;border-radius:6px;background:var(--bg)}
 .photo-prev:not([src]){visibility:hidden}
-#settings h3{font-size:14px;margin:22px 0 6px}
 .order{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
 .order li{display:flex;gap:6px;align-items:center}
 .order input[type=text]{flex:1;border:1px solid var(--line);border-radius:7px;padding:5px 8px}
-#settings details{margin-top:12px}
-#settings details summary{cursor:pointer;color:var(--muted)}
 #json-edit{width:100%;height:min(60vh,640px);font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
 #json-status.ok{color:#2e7d4f}#json-status.bad{color:var(--danger)}
 #toasts{position:fixed;inset-block-end:16px;inset-inline-end:16px;display:flex;flex-direction:column;gap:8px;z-index:50}
@@ -188,7 +183,6 @@ details.item>details.more{margin:0 10px 10px;border-top:1px dashed var(--line)}
 details.item>details.more>summary{padding:6px 0;cursor:pointer;font-size:13px;color:var(--muted,#666)}
 .field.disabled label,.field.disabled input,.field.disabled select{opacity:.5}
 .field small.unused{color:var(--muted);font-style:italic}
-#settings h3.wide{grid-column:1/-1;margin:14px 0 0;font-size:13px}
 #welcome{border:0;border-radius:14px;padding:24px 26px 18px;max-width:460px;width:calc(100vw - 32px);box-shadow:0 24px 60px rgba(0,0,0,.25)}
 #welcome::backdrop{background:rgba(20,24,30,.35)}
 #welcome h2{margin:0 0 12px;font-size:20px}
@@ -247,3 +241,18 @@ details.item>summary{flex-wrap:wrap}
 li.bullet:focus-within>.cv-reveal,li.bullet:hover>.cv-reveal{display:inline-flex}
 .linkbtn.reveal{gap:6px;margin-block:0}
 .linkbtn .effect{color:var(--muted);text-decoration:none;font-size:11.5px}
+
+/* the "This CV" panel and the master's language */
+.master-lang{margin-bottom:10px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.thiscv .field input:not([type=checkbox]):not([type=radio]),.thiscv .field select{min-height:44px}
+.thiscv .field.check label{min-height:44px}
+.thiscv input[type=color]{min-height:44px;min-inline-size:64px;padding:2px}
+.thiscv details.more{grid-column:1/-1}
+.thiscv details.more>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;color:var(--muted)}
+.thiscv details.more>.grid{margin-top:6px}
+.thiscv .splits{border:0;padding:0;margin:6px 0 0}
+.thiscv .splits legend{font-size:12.5px;color:var(--muted);font-weight:600;padding:0}
+.field small.field-error:not(:empty){color:var(--danger);font-weight:600}
+.field small.field-error:not(:empty)::before{content:"\26A0\00a0"}
+.master-lang input{min-height:44px}
+#open-settings{min-height:44px}

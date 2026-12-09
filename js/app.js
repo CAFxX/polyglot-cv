@@ -1,5 +1,5 @@
 /* App shell around the document (js/cvs.js): state { doc, activeCv }, header (CV switcher, ⋯, Export), import and
- * backup, preview tabs, a CV's settings. Everything shown or exported is current() = the active CV (the master when
+ * backup, preview tabs. Everything shown or exported is current() = the active CV (the master when
  * none) materialised to plain JSON Resume; the form (js/editor.js) shows the active CV and edits the master. */
 (function () {
   'use strict';
@@ -108,7 +108,7 @@
 
   /* ---------- change handling ---------- */
   let saveT, previewT, pdfT, pdfDirty = true;
-  /** The doc was edited in place (form, settings): new entries get ids, views follow. */
+  /** The doc was edited in place (form): new entries get ids, views follow. */
   function changed(structural) {
     cur = null; C.ensureIds(doc);
     if (structural) renderEditor();
@@ -122,7 +122,6 @@
   function refreshAll() {
     cur = null; pdfDirty = true;
     renderBar(); renderEditor(); renderPreview(); save();
-    if (settingsOpen) { if (activeRecord()) renderSettings(); else openSettings(false); }
     clearTimeout(pdfT);
     if (activeTab === 'pdf') renderPDF();
     if (activeTab === 'formats') renderFormat();
@@ -162,7 +161,7 @@
     });
   }
   const field = (label, el, hint) => h('div', { class: 'field' }, h('label', { for: el.id }, label), el, hint ? h('small', null, hint) : null);
-  const canonLocale = (v) => { try { return Intl.getCanonicalLocales(v.trim())[0] || null; } catch (e) { return null; } };
+  const canonLocale = PCV.editor.localeTag; // a language code we know a name for, else null
 
   /* ---------- the bar ("Editing: …") and the CV switcher ---------- */
   function renderBar() {
@@ -223,73 +222,8 @@
 
   /* ---------- side: the form (the master or the active CV; typing edits the master) and the CV's settings ---------- */
   function renderEditor() { PCV.editor.render($('#editor'), { doc, cvId: activeCv, lang: document.documentElement.lang || 'en' }, changed); }
-  let settingsOpen = false;
-  function openSettings(open) {
-    settingsOpen = !!open && !!activeRecord();
-    $('#side-settings').hidden = !settingsOpen; $('#side-edit').hidden = settingsOpen;
-    $('#open-settings').setAttribute('aria-expanded', String(settingsOpen));
-    if (settingsOpen) { showPane('edit'); renderSettings(); $('#close-settings').focus(); }
-  }
-  $('#open-settings').addEventListener('click', () => openSettings(!settingsOpen));
-  $('#close-settings').addEventListener('click', () => { openSettings(false); $('#open-settings').focus(); });
-
-  /* A CV's settings (until its "This CV" panel exists): language, direction, paper, accent, photo, layout and its options,
-   * sections and headings. */
-  function renderSettings() {
-    const s = activeRecord().settings, root = $('#settings'), base = PCV.i18n.baseLabels(s.locale);
-    root.innerHTML = '';
-    const set = (k, v, structural) => { s[k] = v; changed(k === 'layout'); if (structural) renderSettings(); }; // layout: the form enables other fields
-    const loc = h('input', { id: 'set-locale', list: 'locales', value: s.locale || '', placeholder: 'BCP 47, e.g. pt-BR', onchange: (e) => {
-      const v = canonLocale(e.target.value);
-      if (v) set('locale', v, true); else { toast('Not a valid BCP 47 language tag: ' + e.target.value, 'error'); e.target.value = s.locale; }
-    } });
-    root.append(
-      h('div', { class: 'grid' },
-        h('div', { class: 'field' }, h('label', { for: 'set-locale' }, 'Language & region of this CV'), loc,
-          h('small', null, `${dn(s.locale || 'en')} — dates, numbers, country and language names follow this locale. ${PCV.i18n.hasBuiltIn(s.locale) ? 'Built-in headings available.' : 'No built-in headings for this language yet: type your own below.'}`)),
-        h('div', { class: 'field' }, h('label', { for: 'set-dir' }, 'Text direction'), (() => { const el = h('select', { id: 'set-dir', onchange: (e) => set('direction', e.target.value) }, h('option', { value: 'auto' }, `Automatic (${U.dirOf(s.locale, 'auto').toUpperCase()})`), h('option', { value: 'ltr' }, 'Left to right'), h('option', { value: 'rtl' }, 'Right to left')); el.value = s.direction || 'auto'; return el; })()),
-        h('div', { class: 'field' }, h('label', { for: 'set-paper' }, 'Paper'), (() => { const el = h('select', { id: 'set-paper', onchange: (e) => set('paper', e.target.value) }, h('option', { value: 'A4' }, 'A4 (210 × 297 mm)'), h('option', { value: 'Letter' }, 'US Letter (8.5 × 11 in)')); el.value = s.paper || 'A4'; return el; })()),
-        h('div', { class: 'field' }, h('label', { for: 'set-accent' }, 'Accent colour'), h('input', { id: 'set-accent', type: 'color', value: s.accent || '#1f5f6b', oninput: (e) => set('accent', e.target.value) })),
-        h('div', { class: 'field check' }, h('label', null, (() => { const c = h('input', { type: 'checkbox', onchange: (e) => set('showPhoto', e.target.checked) }); c.checked = s.showPhoto !== false; return c; })(), ' Show photo (if one is set)')),
-        ...layoutSettings(s, set),
-      ),
-      h('h3', null, 'Sections & headings'),
-      h('p', { class: 'hint' }, 'Reorder, hide, or rename any heading. Empty = built-in heading for the CV’s language.'),
-      h('ol', { class: 'order' }, s.order.map((k, i) => h('li', null,
-        (() => { const c = h('input', { type: 'checkbox', title: 'Show this section', 'aria-label': 'Show ' + k, onchange: (e) => { s.hidden = (s.hidden || []).filter((x) => x !== k); if (!e.target.checked) s.hidden.push(k); changed(false); } }); c.checked = !(s.hidden || []).includes(k); return c; })(),
-        h('input', { type: 'text', value: (s.headings || {})[k] || '', placeholder: base[k], 'aria-label': 'Heading for ' + k, oninput: (e) => { s.headings = s.headings || {}; if (e.target.value.trim()) s.headings[k] = e.target.value; else delete s.headings[k]; changed(false); } }),
-        h('button', { type: 'button', class: 'icon', disabled: i === 0, 'aria-label': 'Move up', onclick: () => { [s.order[i - 1], s.order[i]] = [s.order[i], s.order[i - 1]]; changed(false); renderSettings(); } }, '↑'),
-        h('button', { type: 'button', class: 'icon', disabled: i === s.order.length - 1, 'aria-label': 'Move down', onclick: () => { [s.order[i + 1], s.order[i]] = [s.order[i], s.order[i + 1]]; changed(false); renderSettings(); } }, '↓')))),
-      h('details', null, h('summary', null, 'Other labels (present, native, CEFR, page…)'), h('div', { class: 'grid' },
-        ['present', 'native', 'listening', 'reading', 'spokenInteraction', 'spokenProduction', 'writing', 'courses', 'grade', 'page', 'embedded'].map((k) => h('div', { class: 'field' + (k === 'embedded' ? ' wide' : '') }, h('label', null, k), h('input', { type: 'text', value: (s.headings || {})[k] || '', placeholder: base[k], oninput: (e) => { s.headings = s.headings || {}; if (e.target.value.trim()) s.headings[k] = e.target.value; else delete s.headings[k]; changed(false); } }))))),
-    );
-  }
-
-  /** "PDF layout" select (the CV's layout) and the settings of the selected national form. */
-  function layoutSettings(s, set) {
-    const id = PCV.layouts[s.layout] ? s.layout : 'default', lay = PCV.layouts[id];
-    const sel = h('select', { id: 'set-layout', onchange: (e) => set('layout', e.target.value, true) }, Object.values(PCV.layouts).map((l) => h('option', { value: l.id }, l.label)));
-    sel.value = id;
-    const out = [h('div', { class: 'field wide' }, h('label', { for: 'set-layout' }, 'PDF layout'), sel, h('small', null, lay.description || 'One column in the CV’s language; mirrored for right-to-left scripts.'))];
-    // Layout-specific settings are always listed; those the selected layout doesn't use are disabled, with a note.
-    const usedBy = (ids) => ids.includes(id);
-    const note = (ids) => (usedBy(ids) ? null : h('small', { class: 'unused' }, 'Used by: ' + ids.map(layoutLabel).join(', ')));
-    const wrap = (ids, el, hint) => { const f = h('div', { class: 'field' + (usedBy(ids) ? '' : ' disabled') }, ...el, hint && usedBy(ids) ? h('small', null, hint) : null, note(ids)); if (!usedBy(ids)) f.querySelectorAll('input,select').forEach((x) => { x.disabled = true; }); return f; };
-    const text = (ids, k, label, placeholder, hint) => wrap(ids, [h('label', { for: 'set-' + k }, label), h('input', { id: 'set-' + k, type: 'text', value: s[k] || '', placeholder, oninput: (e) => set(k, e.target.value.trim()) })], hint);
-    const choice = (ids, k, label, opts) => { const el = h('select', { id: 'set-' + k, onchange: (e) => set(k, e.target.value) }, opts.map(([v, t]) => h('option', { value: v }, t))); el.value = s[k] || opts[0][0]; return wrap(ids, [h('label', { for: 'set-' + k }, label), el]); };
-    const check = (ids, k, label, def) => { const c = h('input', { id: 'set-' + k, type: 'checkbox', onchange: (e) => set(k, e.target.checked) }); c.checked = s[k] == null ? def : !!s[k]; const f = wrap(ids, [h('label', null, c, ' ' + label)]); f.classList.add('check'); return f; };
-    const JP = ['jp-rirekisho', 'jp-shokumu'];
-    out.push(
-      h('h3', { class: 'wide' }, 'Form-specific settings'),
-      text(['jp-rirekisho', 'jp-shokumu', 'kr-standard', 'de-lebenslauf'], 'documentDate', 'Date on the document', 'YYYY-MM-DD (empty = today)', 'The date printed on the 履歴書 (年月日現在), the 職務経歴書 and the German signature line; on the Korean form, the date up to which ongoing jobs are counted.'),
-      choice(JP, 'calendar', 'Years', [['gregorian', 'Western (2026年)'], ['japanese', 'Japanese era (令和8年)']]),
-      choice(['jp-shokumu'], 'jpOrder', 'Format of 職務経歴', [['chronological', 'Oldest first (編年体式)'], ['reverse', 'Newest first (逆編年体式)'], ['career', 'By kind of work (キャリア式)']]),
-      check(['kr-standard'], 'blind', 'Blind hiring (블라인드 채용): leave out the education section (학력사항)', false),
-      check(['de-lebenslauf'], 'signature', 'Ort, Datum and signature line', true),
-      text(['de-lebenslauf'], 'signaturePlace', 'Place (Ort)', 'e.g. Köln', 'Typed by you; never taken from your address.'),
-    );
-    return out;
-  }
+  /** The "This CV" button of the bar: opens the panel at the end of the form and moves to its first setting. */
+  $('#open-settings').addEventListener('click', () => { showPane('edit'); PCV.editor.reveal('settings.layout'); });
 
   /* ---------- preview tabs ---------- */
   let activeTab = 'page';

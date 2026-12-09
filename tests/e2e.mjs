@@ -609,22 +609,79 @@ check(await page.locator('#export-menu').isHidden(), 'Escape closes the export m
 await page.click('[data-tab="pdf"]');
 await page.waitForFunction(() => /page/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 30000 });
 check(/5 data files embedded/.test(await page.locator('#pdf-status').innerText()), 'PDF tab renders: ' + await page.locator('#pdf-status').innerText());
-{ // the CV's settings (layout) drive the PDF tab
+{ // the "This CV" panel: its settings drive the PDF tab
+  check(await page.locator('#g-thiscv').count() === 1 && await page.locator('#g-thiscv > summary').innerText().then((t) => /This CV/.test(t)), 'a CV view has the "This CV" panel');
+  check(await page.locator('#editor #g-thiscv').evaluate((el) => el === el.parentElement.lastElementChild || el.nextElementSibling.tagName === 'DATALIST'), 'the panel closes the form (spec item 8)');
   await page.click('#open-settings');
-  const before = await page.locator('#pdf-open').getAttribute('href');
-  await page.selectOption('#set-layout', 'jp-rirekisho');
-  check(await page.locator('#set-calendar').count() === 1 && await page.locator('#set-documentDate').count() === 1, 'choosing the 履歴書 layout shows its settings (date, calendar)');
-  await page.waitForFunction((b) => document.querySelector('#pdf-open').getAttribute('href') !== b && /page/.test(document.querySelector('#pdf-status').textContent), before, { timeout: 30000 }).catch(() => {});
-  const bytes = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(document.querySelector('#pdf-open').href)).arrayBuffer())));
-  writeFileSync(join(out, 'preview-rirekisho.pdf'), Buffer.from(bytes));
-  check(/履歴書/.test(squash(pdfText(join(out, 'preview-rirekisho.pdf')))) && await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.layout) === 'jp-rirekisho', 'PDF tab preview follows the CV’s layout');
-  await page.selectOption('#set-layout', 'default');
-  check(await page.locator('#set-calendar').isDisabled() && await page.locator('#set-documentDate').isDisabled() && /Used by/.test(await page.locator('#settings').textContent()), 'form-specific settings are disabled (with a note) for the default layout');
-  await page.selectOption('#set-layout', 'jp-rirekisho');
-  check(await page.locator('#set-calendar').isEnabled() && await page.locator('#set-jpOrder').isDisabled() && await page.locator('#set-blind').isDisabled(), 'the 履歴書 enables its own settings only');
-  await page.selectOption('#set-layout', 'default');
-  await page.click('#close-settings');
-  check(await page.locator('#editor').isVisible(), 'Done returns to the form');
+  check(await page.locator('#g-thiscv').evaluate((el) => el.open) && await page.evaluate(() => document.activeElement.id) === 'f-settings-layout', 'the "This CV" button opens the panel and focuses its first setting');
+  const pdfNow = async (name, prev) => {
+    await page.waitForFunction((b) => document.querySelector('#pdf-open').getAttribute('href') !== b && /page/.test(document.querySelector('#pdf-status').textContent), prev, { timeout: 30000 }).catch(() => {});
+    const bytes = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(document.querySelector('#pdf-open').href)).arrayBuffer())));
+    writeFileSync(join(out, name), Buffer.from(bytes));
+    return squash(pdfText(join(out, name)));
+  };
+  const href = () => page.locator('#pdf-open').getAttribute('href');
+  const before = await href();
+  await page.selectOption('#f-settings-layout', 'jp-rirekisho');
+  check(await page.locator('#f-settings-calendar').count() === 1 && await page.locator('#f-settings-documentDate').count() === 1, 'choosing the 履歴書 layout shows its options (date, calendar)');
+  check(await page.locator('#f-settings-paper').count() === 0 && await page.locator('#f-settings-jpOrder').count() === 0 && await page.locator('#f-settings-blind').count() === 0, 'paper (Default layout only) and the other forms’ options are absent for the 履歴書');
+  check(/履歴書/.test(await pdfNow('preview-rirekisho.pdf', before)) && await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.layout) === 'jp-rirekisho', 'PDF tab preview follows the CV’s layout: 履歴書');
+  await page.selectOption('#f-settings-layout', 'default');
+  check(await page.locator('#f-settings-paper').count() === 1 && await page.locator('#f-settings-calendar').count() === 0, 'the Default layout shows paper and none of the 履歴書 options');
+  const order = await page.evaluate(() => [...document.querySelectorAll('#g-thiscv [data-key]')].map((e) => e.dataset.key).join(' '));
+  check(order === 'settings.layout settings.locale settings.paper settings.accent settings.primaryName settings.addressDetail settings.direction settings.headings', 'panel contents in the spec order: ' + order);
+  // the address: full, then city and country only
+  let h0 = await href();
+  await page.evaluate(() => { const d = window.PCV.app.doc; d.basics.location = { address: '12 Example Wharf', city: 'Bristol', postalCode: 'BS1 1AA', countryCode: 'GB' }; window.PCV.app.refresh(); });
+  const full = await pdfNow('addr-full.pdf', h0);
+  check(/ExampleWharf/.test(full) && /Bristol/.test(full), 'full address: the street is printed');
+  h0 = await href();
+  await page.selectOption('#f-settings-addressDetail', 'cityCountry');
+  const cc = await pdfNow('addr-city.pdf', h0);
+  check(!/ExampleWharf/.test(cc) && !/BS11AA/.test(cc) && /Bristol/.test(cc), 'city and country: no street or postal code in the CV’s PDF');
+  check(/Bristol/.test(await page.locator('.printed-as').innerText()) && !/Example Wharf/.test(await page.locator('.printed-as').innerText()), '"Printed as" follows the address detail');
+  check(JSON.stringify(await page.evaluate(() => window.PCV.app.master.basics.location)) === JSON.stringify({ address: '12 Example Wharf', city: 'Bristol', postalCode: 'BS1 1AA', countryCode: 'GB' }), 'the master keeps the full address');
+  await page.selectOption('#f-settings-addressDetail', 'full');
+  // language: a code, its name, a refusal for what is not a code
+  await page.fill('#f-settings-locale', 'portuguese'); await page.keyboard.press('Tab');
+  check(/not a language code/.test(await page.locator('#f-settings-locale-err').innerText()) && await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.locale) === 'fr', 'an unknown language code is refused, not guessed');
+  await page.fill('#f-settings-locale', 'pt-br'); await page.keyboard.press('Tab');
+  check(await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.locale) === 'pt-BR' && /Portuguese/.test(await page.locator('#f-settings-locale-name').innerText()), 'a language code is canonicalised and shown with its name: ' + await page.locator('#f-settings-locale-name').innerText());
+  await page.fill('#f-settings-locale', 'fr'); await page.keyboard.press('Tab');
+  // advanced fold: direction and labels
+  check(await page.locator('#g-thiscv-more').evaluate((el) => !el.open), 'direction and labels sit in a closed Advanced fold');
+  await page.click('#g-thiscv-more > summary');
+  await page.selectOption('#f-settings-direction', 'rtl');
+  check(await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.direction) === 'rtl', 'text direction is a CV setting');
+  await page.selectOption('#f-settings-direction', 'auto');
+  await page.fill('#f-settings-headings-present', 'jusqu’à ce jour');
+  check(await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.headings.present) === 'jusqu’à ce jour', 'labels are editable per CV');
+  await page.fill('#f-settings-headings-present', '');
+  await page.evaluate(() => { const d = window.PCV.app.doc; delete d.basics.location; window.PCV.app.refresh(); });
+  // primary name: the CV's own choice, and a split chosen here is this CV's own
+  await page.evaluate(() => { const d = window.PCV.app.doc; d.basics.name = 'Ngũgĩ wa Thiong’o'; d.basics.altName = 'Ngugi Wa Thiongo'; window.PCV.app.refresh(); });
+  await page.selectOption('#f-settings-primaryName', 'altName');
+  await page.waitForFunction(() => document.querySelector('#page h1').textContent === 'Ngugi Wa Thiongo', null, { timeout: 3000 }).catch(() => {});
+  check(await page.locator('#page h1').innerText() === 'Ngugi Wa Thiongo', 'the primary name “name in another script” is printed as the name');
+  await page.locator('#f-thiscv-splits input[type=radio]').nth(2).check();
+  const own = await page.evaluate(() => { const a = window.PCV.app, c = a.doc.meta.polyglotcv.cvs.find((x) => x.id === a.activeCv); return { cv: c.nameSplit, master: a.doc.meta.polyglotcv.nameSplit || null, parts: [a.model.basics.givenName, a.model.basics.familyName] }; });
+  check(own.cv.altName && own.cv.altName.family && !own.master && own.parts[0] && own.parts[1], 'choosing a split in the panel gives this CV its own split (the master has none): ' + JSON.stringify(own));
+  await page.locator('#f-thiscv-split-inherit').check();
+  check(await page.evaluate(() => { const a = window.PCV.app; return !('altName' in a.doc.meta.polyglotcv.cvs.find((x) => x.id === a.activeCv).nameSplit); }), '“Same as the master’s choice” removes the CV’s own split');
+  await page.selectOption('#f-settings-primaryName', 'name');
+  // include switches share cv.include with the Sensitive group
+  await page.evaluate(() => { const d = window.PCV.app.doc; d.basics.application = Object.assign(d.basics.application || {}, { veteranNumber: '12-345678' }); window.PCV.app.refresh(); });
+  await page.selectOption('#f-settings-layout', 'kr-standard');
+  await page.click('#g-sensitive > summary').catch(() => {});
+  if (!await page.locator('#g-sensitive').evaluate((el) => el.open)) await page.click('#g-sensitive > summary');
+  const sw = '#f-thiscv-include-veteranNumber', sw2 = '#f-include-veteranNumber';
+  check(await page.locator(sw).count() === 1 && await page.locator(sw2).count() === 1 && !await page.locator(sw).isChecked() && !await page.locator(sw2).isChecked(), 'include switches for sensitive data: in the panel and in Sensitive, off by default');
+  await page.locator(sw).check();
+  check(await page.locator(sw2).isChecked() && await page.evaluate(() => { const a = window.PCV.app; return a.doc.meta.polyglotcv.cvs.find((x) => x.id === a.activeCv).include.veteranNumber === true && a.model.basics.application.veteranNumber === '12-345678'; }), 'the panel switch turns the Sensitive switch on and the CV prints it');
+  await page.locator(sw2).uncheck();
+  check(!await page.locator(sw).isChecked() && await page.evaluate(() => !('veteranNumber' in (window.PCV.app.model.basics.application || {}))), 'the Sensitive switch turns the panel switch off and the CV stops printing it');
+  await page.selectOption('#f-settings-layout', 'default');
+  await page.evaluate(() => { const d = window.PCV.app.doc; delete d.basics.application.veteranNumber; delete d.basics.altName; window.PCV.app.refresh(); });
 }
 // a 履歴書 CV: its PDF export uses that layout
 await page.click('#switcher-btn');
@@ -667,7 +724,14 @@ check(/^Master CV/.test(sw1[0]) && titles.every((t, i) => sw1[i + 1].startsWith(
   await answer('Delete');
   const after = await cvsNow();
   check(after.list.length === n0 && after.active === null && after.master === before.master && await editing() === 'Editing: Master CV', 'Delete removes the CV, shows the master and leaves it untouched');
-  check(await page.locator('#open-settings').isHidden(), 'the master has no CV settings');
+  check(await page.locator('#open-settings').isHidden() && await page.locator('#g-thiscv').count() === 0, 'the master has no "This CV" panel');
+  check(await page.locator('#f-meta-locale').count() === 1, 'the master view has a language control');
+  const ml = await page.evaluate(() => window.PCV.app.doc.meta.polyglotcv.locale);
+  await page.fill('#f-meta-locale', 'klingonish'); await page.keyboard.press('Tab');
+  check(/not a language code/.test(await page.locator('#f-meta-locale-err').innerText()) && await page.evaluate(() => window.PCV.app.doc.meta.polyglotcv.locale) === ml, 'the master’s language: an unknown code is refused');
+  await page.fill('#f-meta-locale', 'en-gb'); await page.keyboard.press('Tab');
+  check(await page.evaluate(() => window.PCV.app.doc.meta.polyglotcv.locale) === 'en-GB' && /English/.test(await page.locator('#f-meta-locale-name').innerText()), 'the master’s language is set: a canonical code with its name');
+  await page.fill('#f-meta-locale', ml); await page.keyboard.press('Tab');
 }
 // ⋯: Import, Back up everything, Samples, Edit source (JSON), About & agents
 await page.click('#more-btn');

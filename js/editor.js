@@ -475,6 +475,142 @@
     return box;
   }
 
+  /* ---------- the "This CV" panel (derived CVs) and the master's language ---------- */
+  /** The canonical BCP 47 tag of what was typed, or null when it is not a language we know a name for (never guessed). */
+  function localeTag(v) {
+    try {
+      const tag = Intl.getCanonicalLocales(String(v).trim())[0];
+      return tag && new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' }).of(tag) ? tag : null;
+    } catch (e) { return null; }
+  }
+  /** The name of a language tag in the UI language. */
+  function localeName(tag) {
+    try { return new Intl.DisplayNames([ctx.lang, 'en'], { type: 'language', fallback: 'none' }).of(tag) || ''; } catch (e) { return ''; }
+  }
+  /** A language field: a BCP 47 code typed or picked from the suggestions (their names shown), with the language's name
+   * under it. A value that is not a known code is refused with a message and not stored. */
+  function localePicker(fd, id, path, get, set) {
+    const info = h('small', { class: 'locale-name', id: id + '-name', 'aria-live': 'polite' });
+    const err = h('small', { class: 'field-error', id: id + '-err', 'aria-live': 'assertive' });
+    const name = (tag) => { const n = localeName(tag); return n ? `${n} (${tag})` : tag; };
+    const show = (tag) => { info.textContent = tag ? name(tag) + (PCV.i18n.hasBuiltIn(tag) ? '' : ' — no built-in headings for this language yet: type your own (section headings; Advanced → Labels).') : ''; };
+    const el = h('input', { id, type: 'text', list: 'locales', dir: 'ltr', autocomplete: 'off', spellcheck: 'false', placeholder: fd.placeholder,
+      oninput: () => { err.textContent = ''; el.removeAttribute('aria-invalid'); },
+      onchange: (e) => {
+        const tag = localeTag(e.target.value);
+        if (!tag) { err.textContent = `“${e.target.value.trim()}” is not a language code. Use a code such as en-GB, ja or de-CH; the suggestions show each language’s name.`; el.setAttribute('aria-invalid', 'true'); return; }
+        e.target.value = tag; show(tag);
+        if (tag !== get()) set(tag);
+      } });
+    el.value = get() || ''; show(get());
+    const w = wrapper(fd, id, path, [h('label', { for: id }, fd.label), el, info, err]);
+    describe(el, info.id, true); describe(el, err.id, true);
+    return w;
+  }
+  /** The master's own language (its text is written in it); in the master view, above the groups. */
+  function masterLanguage() {
+    const fd = { key: 'meta.polyglotcv.locale', label: 'Language of the master CV', scope: 'master', placeholder: 'en-GB',
+      hint: 'The language your master text is written in, as a language code (e.g. en-GB, ja, pt-BR). A CV in another language shows this text until you translate it there.' };
+    const ms = ctx.doc.meta.polyglotcv;
+    return h('div', { class: 'master-lang' }, localePicker(fd, 'f-meta-locale', fd.key, () => ms.locale || '', (v) => { ms.locale = v; changed(true); }));
+  }
+
+  /** Sets this CV's include switch for sensitive data and keeps every switch for it (here and in Sensitive) in step. */
+  function setInclude(k, v) {
+    ctx.cv.include[k] = v;
+    if (lastView) lastView.root.querySelectorAll(`input[data-include="${k}"]`).forEach((c) => { c.checked = v; });
+    changed(false);
+  }
+  const includeSwitch = (fd, k, id, label) => {
+    const w = checkField(fd, { get: () => ctx.cv.include[k] === true }, id, 'include.' + k, label, (v) => setInclude(k, v));
+    w.querySelector('input[type=checkbox]').setAttribute('data-include', k);
+    return w;
+  };
+
+  /** Primary name of this CV (the name or the name in another script) and the family-name choice for it: choosing a split
+   * here gives this CV its own choice; "the master's choice" removes it. */
+  function primaryNameField(fd) {
+    const cv = ctx.cv, b = ctx.doc.basics || {}, id = idOf(fd.key);
+    const name = String(b.name || '').trim(), alt = typeof b.altName === 'string' ? b.altName.trim() : '';
+    const which = cv.primaryName === 'altName' && alt ? 'altName' : 'name', text = which === 'altName' ? alt : name;
+    const sel = h('select', { id, onchange: (e) => { cv.primaryName = e.target.value; changed(true); } },
+      h('option', { value: 'name' }, 'Name' + (name ? ' — ' + name : '')),
+      h('option', { value: 'altName', disabled: !alt }, 'Name in another script' + (alt ? ' — ' + alt : ' (none entered yet)')));
+    sel.value = which;
+    sel.querySelectorAll('option').forEach((o) => { o.setAttribute('dir', 'auto'); });
+    const kids = [h('label', { for: id }, fd.label), sel];
+    const own = U.isObj(cv.nameSplit) ? cv.nameSplit[which] : undefined, splits = text ? N.splits(text, ctx.cv.settings.locale) : [];
+    if (text) {
+      const pick = (v) => {
+        cv.nameSplit = U.isObj(cv.nameSplit) ? cv.nameSplit : {};
+        if (v === 'inherit') delete cv.nameSplit[which]; else cv.nameSplit[which] = v === 'none' ? 'none' : splits[Number(v)];
+        changed(true);
+      };
+      const opt = (value, checked, kids2) => h('label', { class: 'split-opt', dir: 'auto' },
+        h('input', { type: 'radio', name: 'thiscv-split', id: 'f-thiscv-split-' + value, value, checked, onchange: (e) => { if (e.target.checked) pick(value); } }), h('span', null, kids2));
+      const same = (x) => U.isObj(own) && x.side === own.side && x.family === own.family && x.given === own.given;
+      const opts = [opt('inherit', own == null, 'Same as the master’s choice')];
+      if (own === 'custom') opts.push(opt('custom', true, 'Custom split, kept as stored'));
+      splits.forEach((x, i) => opts.push(opt(String(i), same(x), familyGiven(x.family, x.given))));
+      opts.push(opt('none', own === 'none', 'No family name'));
+      kids.push(h('fieldset', { class: 'splits', id: 'f-thiscv-splits' }, h('legend', null, 'Family name in this CV (surname as on your ID)'), opts,
+        h('small', null, 'Choosing here gives this CV its own choice; the master and your other CVs keep theirs.')));
+    } else kids.push(h('small', null, 'Enter your name above to choose its family name.'));
+    if (cv.primaryName === 'altName' && !alt) kids.push(h('small', { class: 'unused' }, 'No name in another script yet: the name is printed.'));
+    return wrapper(fd, id, fd.key, kids, 'wide');
+  }
+
+  const LABEL_NAMES = [['present', 'Present (ongoing)'], ['native', 'Native'], ['listening', 'Listening'], ['reading', 'Reading'], ['spokenInteraction', 'Spoken interaction'],
+    ['spokenProduction', 'Spoken production'], ['writing', 'Writing'], ['courses', 'Courses'], ['grade', 'Grade'], ['page', 'Page'], ['embedded', 'Note about embedded files']];
+  /** The CV's labels other than section headings (those are edited in each section): empty = the built-in one. */
+  function labelsField(fd) {
+    const s = ctx.cv.settings, base = PCV.i18n.baseLabels(s.locale), idBase = idOf(fd.key);
+    const inputs = LABEL_NAMES.map(([k, name]) => {
+      const id = idBase + '-' + k;
+      return h('div', { class: 'field' + (k === 'embedded' ? ' wide' : '') }, h('label', { for: id }, name),
+        h('input', { id, type: 'text', dir: 'auto', placeholder: base[k], value: (s.headings || {})[k] || '', oninput: (e) => {
+          s.headings = U.isObj(s.headings) ? s.headings : {};
+          if (e.target.value.trim()) s.headings[k] = e.target.value; else delete s.headings[k];
+          changed(false);
+        } }));
+    });
+    return h('div', { class: 'parts wide', 'data-key': fd.key }, partsTitle(fd, idBase), h('div', { class: 'grid' }, inputs));
+  }
+
+  /** The "This CV" group: this CV's layout, language and options; hidden options are those its layout does not use. */
+  function thisCvGroup() {
+    const cv = ctx.cv, s = cv.settings, lay = PCV.layouts[s.layout] ? s.layout : 'default';
+    const defs = { layout: 'default', calendar: 'gregorian', jpOrder: 'chronological', paper: 'A4', direction: 'auto', addressDetail: 'full', accent: PCV.model.defaults().accent, signature: true, blind: false };
+    const bind2 = (k, structural) => ({ get: () => (s[k] == null ? defs[k] : s[k]), set: (v) => { s[k] = v; changed(!!structural); } });
+    const shown = F.forGroup('thiscv', { layout: lay });
+    const mk = (fd) => {
+      const k = fd.key.split('.')[1], id = idOf(fd.key);
+      if (fd.key.startsWith('include.')) return includeSwitch(fd, fd.key.slice(8), 'f-thiscv-include-' + fd.key.slice(8), fd.label);
+      if (fd.key === 'settings.locale') return localePicker(fd, id, fd.key, () => s.locale || '', (v) => { s.locale = v; changed(true); });
+      if (fd.key === 'settings.primaryName') return primaryNameField(fd);
+      if (fd.key === 'settings.headings') return labelsField(fd);
+      if (fd.key === 'settings.layout') {
+        const el = h('select', { id, onchange: (e) => { s.layout = e.target.value; changed(true); } }, Object.values(PCV.layouts).map((l) => h('option', { value: l.id }, l.label)));
+        el.value = lay;
+        const d = h('small', { id: id + '-desc', class: 'layout-desc' }, PCV.layouts[lay].description || 'One column in the CV’s language; mirrored for right-to-left scripts.');
+        const w = wrapper(Object.assign({}, fd, { wide: true }), id, fd.key, [h('label', { for: id }, fd.label), el, d]);
+        describe(el, d.id, true);
+        return w;
+      }
+      if (fd.type === 'check') return checkField(fd, bind2(k), id, fd.key);
+      if (fd.type === 'color') return wrapper(fd, id, fd.key, [h('label', { for: id }, fd.label), h('input', { id, type: 'color', value: bind2(k).get(), oninput: (e) => bind2(k).set(e.target.value) })]);
+      const f2 = k === 'direction' ? Object.assign({}, fd, { options: [['auto', `Automatic (${U.dirOf(s.locale, 'auto').toUpperCase()})`], ...fd.options.slice(1)] }) : fd;
+      const b = k === 'documentDate' || k === 'signaturePlace' ? { get: () => s[k], set: (v) => { s[k] = v.trim(); changed(false); } } : bind2(k);
+      return wrapper(fd, id, fd.key, [h('label', { for: id }, fd.label), textControl(f2, b, id)]);
+    };
+    const main = shown.filter((f) => !f.advanced).map(mk), adv = shown.filter((f) => f.advanced).map(mk);
+    const mkey = viewKey() + ':thiscv-more';
+    const more = h('details', { class: 'more', id: 'g-thiscv-more', open: !!openGroups.get(mkey), ontoggle: (e) => openGroups.set(mkey, e.target.open) }, h('summary', null, 'Advanced: text direction, labels'), h('div', { class: 'grid' }, adv));
+    const body = h('div', { class: 'grid thiscv' }, main, more);
+    return group('thiscv', 'This CV', body, false,
+      h('span', { class: 'marker' }, h('bdi', null, `${layoutLabel(lay)} · ${s.locale}`)));
+  }
+
   /* ---------- groups ---------- */
   /** The values that decide which ◇ fields show: the master's, with a CV's own application text in its view. */
   function viewValues() {
@@ -525,9 +661,7 @@
       }
       if (g === 'sensitive' && ctx.cv) { // this CV's switch: printed only when on
         const k = path[path.length - 1], sw = F.get('include.' + k);
-        const inc = ctx.cv.include;
-        out.push(checkField(sw || fd, { get: () => inc[k] === true }, 'f-include-' + k, 'include.' + k, 'Include in this CV',
-          (v) => { inc[k] = v; changed(false); }));
+        out.push(includeSwitch(sw || fd, k, 'f-include-' + k, 'Include in this CV'));
       }
     }
     let defOpen = !['personal', 'sensitive'].includes(g);
@@ -546,7 +680,7 @@
     const upd = () => {
       const loc = U.getPath(my.doc, ['basics', 'location']) || {};
       const full = !(my.cv && my.cv.settings.addressDetail === 'cityCountry');
-      const t = PCV.model.locationText(loc, my.locale, { withAddress: full });
+      const t = PCV.model.locationText(full ? loc : Object.assign({}, loc, { region: undefined }), my.locale, { withAddress: full });
       out.textContent = t || '—';
     };
     upd();
@@ -865,8 +999,10 @@
       const secs = order.filter((k) => F.sectionOrder.includes(k)).concat(F.sectionOrder.filter((k) => !order.includes(k)));
       // the controls' handlers use ctx: the context of the latest render (the form on screen)
       root.replaceChildren(
+        ...(cv ? [] : [masterLanguage()]),
         ...['you', 'contact', 'where', 'personal', 'sensitive', 'summary'].map(basicsGroup).filter(Boolean),
         ...secs.map(sectionGroup),
+        ...(cv ? [thisCvGroup()] : []),
         h('datalist', { id: 'pcv-languages' }, languages(ctx.lang).map(([n, c]) => h('option', { value: n }, c))));
     } catch (e) { ctx = prev; throw e; }
     applyNotes(root, false);
@@ -881,5 +1017,5 @@
     }
   }
 
-  PCV.editor = { render, showWarnings, hasField, reveal, h, SECTIONS, regions, languages };
+  PCV.editor = { render, showWarnings, hasField, reveal, h, SECTIONS, regions, languages, localeTag };
 })();
