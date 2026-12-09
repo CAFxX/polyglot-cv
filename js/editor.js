@@ -547,10 +547,12 @@
         changed(true);
       };
       const opt = (value, checked, kids2) => h('label', { class: 'split-opt', dir: 'auto' },
-        h('input', { type: 'radio', name: 'thiscv-split', id: 'f-thiscv-split-' + value, value, checked, onchange: (e) => { if (e.target.checked) pick(value); } }), h('span', null, kids2));
+        h('input', { type: 'radio', name: 'thiscv-split', id: 'f-thiscv-split-' + value, value, checked, onchange: (e) => { if (e.target.checked && value !== 'custom') pick(value); } }), h('span', null, kids2));
       const same = (x) => U.isObj(own) && x.side === own.side && x.family === own.family && x.given === own.given;
       const opts = [opt('inherit', own == null, 'Same as the master’s choice')];
+      const stale = U.isObj(own) && !splits.some(same); // a split made for an earlier spelling: shown as stored, never exported unseen
       if (own === 'custom') opts.push(opt('custom', true, 'Custom split, kept as stored'));
+      else if (stale) opts.push(opt('custom', true, ['Custom: ', familyGiven(own.family, own.given), ' — no longer matches the name; choose one below to replace it']));
       splits.forEach((x, i) => opts.push(opt(String(i), same(x), familyGiven(x.family, x.given))));
       opts.push(opt('none', own === 'none', 'No family name'));
       kids.push(h('fieldset', { class: 'splits', id: 'f-thiscv-splits' }, h('legend', null, 'Family name in this CV (surname as on your ID)'), opts,
@@ -866,6 +868,24 @@
   }
 
   /** A section: its entries; in a CV view, the section's switch and heading for that CV. */
+  /** Move up / down of a section: writes this CV's section order (the master's in the master view). */
+  function sectionMove(sec) {
+    const s = ctx.cv ? ctx.cv.settings : ctx.doc.meta.polyglotcv, i = ctx.secs.indexOf(sec), title = SECTIONS[sec].title;
+    const move = (d) => {
+      const other = ctx.secs[i + d], full = (Array.isArray(s.order) ? s.order : []).slice();
+      F.sectionOrder.forEach((k) => { if (!full.includes(k)) full.push(k); });
+      const a = full.indexOf(sec), b = full.indexOf(other);
+      [full[a], full[b]] = [full[b], full[a]];
+      s.order = full;
+      const next = ctx.secs[i + d + d] ? d : -d; // keep the focus on a button that stays enabled
+      focusNext = `f-sec-${next < 0 ? 'up' : 'down'}-${sec}`;
+      changed(true);
+    };
+    const btn = (d, id, text, label) => h('button', { type: 'button', class: 'btn small', id, 'aria-label': label, disabled: !ctx.secs[i + d], onclick: () => move(d) }, h('span', { 'aria-hidden': 'true' }, text), ' ', text === '↑' ? 'Move up' : 'Move down');
+    return h('div', { class: 'section-move', role: 'group', 'aria-label': 'Position of ' + title + (ctx.cv ? ' in this CV' : ' in the master') },
+      btn(-1, 'f-sec-up-' + sec, '↑', `Move ${title} up`), btn(1, 'f-sec-down-' + sec, '↓', `Move ${title} down`));
+  }
+
   function sectionGroup(sec) {
     const g = 'section:' + sec, shown = F.forGroup(g, { layout: ctx.layouts, values: ctx.doc });
     // a field with something to review in any entry always shows (else its count could never be settled)
@@ -898,7 +918,7 @@
         h('div', { class: 'field' }, h('label', { for: name.id }, 'Heading in this CV'), name, h('small', { class: 'hint-text' }, 'Empty = the built-in heading for the CV’s language.'))));
       if (hidden) extra.push(h('span', { class: 'marker' }, 'Hidden in this CV'));
     }
-    body.append(...entriesList(sec, fields).filter(Boolean));
+    body.append(sectionMove(sec), ...entriesList(sec, fields).filter(Boolean));
     return group(g, SECTIONS[sec].title, body, (list.length > 0 && ['work', 'education'].includes(sec)) || review > 0, extra);
   }
 
@@ -997,6 +1017,7 @@
       doc.basics = U.isObj(doc.basics) ? doc.basics : {};
       const order = (cv ? cv.settings.order : ms.order) || [];
       const secs = order.filter((k) => F.sectionOrder.includes(k)).concat(F.sectionOrder.filter((k) => !order.includes(k)));
+      ctx.secs = secs;
       // the controls' handlers use ctx: the context of the latest render (the form on screen)
       root.replaceChildren(
         ...(cv ? [] : [masterLanguage()]),

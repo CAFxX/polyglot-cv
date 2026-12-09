@@ -97,9 +97,6 @@ details.item>.grid{padding:4px 10px 12px}
 .photo input[type=url]{flex:1;min-width:160px}
 .photo-prev{width:40px;height:40px;object-fit:cover;border-radius:6px;background:var(--bg)}
 .photo-prev:not([src]){visibility:hidden}
-.order{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
-.order li{display:flex;gap:6px;align-items:center}
-.order input[type=text]{flex:1;border:1px solid var(--line);border-radius:7px;padding:5px 8px}
 #json-edit{width:100%;height:min(60vh,640px);font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
 #json-status.ok{color:#2e7d4f}#json-status.bad{color:var(--danger)}
 #toasts{position:fixed;inset-block-end:16px;inset-inline-end:16px;display:flex;flex-direction:column;gap:8px;z-index:50}
@@ -181,7 +178,6 @@ li.bullet input{flex:1;min-width:0;border:1px solid var(--line);border-radius:7p
 .notes li.invalid{color:var(--danger)}
 details.item>details.more{margin:0 10px 10px;border-top:1px dashed var(--line)}
 details.item>details.more>summary{padding:6px 0;cursor:pointer;font-size:13px;color:var(--muted,#666)}
-.field.disabled label,.field.disabled input,.field.disabled select{opacity:.5}
 .field small.unused{color:var(--muted);font-style:italic}
 #welcome{border:0;border-radius:14px;padding:24px 26px 18px;max-width:460px;width:calc(100vw - 32px);box-shadow:0 24px 60px rgba(0,0,0,.25)}
 #welcome::backdrop{background:rgba(20,24,30,.35)}
@@ -256,3 +252,4 @@ li.bullet:focus-within>.cv-reveal,li.bullet:hover>.cv-reveal{display:inline-flex
 .field small.field-error:not(:empty)::before{content:"\26A0\00a0"}
 .master-lang input{min-height:44px}
 #open-settings{min-height:44px}
+.section-move{display:flex;gap:8px;margin:4px 0 8px}.section-move .btn{min-height:44px;min-width:44px}

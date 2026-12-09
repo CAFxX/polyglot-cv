@@ -657,6 +657,25 @@ check(/5 data files embedded/.test(await page.locator('#pdf-status').innerText()
   await page.fill('#f-settings-headings-present', 'jusqu’à ce jour');
   check(await page.evaluate(() => window.PCV.app.model.meta.polyglotcv.headings.present) === 'jusqu’à ce jour', 'labels are editable per CV');
   await page.fill('#f-settings-headings-present', '');
+  // section order: Education above Experience in this CV only
+  {
+    const masterOrder = await page.evaluate(() => JSON.stringify(window.PCV.app.doc.meta.polyglotcv.order));
+    await page.evaluate(() => { const d = window.PCV.app.doc; if (!(d.education || []).length) d.education = [{ institution: 'Example University', area: 'Civil Engineering', studyType: 'BSc', startDate: '2010', endDate: '2014' }]; window.PCV.app.refresh(); });
+    if (!await page.locator('#g-section-education').evaluate((el) => el.open)) await page.click('#g-section-education > summary');
+    check(await page.locator('#f-sec-up-education').evaluate((el) => el.offsetHeight >= 44 && el.offsetWidth >= 44), 'the move buttons are 44 px');
+    const h1 = await href();
+    await page.locator('#f-sec-up-education').click();
+    check(await page.evaluate(() => document.activeElement.id) === 'f-sec-up-education' || await page.evaluate(() => document.activeElement.id) === 'f-sec-down-education', 'focus stays on the moved section’s button: ' + await page.evaluate(() => document.activeElement.id));
+    const ord = await page.evaluate(() => { const a = window.PCV.app; const o = a.model.meta.polyglotcv.order; return [o.indexOf('education') < o.indexOf('work'), JSON.stringify(a.doc.meta.polyglotcv.order)]; });
+    check(ord[0] && ord[1] === masterOrder, 'moving Education above Experience changes this CV’s order and not the master’s');
+    const marks = await page.evaluate(() => { const m = window.PCV.app.model; return [m.education[0].institution, m.work[0].position]; });
+    const E = marks[0].replace(/\s+/g, ''), X = marks[1].replace(/\s+/g, '');
+    let t = '', prevHref = h1;
+    for (let k = 0; k < 4 && !(t.indexOf(E) >= 0 && t.indexOf(E) < t.indexOf(X)); k++) { t = await pdfNow('order.pdf', prevHref); prevHref = await href(); } // earlier rebuilds may still be landing
+    check(t.indexOf(E) >= 0 && t.indexOf(E) < t.indexOf(X), 'the PDF prints Education before Experience: ' + marks.join(' / '));
+    await page.locator('#f-sec-down-education').click();
+    check(await page.evaluate(() => { const o = window.PCV.app.model.meta.polyglotcv.order; return o.indexOf('education') > o.indexOf('work'); }), 'Move down puts it back');
+  }
   await page.evaluate(() => { const d = window.PCV.app.doc; delete d.basics.location; window.PCV.app.refresh(); });
   // primary name: the CV's own choice, and a split chosen here is this CV's own
   await page.evaluate(() => { const d = window.PCV.app.doc; d.basics.name = 'Ngũgĩ wa Thiong’o'; d.basics.altName = 'Ngugi Wa Thiongo'; window.PCV.app.refresh(); });
@@ -668,6 +687,14 @@ check(/5 data files embedded/.test(await page.locator('#pdf-status').innerText()
   check(own.cv.altName && own.cv.altName.family && !own.master && own.parts[0] && own.parts[1], 'choosing a split in the panel gives this CV its own split (the master has none): ' + JSON.stringify(own));
   await page.locator('#f-thiscv-split-inherit').check();
   check(await page.evaluate(() => { const a = window.PCV.app; return !('altName' in a.doc.meta.polyglotcv.cvs.find((x) => x.id === a.activeCv).nameSplit); }), '“Same as the master’s choice” removes the CV’s own split');
+  { // a stored split that no longer fits the name is shown, with its parts, and can be replaced
+    await page.evaluate(() => { const a = window.PCV.app, c = a.doc.meta.polyglotcv.cvs.find((x) => x.id === a.activeCv); c.nameSplit = { altName: { family: 'Old', given: 'Name', side: 'end', at: 3 } }; a.refresh(); });
+    const t = await page.locator('#f-thiscv-splits').innerText();
+    check(await page.locator('#f-thiscv-split-custom').isChecked() && /Family: Old · Given: Name/.test(t) && /no longer matches/.test(t) && await page.locator('#f-thiscv-split-inherit').isChecked() === false, 'a stale split is shown as custom with its stored parts: ' + t.replace(/\s+/g, ' '));
+    await page.locator('#f-thiscv-splits input[type=radio]').nth(2).check();
+    check(await page.locator('#f-thiscv-split-custom').count() === 0, 're-picking replaces the stale split');
+    await page.locator('#f-thiscv-split-inherit').check();
+  }
   await page.selectOption('#f-settings-primaryName', 'name');
   // include switches share cv.include with the Sensitive group
   await page.evaluate(() => { const d = window.PCV.app.doc; d.basics.application = Object.assign(d.basics.application || {}, { veteranNumber: '12-345678' }); window.PCV.app.refresh(); });
