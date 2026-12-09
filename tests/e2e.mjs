@@ -435,6 +435,73 @@ check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / 
   check(!/US federal resume/.test(await listText()), 'a PDF exported in another layout does not add that layout’s warnings to the active CV');
   await page.evaluate(() => { window.PCV.app.doc = window.PCV.model.sample('en'); });
 }
+// tailoring, review and translation in the form (a CV view)
+{
+  const cvPdf = async (name) => {
+    const bytes = await page.evaluate(async () => Array.from((await window.PCV.app.makePDF({ compress: 'fast' })).bytes));
+    writeFileSync(join(out, name), Buffer.from(bytes));
+    return squash(pdfText(join(out, name)));
+  };
+  const count = () => page.evaluate(() => { const b = document.querySelector('#switcher-count'); return b.hidden ? 0 : parseInt(b.textContent, 10); });
+  const t9 = await page.evaluate(() => {
+    const { PCV } = window, a = PCV.app;
+    a.doc = PCV.model.sample('en');
+    const id = PCV.cvs.createCV(a.doc, { layout: 'default', locale: a.doc.meta.polyglotcv.locale, applyingTo: 'Tailor Co' });
+    a.switchTo(id);
+    const w = a.doc.work[0];
+    return { id, summary: a.doc.basics.summary, w: w.id, h: w._ids.highlights[0], bullet: w.highlights[0] };
+  });
+  const head = (t) => squash(t).slice(0, 30);
+  await page.click('#w-f-basics-summary button.tailor');
+  check(await page.evaluate(() => document.activeElement.id) === 'f-basics-summary' && /Edited for this CV/.test(await page.locator('#w-f-basics-summary').innerText()), 'Tailor for this CV: the field is marked “Edited for this CV” (text) and keeps focus');
+  await page.fill('#f-basics-summary', 'Tailored for Tailor Co only.');
+  await page.waitForTimeout(300);
+  const cvText = await cvPdf('tailored.pdf');
+  check(cvText.includes(squash('Tailored for Tailor Co only.')) && !cvText.includes(head(t9.summary)) && cvText.includes(head(t9.bullet)), 'typing in a tailored summary changes the CV’s PDF text');
+  await page.evaluate(() => window.PCV.app.switchTo(null));
+  const masterPage = squash(await page.locator('#page').innerText());
+  check(masterPage.includes(head(t9.summary)) && !masterPage.includes(squash('Tailored for Tailor Co')), 'the master preview is unchanged');
+  await page.fill('#f-basics-summary', 'Master summary, edited later.');
+  await page.waitForTimeout(400);
+  check(await count() === 1, 'editing the master summary afterwards: the switcher shows 1 to review: ' + await count());
+  await page.evaluate((id) => window.PCV.app.switchTo(id), t9.id);
+  const panel = await page.locator('#w-f-basics-summary .stale').innerText().catch(() => '');
+  check(squash(panel).includes(head(t9.summary)) && /Master summary, edited later\./.test(panel) && /Tailored for Tailor Co only\./.test(panel) && /Keep mine/.test(panel) && /Take master/.test(panel),
+    'the CV shows master then / master now / yours with Keep mine and Take master');
+  await page.click('#w-f-basics-summary .stale button.keep-mine');
+  await page.waitForTimeout(400);
+  check(await count() === 0 && await page.locator('#w-f-basics-summary .stale').count() === 0, 'Keep mine clears the badge');
+  // unticking a highlight: gone from this CV's PDF only
+  await page.click(`#sum-${t9.w}`);
+  await page.uncheck(`#f-show-f-work-${t9.w}-highlights-${t9.h}`);
+  await page.waitForTimeout(300);
+  const cvText2 = await cvPdf('tailored-2.pdf');
+  const inMaster = await page.evaluate((b) => window.PCV.cvs.materialize(window.PCV.app.doc, null).work[0].highlights.includes(b), t9.bullet);
+  check(!cvText2.includes(head(t9.bullet)) && inMaster, 'unticking a highlight removes it from the CV’s PDF text only');
+  // a new master job: "New — show here?" in the CV
+  await page.evaluate(() => window.PCV.app.switchTo(null));
+  await page.click('#add-work');
+  await page.keyboard.type('Lighthouse keeper');
+  await page.waitForTimeout(300);
+  const nid = await page.evaluate(() => window.PCV.app.doc.work.at(-1).id);
+  await page.evaluate((id) => window.PCV.app.switchTo(id), t9.id);
+  await page.waitForTimeout(200);
+  const sum = await page.locator(`#sum-${nid}`).innerText().catch(() => '');
+  check(/Lighthouse keeper/.test(sum) && /New — show here\?/.test(sum) && await count() === 1, 'a new master job shows “New — show here?” in the CV (1 to review): ' + sum.replace(/\s+/g, ' '));
+  await page.click(`#sum-${nid} button.yes`);
+  await page.waitForTimeout(400);
+  check(await count() === 0 && !/New — show here/.test(await page.locator(`#sum-${nid}`).innerText()) && await page.evaluate(() => document.activeElement.id) === `sum-${nid}`, 'Yes settles it (focus stays on the entry)');
+  // a ja CV of an en master: the summary shows the master text greyed, with Translate
+  const ja = await page.evaluate(() => { const { PCV } = window, a = PCV.app, id = PCV.cvs.createCV(a.doc, { layout: 'default', locale: 'ja' }); a.switchTo(id); return id; });
+  const jaSum = await page.evaluate(() => { const f = document.querySelector('#f-basics-summary'); return { ro: f.readOnly, value: f.value, text: document.querySelector('#w-f-basics-summary').innerText }; });
+  check(jaSum.ro && jaSum.value === 'Master summary, edited later.' && /Not in Japanese yet/.test(jaSum.text) && await page.locator('#w-f-basics-summary button.translate').isVisible(), 'a ja CV of an en master shows the summary with Translate (master text, read only)');
+  await page.click('#w-f-basics-summary button.translate');
+  await page.fill('#f-basics-summary', '日本語の要約。');
+  await page.waitForTimeout(300);
+  const tr = await page.evaluate((id) => ({ cv: window.PCV.cvs.materialize(window.PCV.app.doc, id).basics.summary, master: window.PCV.app.doc.basics.summary }), ja);
+  check(tr.cv === '日本語の要約。' && tr.master === 'Master summary, edited later.', 'Translate: the text typed is the ja CV’s, the master keeps its own');
+  await page.evaluate(() => { window.PCV.app.doc = window.PCV.model.sample('en'); });
+}
 await page.fill('#f-basics-name', 'Ngũgĩ wa Thiong’o');
 await page.waitForTimeout(300);
 check((await page.locator('#page h1').innerText()) === 'Ngũgĩ wa Thiong’o', 'editing the name updates the preview');

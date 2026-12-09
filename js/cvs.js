@@ -31,6 +31,8 @@
  *   order      { section | "work[w-abc].highlights": [ids] } — listed ids first, the rest after in master order.
  *   reviewed   [ids] of master entries and items the CV has already seen (all of them when it was created, plus the ones
  *              decided since). Others are new ("New — show here?"): shown until decided, listed by pendingNew.
+ * For the form: tailorable(doc, path) (setOverride accepts it), translatable(path), cvLanguage(doc, cvId) (the CV's
+ * text language when it is not the master's).
  */
 (function () {
   'use strict';
@@ -226,6 +228,10 @@
     return l && l !== primaryLang(doc) ? l : null;
   };
   const masterNow = (doc, cv, path) => orNull(readPath(doc, path, textLang(doc, cv)));
+  /** The language key of a CV's text when it is not the master's (its fields print translations), else null. */
+  const cvLanguage = (doc, cvId) => { const cv = findCV(doc, cvId); return cv ? textLang(doc, cv) : null; };
+  /** Whether `path` is a field or list item a CV can tailor (setOverride accepts it). */
+  const tailorable = (doc, path) => !!fieldAt(doc, path);
 
   /** Tailors one field or list item for this CV. A new override remembers the master value it is made against; editing an
    * existing one keeps that value, so a master change since stays visible for review. False for an unknown CV or path. */
@@ -341,8 +347,10 @@
     return out;
   }
   /** Stores the text of a translatable `path` in `lang`; in the primary language it edits the master itself. Empty text
-   * removes a translation (the field is untranslated again). A translation remembers the master text it is made from. False when the path is not translatable or not in the master. */
-  function setText(doc, path, lang, text) {
+   * removes a translation (the field is untranslated again). A translation remembers the master text it is made from;
+   * with { keepFrom: true } editing an existing one keeps the master text it was made from (a translation made from a
+   * master text that has changed since stays to review). False when the path is not translatable or not in the master. */
+  function setText(doc, path, lang, text, opts) {
     const l = langOf(lang);
     const at = l && translatable(path) ? locate(doc, path) : null;
     if (!at) return false;
@@ -352,7 +360,8 @@
     s.i18n = U.isObj(s.i18n) ? s.i18n : {};
     const k = mapKey(doc, l);
     const map = (s.i18n[k] = U.isObj(s.i18n[k]) ? s.i18n[k] : {});
-    if (value) map[path] = { text: value, from: orNull(copyOf(at.obj[at.key])) }; else delete map[path];
+    const was = opts && opts.keepFrom ? entryOf(map[path]) : undefined;
+    if (value) map[path] = { text: value, from: was && was.from !== undefined ? was.from : orNull(copyOf(at.obj[at.key])) }; else delete map[path];
     if (!Object.keys(map).length) delete s.i18n[k];
     if (!Object.keys(s.i18n).length) delete s.i18n;
     return true;
@@ -905,7 +914,7 @@
   }
 
   PCV.cvs = { SCHEMA_VERSION, STORAGE_KEY, SENSITIVE, APPLICATION_KEYS, ensureIds, migrate, createCV, duplicateCV, renameCV, deleteCV,
-    readPath, setText, getText, untranslated, staleTranslations, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, pendingNew, reviewCount,
+    readPath, setText, getText, translatable, cvLanguage, tailorable, untranslated, staleTranslations, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, pendingNew, reviewCount,
     materialize, backup, isBackup, useAsMaster, addAsCV, defaultTitle, load, save,
     addEntry, removeEntry, moveEntry, addItem, removeItem, moveItem, setItemText, setItems };
 })();

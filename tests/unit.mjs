@@ -1325,6 +1325,160 @@ test('form: showWarnings puts each bound warning under its field (icon + text); 
   } finally { root.remove(); }
 });
 
+/* ---------- Task 9: tailoring, review and translation in the form ---------- */
+test('cvs: setText keepFrom, cvLanguage, translatable, tailorable', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en'));
+  const id = C.createCV(doc, { layout: 'default', locale: 'ja' }), same = C.createCV(doc, { layout: 'default', locale: doc.meta.polyglotcv.locale });
+  eq(C.cvLanguage(doc, id), 'ja-jpan', 'a ja CV of an en master');
+  eq(C.cvLanguage(doc, same), null, 'a CV in the master’s language');
+  eq(C.cvLanguage(doc, null), null, 'the master');
+  assert(C.translatable('basics.summary') && !C.translatable('basics.email'), 'translatable paths');
+  const w = doc.work[0];
+  assert(C.tailorable(doc, 'basics.summary') && C.tailorable(doc, `work[${w.id}].highlights[${w._ids.highlights[0]}]`), 'fields and list items can be tailored');
+  assert(!C.tailorable(doc, `work[${w.id}].highlights`) && !C.tailorable(doc, `work[${w.id}]`) && !C.tailorable(doc, `work[${w.id}].supervisor.name`), 'whole lists, entries and missing parents cannot');
+  C.setText(doc, 'basics.summary', 'ja', '要約');
+  doc.basics.summary = 'Changed master summary.';
+  eq(C.staleTranslations(doc, 'ja').length, 1, 'stale after a master change');
+  C.setText(doc, 'basics.summary', 'ja', '要約を直した', { keepFrom: true });
+  eq(C.staleTranslations(doc, 'ja').length, 1, 'editing with keepFrom keeps it stale');
+  eq(C.getText(doc, 'basics.summary', 'ja').text, '要約を直した', 'text edited');
+  C.setText(doc, 'basics.summary', 'ja', '要約を直した');
+  eq(C.staleTranslations(doc, 'ja').length, 0, 'without keepFrom it is made from the master text now');
+});
+
+test('form: Tailor for this CV, Edited for this CV, Use master version', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  const id = C.createCV(doc, { layout: 'default', locale: doc.meta.polyglotcv.locale }), cv = doc.meta.polyglotcv.cvs[0];
+  const draw = () => PCV.editor.render(root, { doc, cvId: id, lang: 'en' }, (s) => { if (s) draw(); });
+  draw();
+  const master = doc.basics.summary, w = () => root.querySelector('#w-f-basics-summary');
+  const typed = (sel, v) => { const el = root.querySelector(sel); el.value = v; el.dispatchEvent(new Event('input')); };
+  typed('#f-basics-email', 'typed@example.org');
+  eq(doc.basics.email, 'typed@example.org', 'typing in a CV view edits the master by default');
+  const tb = w().querySelector('button.tailor');
+  assert(tb && /Tailor for this CV/.test(tb.textContent + (tb.getAttribute('aria-label') || '')), 'a Tailor for this CV button');
+  tb.click();
+  assert(cv.overrides['basics.summary'] && cv.overrides['basics.summary'].value === master, 'tailoring starts from the master text');
+  assert(/Edited for this CV/.test(w().textContent) && w().querySelector('button.use-master'), 'marked by text, with Use master version');
+  typed('#f-basics-summary', 'Only for this CV.');
+  eq(doc.basics.summary, master, 'the master is unchanged');
+  eq(C.materialize(doc, id).basics.summary, 'Only for this CV.', 'the CV prints its own text');
+  w().querySelector('button.use-master').click();
+  assert(!('basics.summary' in cv.overrides) && root.querySelector('#f-basics-summary').value === master && w().querySelector('button.tailor'), 'Use master version removes the override');
+  // a highlight
+  const wk = doc.work[0], hid = wk._ids.highlights[0], li = () => root.querySelector(`#w-f-work-${wk.id}-highlights-${hid}`);
+  li().querySelector('button.tailor').click();
+  typed(`#f-work-${wk.id}-highlights-${hid}`, 'Tailored bullet');
+  eq(C.materialize(doc, id).work[0].highlights[0], 'Tailored bullet', 'a bullet tailored for this CV');
+  assert(wk.highlights[0] !== 'Tailored bullet' && /Edited for this CV/.test(li().textContent), 'master bullet kept; marked');
+});
+
+test('form: a stale override shows master then / now / yours with Keep mine and Take master', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  const id = C.createCV(doc, { layout: 'default', locale: doc.meta.polyglotcv.locale }), cv = doc.meta.polyglotcv.cvs[0];
+  const draw = () => PCV.editor.render(root, { doc, cvId: id, lang: 'en' }, (s) => { if (s) draw(); });
+  const then = doc.basics.summary;
+  C.setOverride(doc, id, 'basics.summary', 'Mine.');
+  doc.basics.summary = 'Master now.';
+  draw();
+  const p = root.querySelector('#w-f-basics-summary .stale');
+  assert(p && p.textContent.includes(then) && p.textContent.includes('Master now.') && p.textContent.includes('Mine.'), 'then / now / yours: ' + (p && p.textContent));
+  assert(root.querySelector('#g-summary').open, 'its group is open');
+  p.querySelector('button.keep-mine').click();
+  eq(C.reviewCount(doc, id), 0, 'Keep mine settles it');
+  assert(!root.querySelector('#w-f-basics-summary .stale') && cv.overrides['basics.summary'].value === 'Mine.', 'panel gone, override kept');
+  doc.basics.summary = 'Master again.';
+  draw();
+  root.querySelector('#w-f-basics-summary .stale button.take-master').click();
+  assert(!('basics.summary' in cv.overrides) && root.querySelector('#f-basics-summary').value === 'Master again.', 'Take master drops the override');
+  // stale inside an entry: the entry says so in its summary line
+  const wk = doc.work[0];
+  C.setOverride(doc, id, `work[${wk.id}].position`, 'My title');
+  wk.position = 'New master title';
+  draw();
+  assert(/To review/.test(root.querySelector(`#e-${wk.id} > summary`).textContent), 'entry marked To review');
+});
+
+test('form: Show in this CV per entry and per bullet; new master entries ask “New — show here?”', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  const id = C.createCV(doc, { layout: 'default', locale: doc.meta.polyglotcv.locale }), cv = doc.meta.polyglotcv.cvs[0];
+  const draw = () => PCV.editor.render(root, { doc, cvId: id, lang: 'en' }, (s) => { if (s) draw(); });
+  draw();
+  const wk = doc.work[0], hid = wk._ids.highlights[1], text = wk.highlights[1];
+  const box = root.querySelector(`#f-show-f-work-${wk.id}-highlights-${hid}`);
+  assert(box && box.type === 'checkbox' && box.checked, 'a Show in this CV checkbox per bullet');
+  box.checked = false; box.dispatchEvent(new Event('change'));
+  assert(cv.show[hid] === false && !C.materialize(doc, id).work[0].highlights.includes(text) && C.materialize(doc, null).work[0].highlights.includes(text), 'unticked: only this CV leaves it out');
+  const eb = root.querySelector(`#f-show-${wk.id}`);
+  assert(eb && eb.checked && /Show in this CV/.test(eb.closest('label').textContent), 'a Show in this CV checkbox per entry');
+  eb.checked = false; eb.dispatchEvent(new Event('change'));
+  assert(cv.show[wk.id] === false && /Hidden in this CV/.test(root.querySelector(`#e-${wk.id} > summary`).textContent), 'entry hidden, marked by text');
+  // a new master entry
+  const nid = C.addEntry(doc, 'work', { position: 'Brand new job' });
+  draw();
+  const s = root.querySelector(`#e-${nid} > summary`);
+  assert(/New — show here\?/.test(s.textContent), 'New — show here?');
+  assert(root.querySelector('[data-group="section:work"]').open, 'its section is open');
+  eq(C.reviewCount(doc, id), 1, 'counted for review');
+  [...s.querySelectorAll('button')].find((b) => b.textContent === 'No').click();
+  assert(cv.show[nid] === false && C.pendingNew(doc, id).length === 0 && !/New — show here/.test(root.querySelector(`#e-${nid} > summary`).textContent), 'No hides it and settles it');
+  // added from this CV's view: not new to this CV
+  root.querySelector('#add-work').click();
+  eq(C.pendingNew(doc, id), [], 'an entry added in this CV’s view is not asked about');
+  const w2 = doc.work[1];
+  root.querySelector(`#e-${w2.id}`).open = true;
+  root.querySelector(`#f-work-${w2.id}-highlights-add`).click();
+  eq(C.pendingNew(doc, id), [], 'nor a bullet added there');
+  PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+  assert(!root.querySelector('[id^="f-show-"]') && !root.querySelector('button.tailor'), 'master view: no CV controls');
+});
+
+test('form: application text in a CV view is the CV’s own (“This CV only”)', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  const id = C.createCV(doc, { layout: 'jp-rirekisho', locale: 'ja' }), cv = doc.meta.polyglotcv.cvs[0];
+  PCV.editor.render(root, { doc, cvId: id, lang: 'en' }, () => {});
+  const el = root.querySelector('#f-basics-application-motivation');
+  assert(el && /This CV only/.test(el.closest('.field').textContent), 'badged This CV only');
+  assert(!el.closest('.field').querySelector('button.tailor'), 'no Tailor button: it is already this CV’s');
+  el.value = '御社を志望します。'; el.dispatchEvent(new Event('input'));
+  eq(cv.application.motivation, '御社を志望します。', 'written to the CV');
+  assert(!(doc.basics.application && doc.basics.application.motivation), 'never to the master');
+  eq(C.materialize(doc, id).basics.application.motivation, '御社を志望します。', 'printed by the CV');
+  PCV.editor.render(root, { doc, cvId: null, lang: 'en' }, () => {});
+  assert(!root.querySelector('#f-basics-application-motivation'), 'master view: no empty application fields');
+});
+
+test('form: a CV in another language shows master text greyed with Translate; stale translations like stale overrides', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
+  const id = C.createCV(doc, { layout: 'default', locale: 'ja' });
+  const draw = () => PCV.editor.render(root, { doc, cvId: id, lang: 'en' }, (s) => { if (s) draw(); });
+  draw();
+  const master = doc.basics.summary, w = () => root.querySelector('#w-f-basics-summary'), f = () => root.querySelector('#f-basics-summary');
+  assert(f().readOnly && f().value === master && /Not in Japanese yet/.test(w().textContent), 'master text, read only, said in text');
+  const tr = w().querySelector('button.translate');
+  assert(tr && tr.textContent === 'Translate', 'a Translate button');
+  assert(root.querySelector('#f-basics-email') && !root.querySelector('#f-basics-email').readOnly, 'not translatable: edited as usual');
+  tr.click();
+  assert(!f().readOnly, 'editable after Translate');
+  f().value = '橋梁の構造技術者。'; f().dispatchEvent(new Event('input'));
+  eq(C.materialize(doc, id).basics.summary, '橋梁の構造技術者。', 'the ja CV prints the translation');
+  eq(doc.basics.summary, master, 'the master text is unchanged');
+  draw();
+  assert(!f().readOnly && f().value === '橋梁の構造技術者。' && !w().querySelector('button.translate'), 'translated: edited in place');
+  doc.basics.summary = 'A changed master summary.';
+  draw();
+  const p = w().querySelector('.stale');
+  assert(p && p.textContent.includes(master) && p.textContent.includes('A changed master summary.') && p.textContent.includes('橋梁の構造技術者。'), 'stale translation: then / now / yours');
+  f().value = '直した。'; f().dispatchEvent(new Event('input'));
+  eq(C.staleTranslations(doc, 'ja').length, 1, 'editing it does not settle it silently');
+  w().querySelector('.stale button.keep-mine').click();
+  eq(C.reviewCount(doc, id), 0, 'Keep mine settles it');
+  doc.basics.summary = 'Changed again.';
+  draw();
+  w().querySelector('.stale button.take-master').click();
+  assert(f().readOnly && f().value === 'Changed again.' && w().querySelector('button.translate'), 'Take master: untranslated again (prints the master text)');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {
