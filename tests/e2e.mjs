@@ -66,12 +66,15 @@ for (const sample of ['en', 'en-extras', 'ar', 'ja', 'ko', 'de', 'us']) {
     }
     const pdf = await PCV.pdf.build(m);
     const files = await PCV.pdf.extract(pdf.bytes);
+    // annotations of every page: their subtypes (FileAttachment ones would make viewers list each file twice)
+    const loaded = await window.PDFLib.PDFDocument.load(pdf.bytes);
+    const annots = loaded.getPages().flatMap((pg) => { const a = pg.node.Annots(); return a ? a.asArray().map((r) => String(loaded.context.lookup(r).get(window.PDFLib.PDFName.of('Subtype')))) : []; });
     const fromPdf = await PCV.app.importFile('x.pdf', pdf.bytes);
     const zip = PCV.util.zip(files.map((f) => ({ name: f.name, data: f.data })));
     const fromZip = await PCV.app.importFile('x.zip', new Uint8Array(await zip.arrayBuffer()));
     return {
       exports, rt, orig: strip(m), pdf: Array.from(pdf.bytes), warnings: pdf.warnings.map((w) => w.message), pages: pdf.pages,
-      attached: files.map((f) => f.name), fromPdf: strip(fromPdf.model), pdfSource: fromPdf.source, fromZip: strip(fromZip.model),
+      attached: files.map((f) => f.name), annots, fromPdf: strip(fromPdf.model), pdfSource: fromPdf.source, fromZip: strip(fromZip.model),
     };
   }, sample);
   const dir = join(out, sample); mkdirSync(dir, { recursive: true });
@@ -79,6 +82,7 @@ for (const sample of ['en', 'en-extras', 'ar', 'ja', 'ko', 'de', 'us']) {
   for (const [id, text] of Object.entries(res.exports)) writeFileSync(join(dir, PCV_FILENAMES[id]), text);
   writeFileSync(join(dir, 'resume.pdf'), Buffer.from(res.pdf));
   check(res.attached.join() === 'resume.json,attachment.xml,hr-open-candidate.json,schema-org-person.jsonld,hresume.html', `PDF embeds 5 files under standard / self-describing names: ${res.attached.join(', ')}`);
+  check(res.attached.length === 5 && !res.annots.includes('/FileAttachment'), `PDF: exactly 5 embedded files and no FileAttachment annotations (annotations: ${[...new Set(res.annots)].join(' ') || 'none'})`);
   check(JSON.stringify(res.fromPdf) === JSON.stringify(res.orig), `PDF → import is lossless (via ${res.pdfSource})`);
   check(JSON.stringify(res.fromZip) === JSON.stringify(res.orig), 'ZIP → import is lossless');
   check(JSON.stringify(res.rt.jsonresume.model) === JSON.stringify(res.orig), 'JSON Resume round-trip is lossless');

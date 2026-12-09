@@ -377,7 +377,7 @@
           const st = styleOf(i);
           const text = cps.slice(i, j).join('');
           const sh = this.shape(fonts[i], text, levels[i] % 2 === 1);
-          runs.push({ text, font: fonts[i], size: st.size, color: st.color, tracking: st.tracking || 0, link: st.link, attach: st.attach, fake: BOLD.has(st.face) && this.fakeBold.has(fonts[i]), level: levels[i], shaped: sh, width: (sh.adv * st.size) / sh.upm + (st.tracking || 0) * sh.glyphs.length });
+          runs.push({ text, font: fonts[i], size: st.size, color: st.color, tracking: st.tracking || 0, link: st.link, fake: BOLD.has(st.face) && this.fakeBold.has(fonts[i]), level: levels[i], shaped: sh, width: (sh.adv * st.size) / sh.upm + (st.tracking || 0) * sh.glyphs.length });
           i = j;
         }
         const maxSize = Math.max(...runs.map((r) => r.size), 0) || Math.max(...spans.map((s) => s.size));
@@ -436,14 +436,6 @@
       flush();
       ops.push(endText()); if (actual) ops.push(PDFOperator.of(Op.EndMarkedContent)); ops.push(popGraphicsState());
       page.pushOperators(...ops);
-      if (r.attach && r.attach.ref) {
-        // Clicking the standard's name opens its attached file (FileAttachment annotation sharing the document-level
-        // file specification). PDF/A needs an appearance stream: an empty one keeps the text as the only visual.
-        const ctx = this.doc.context, rect = [x, y - r.size * 0.22, x + r.width, y + r.size * 0.82];
-        const ap = ctx.register(ctx.formXObject([], { BBox: [0, 0, r.width, r.size * 1.04], Resources: {} }));
-        // No Contents/T: viewers such as Chrome's show those as a sticky-note popup over the page.
-        page.node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'FileAttachment', Rect: rect, F: 4, FS: r.attach.ref, Name: 'Paperclip', AP: { N: ap } })));
-      }
       if (r.link) {
         const ctx = this.doc.context;
         const annot = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [x, y - r.size * 0.22, x + r.width, y + r.size * 0.82], F: 4, Border: [0, 0, 0], A: { Type: 'Action', S: 'URI', URI: PDFString.of(asciiURI(r.link)) } })); // F 4 = print (PDF/A)
@@ -580,10 +572,10 @@
     const T = new Typesetter(doc, faces, fallbacks, fontLocale);
     const files = opts.attachments === false ? [] : attachmentsFor(opts.data || model);
     const now = new Date(Math.floor(Date.now() / 1000) * 1000);
-    // Attach first, so the note on the page can point at each file (FileAttachment annotations).
+    // The files are document-level attachments only (EmbeddedFiles + AF). No FileAttachment annotation on the page: viewers
+    // list those as attachments too, so every file would show up twice.
     for (const f of files) {
       await doc.attach(U.enc(f.data), f.name, { mimeType: f.mime, description: f.description, creationDate: now, modificationDate: now, afRelationship: f.relationship === 'Source' ? AFRelationship.Source : AFRelationship.Alternative });
-      f.ref = doc.embeddedFiles[doc.embeddedFiles.length - 1].ref;
     }
     const ctx = {
       PDFLib, doc, T, U, M, m, model, b, s, L, locale, dir, warnings, files, PAPER, INK, MUTED, RULE, hex, href, bare, loadImage,
@@ -593,11 +585,11 @@
       P: (text, style) => [Object.assign({ text }, style)],
       pages: [],
       addPage(size) { const pg = doc.addPage(size); ctx.pages.push(pg); return pg; },
-      /** The "machine-readable versions" line: standard names, each linked to its attached file. */
+      /** The "machine-readable versions" line: the standards' names as plain text (the files are in the attachments panel). */
       noteLayout(width, style) {
         if (!files.length) return null;
         const spans = [Object.assign({ text: L.embedded + ': ' }, style)];
-        files.forEach((f, i) => { if (i) spans.push(Object.assign({ text: '  ·  ' }, style)); spans.push(Object.assign({ text: f.standard.replace(/ /g, '\u00a0'), attach: f }, style)); });
+        files.forEach((f, i) => { if (i) spans.push(Object.assign({ text: '  ·  ' }, style)); spans.push(Object.assign({ text: f.standard.replace(/ /g, '\u00a0') }, style)); });
         return T.layout(spans, width, { dir });
       },
       drawNote(pg, note, top, box) { let yy = top; for (const l of note.lines) { T.drawLine(pg, l, yy, box, 'start', dir); yy -= l.height; } },

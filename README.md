@@ -12,7 +12,7 @@ Write your resume once and export it as:
 | **PDF/A-3u** | `….pdf` | — | Typeset (default design or a national layout), with all five files above attached. |
 | **LinkedIn data export** | import only | — | The ZIP from LinkedIn's "Get a copy of your data"; LinkedIn cannot import anything back. |
 
-No standard mandates a file name for resume data inside a PDF (unlike `factur-x.xml` for e-invoices), so each attachment uses either the name its own ecosystem uses or a name that contains the standard's name. The note at the bottom of the last page lists the standards by name; each name is a link that opens its attached file in viewers that support file-attachment annotations (Acrobat, Foxit, …).
+No standard mandates a file name for resume data inside a PDF (unlike `factur-x.xml` for e-invoices), so each attachment uses either the name its own ecosystem uses or a name that contains the standard's name. The note at the bottom of the last page lists the standards by name, as plain text. The files themselves are document-level attachments, which viewers show in their attachments panel (each file once; there are no file-attachment annotations on the page).
 
 The PDF is both a human-readable and a machine-readable resume:
 - It conforms to **PDF/A-3u** (ISO 19005-3): fonts embedded, every glyph mapped to Unicode, sRGB output intent, XMP identification. veraPDF validates the samples and the stress test.
