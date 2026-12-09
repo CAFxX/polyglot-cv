@@ -36,7 +36,7 @@ There is no login and no backend. Your data stays in `localStorage` and never le
 - **translates:** a CV in another language prints the master's translations; **Translate** on a field adds one (untranslated fields show the master text greyed). A translation made from text that has since changed is flagged for review;
 - **has its own settings:** the **This CV** panel holds its layout and its options (paper, accent, photo, address detail, section order and headings, the Japanese, Korean, US and German form options), which name comes first, the sensitive disclosures it may print (off by default: the person decides per CV), and the application text (position, motivation, 自己PR, 자기소개서 answers, …).
 
-Typing in the form goes to the master by default, so a fix reaches every CV; moving or removing an entry in a CV view edits the master (you are told, and asked to confirm). The master's language is set in the master view.
+Typing in the form goes to the master by default, so a fix reaches every CV; moving an entry in a CV view edits the master (you are told), and removing one does too, after you confirm. The master's language is set in the master view.
 
 **Preview.** The *Preview* tab is the PDF itself, drawn with PDF.js and rebuilt after every edit; it keeps its scroll position and zoom. *Formats* shows every file the CV produces, with its validation result and warnings.
 

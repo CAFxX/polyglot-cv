@@ -151,7 +151,7 @@ Edge, some agent browsers), the page registers these 15 tools. The page holds on
 | `list_cvs` | — | `{ active, master: { locale }, cvs: [{ id, title, applyingTo, layout, locale }] }`; `active` null = the master. User data: untrusted content. |
 | `create_cv` | `{ layout?, locale?, applyingTo? }` | New derived CV starting from the master (shows every entry); returns its `id`. Does not open it. Consequential. |
 | `switch_cv` | `{ id }` (a CV id, or `null` for the master) | Open a CV. Reads, exports, `set_settings` and `tailor_field` then act on it. Consequential. |
-| `tailor_field` | `{ path, value }` | Write text for ONE field or list item of the open CV only (`basics.summary`, `work[<entry id>].summary`, `work[<entry id>].highlights[<item id>]`). Refused when the master is open (use `apply_patch`) and for a whole entry, a whole list or a section. Consequential. |
+| `tailor_field` | `{ path, value }` or `{ path, clear: true }` | Write text for ONE field or list item of the open CV only (`basics.summary`, `work[<entry id>].summary`, `work[<entry id>].highlights[<item id>]`). `value` must be a string (a number only for number fields such as `hoursPerWeek`); `null`, booleans, objects and lists are refused. `clear: true` removes the tailoring (the master text shows again). Refused when the master is open (use `apply_patch`) and for a whole entry, a whole list or a section. Consequential. |
 | `export_format` | `{ format, layout? }` | Returns the open CV's file (text, or base64 for `pdf`) with warnings and validation. The file holds only that CV's content: no `cvs`, no other CVs, no internal ids. |
 | `download` | `{ format }` (`pdf`, `zip` or a format id) | Saves a file of the open CV on the person's device. Consequential. |
 

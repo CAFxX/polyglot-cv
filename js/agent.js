@@ -169,14 +169,19 @@
       },
       {
         name: 'tailor_field', title: 'Tailor a field for the open CV',
-        description: 'Writes a text for ONE field or list item of the derived CV that is open, leaving the master untouched (e.g. a summary written for this job). path names it as the app does: "basics.summary", "work[<entry id>].summary", "work[<entry id>].highlights[<item id>]"; ids come from get_model with ids: true. Not allowed: when no CV is open (it would be the master: use apply_patch), a whole entry or a whole list. value: the text (a list item or field).',
-        inputSchema: { type: 'object', properties: { path: { type: 'string' }, value: { description: 'The text for this CV' } }, required: ['path', 'value'] },
+        description: 'Writes a text for ONE field or list item of the derived CV that is open, leaving the master untouched (e.g. a summary written for this job). path names it as the app does: "basics.summary", "work[<entry id>].summary", "work[<entry id>].highlights[<item id>]"; ids come from get_model with ids: true. value must be a string (a number only for a number field such as work hoursPerWeek); null, booleans, objects and lists are refused. clear: true (instead of value) removes the tailoring so the master text shows again. Not allowed: when no CV is open (it would be the master: use apply_patch), a whole entry or a whole list.',
+        inputSchema: { type: 'object', properties: { path: { type: 'string' }, value: { type: ['string', 'number'], description: 'The text for this CV' }, clear: { type: 'boolean', description: 'Remove the tailoring of this field' } }, required: ['path'] },
         annotations: { consequentialHint: true },
-        execute: async ({ path, value }) => {
+        execute: async ({ path, value, clear }) => {
           const app = PCV.app;
           if (app.activeCv == null) throw new Error('No CV is open: tailor_field changes a derived CV only. create_cv and switch_cv first, or use apply_patch for the master.');
           if (!C.tailorable(app.doc, path)) throw new Error('Cannot tailor ' + JSON.stringify(path) + ': name one field or one list item (basics.summary, work[id].summary, work[id].highlights[id]), not a whole entry, a whole list or a section; use get_model with ids: true for the ids.');
-          if (value !== null && typeof value === 'object') throw new Error('value must be text or a number, not an object or list.');
+          if (clear === true) { C.clearOverride(app.doc, app.activeCv, path); app.refresh(); return { ok: true, path, cleared: true }; }
+          const fd = PCV.fields.get(path.replace(/\[[^\]]*\]/g, '')); // "work[w-1].hoursPerWeek" → "work.hoursPerWeek"
+          const numeric = !!fd && fd.type === 'number';
+          if (!(typeof value === 'string' || (numeric && typeof value === 'number' && Number.isFinite(value)))) {
+            throw new Error('value must be text' + (numeric ? ' or a number' : '') + ' for this field (null, booleans, objects and lists are refused). To remove the tailoring, pass clear: true.');
+          }
           C.setOverride(app.doc, app.activeCv, path, value);
           app.refresh();
           return { ok: true, path };

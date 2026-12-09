@@ -233,10 +233,17 @@ const mcp = await page.evaluate(async () => {
   await call('switch_cv', { id: created.id });
   const tailored = await call('tailor_field', { path: 'basics.summary', value: 'Tailored for the bridge job.' });
   await call('tailor_field', { path: `work[${workId}].highlights[${hid}]`, value: 'Tailored bullet.' });
+  const numInText = await err('tailor_field', { path: 'basics.summary', value: 42 });
+  const nullVal = await err('tailor_field', { path: 'basics.summary', value: null });
+  const boolVal = await err('tailor_field', { path: 'basics.summary', value: true });
+  const summaryAfterRefusals = window.PCV.app.model.basics.summary;
   const wholeEntry = await err('tailor_field', { path: `work[${workId}]`, value: {} });
   const wholeList = await err('tailor_field', { path: `work[${workId}].highlights`, value: ['a'] });
   const unknownCv = await err('switch_cv', { id: 'cv-nope' });
   const inCv = await call('get_model');
+  const cleared = await call('tailor_field', { path: 'basics.summary', clear: true });
+  const afterClear = window.PCV.app.model.basics.summary;
+  await call('tailor_field', { path: 'basics.summary', value: 'Tailored for the bridge job.' });
   const masterSummary = window.PCV.app.master.basics.summary;
   await call('set_settings', { accent: '#112233', layout: 'us-federal' });
   const cvSettings = window.PCV.app.doc.meta.polyglotcv.cvs.find((x) => x.id === created.id).settings;
@@ -252,12 +259,14 @@ const mcp = await page.evaluate(async () => {
   await call('set_settings', { locale: 'fr' });
   const masterLocale = window.PCV.app.master.meta.polyglotcv.locale;
   window.PCV.app.doc = before;
-  return { cvTools: { noCvTailor, created: /^cv-/.test(created.id), createdId: created.id, stillMaster, tailored: tailored.ok, wholeEntry, wholeList, unknownCv, inCvSummary: inCv.basics.summary, masterSummary, cvAccent: cvSettings.accent, cvLayout: cvSettings.layout, masterAccent, jrLocale: jrCv.meta.polyglotcv.locale, jrCvs: 'cvs' in jrCv.meta.polyglotcv, jrIds: JSON.stringify(jrCv).includes('"_ids"') || JSON.stringify(jrCv).includes('"id":'), warnShape: wl.length > 0 && wl.every((w) => typeof w.message === 'string' && (w.path === undefined || typeof w.path === 'string')), listed: list.cvs.filter((c) => c.id === created.id).map((c) => [c.title, c.applyingTo, c.layout, c.locale]), total: list.cvs.length, docTotal, listActive: list.active, masterLabel, cvLabel, noCvLayout, masterLocale }, names, guide: guide.includes('Never split or reorder a name'), schema: !!(schema.allOf && schema.$schema), label: m.basics.label, skills: m.skills.length, bad, jrValid: jr.validation && jr.validation.ok, pdf: pdf.base64.slice(0, 8), layouts: formats.layouts.length, annotated: [...T.values()].filter((t) => t.annotations && t.annotations.consequentialHint).length };
+  return { cvTools: { numInText, nullVal, boolVal, summaryAfterRefusals, cleared: cleared.ok, afterClear, noCvTailor, created: /^cv-/.test(created.id), createdId: created.id, stillMaster, tailored: tailored.ok, wholeEntry, wholeList, unknownCv, inCvSummary: inCv.basics.summary, masterSummary, cvAccent: cvSettings.accent, cvLayout: cvSettings.layout, masterAccent, jrLocale: jrCv.meta.polyglotcv.locale, jrCvs: 'cvs' in jrCv.meta.polyglotcv, jrIds: JSON.stringify(jrCv).includes('"_ids"') || JSON.stringify(jrCv).includes('"id":'), warnShape: wl.length > 0 && wl.every((w) => typeof w.message === 'string' && (w.path === undefined || typeof w.path === 'string')), listed: list.cvs.filter((c) => c.id === created.id).map((c) => [c.title, c.applyingTo, c.layout, c.locale]), total: list.cvs.length, docTotal, listActive: list.active, masterLabel, cvLabel, noCvLayout, masterLocale }, names, guide: guide.includes('Never split or reorder a name'), schema: !!(schema.allOf && schema.$schema), label: m.basics.label, skills: m.skills.length, bad, jrValid: jr.validation && jr.validation.ok, pdf: pdf.base64.slice(0, 8), layouts: formats.layouts.length, annotated: [...T.values()].filter((t) => t.annotations && t.annotations.consequentialHint).length };
 });
 console.log('\n== WebMCP tools', JSON.stringify(mcp));
 check(mcp.names.length === 15 && mcp.guide && mcp.schema && mcp.layouts === 6, 'WebMCP: 15 tools registered; guide, schema and layouts served');
 {
   const c = mcp.cvTools;
+  check(/text/i.test(c.numInText || '') && /text|clear/i.test(c.nullVal || '') && /text/i.test(c.boolVal || '') && c.summaryAfterRefusals === 'Tailored for the bridge job.', 'WebMCP: tailor_field refuses a number in a text field, null and booleans (the tailored text stays)');
+  check(c.cleared === true && c.afterClear === c.masterSummary, 'WebMCP: tailor_field { clear: true } restores the master value');
   check(/no cv/i.test(c.noCvTailor || '') && c.created && c.stillMaster === null && c.tailored === true && c.inCvSummary === 'Tailored for the bridge job.' && c.masterSummary !== c.inCvSummary, 'WebMCP: create_cv / switch_cv / tailor_field tailor the active CV only (refused with no CV open)');
   check(/whole|entry/i.test(c.wholeEntry || '') && /whole|list/i.test(c.wholeList || '') && /unknown/i.test(c.unknownCv || ''), 'WebMCP: tailor_field refuses whole entries and lists; switch_cv refuses an unknown CV');
   check(c.cvAccent === '#112233' && c.cvLayout === 'us-federal' && c.masterAccent !== '#112233' && /cv/i.test(c.noCvLayout || '') && c.masterLocale === 'fr', 'WebMCP: set_settings changes the active CV (the master language when none is open)');
