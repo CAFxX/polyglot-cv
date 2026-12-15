@@ -48,7 +48,13 @@
       const lang = c.label || c.head || o.form ? KO : undefined;
       if (c.text == null || c.text === '') return null;
       const rtl = d.textDir(c.text) === 'rtl'; // a right-to-left paragraph starts at the right (its own start)
-      return d.lines(String(c.text), Object.assign({ lang }, style), { line: style.size * 1.4, align: rtl && al === 'end' ? 'start' : al, bidi: rtl, heading: o.heading });
+      const po = { line: style.size * 1.4, align: rtl && al === 'end' ? 'start' : al, bidi: rtl, heading: o.heading }, st2 = Object.assign({ lang }, style);
+      // a word the form sets wide (근 무 처, 제  목, 내   용): one word, its letters spaced by letter-spacing (as the PDF),
+      // so that extracted text reads 근무처
+      const WIDE = /^\p{L}(?: +\p{L})+$/u;
+      if (!(c.label || c.head) || !String(c.text).split('\n').some((l) => WIDE.test(l))) return d.lines(String(c.text), st2, po);
+      return String(c.text).split('\n').map((l) => (!WIDE.test(l) ? d.p([Object.assign({ text: l }, st2)], po)
+        : d.p([...l.matchAll(/(\p{L})( *)/gu)].map(([, ch, gap]) => Object.assign({ text: ch }, st2, gap ? { tracking: d.measure([Object.assign({ text: ch + gap + ch }, st2)]) - d.measure([Object.assign({ text: ch + ch }, st2)]) } : {})), po)));
     };
     /** A block: optional shaded label column over all its rows, header rows (repeated on a new page) and body rows.
      *  o.box: closed outer sides (the detail tables); o.double: a double rule under the header. */

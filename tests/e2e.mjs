@@ -621,7 +621,8 @@ const docxFiles = [];
         const pdfNf = join(nf, name + '.pdf'), m2 = existsSync(pdfNf) ? pagesOf(pdfNf) : 0;
         const raw = r.rtl ? '' : spawnSync('pdftotext', ['-raw', '-enc', 'UTF-8', pdfNf, '-'], { encoding: 'utf8' }).stdout || '';
         const problems = r.rtl ? [] : checkText(raw, Object.assign({}, r.exp, { labels: [] }), {}); // (pdftotext reads LibreOffice's letter-spaced glyphs apart)
-        check(m2 > 0 && m2 <= r.pdfPages + 1 && !problems.length, `${name}: without its embedded fonts (substitutes) LibreOffice still renders every value in order, ${m2} page(s)` + (problems.length ? ' — ' + problems.slice(0, 4).join(' | ') : ''));
+        // (a substitute CJK font gets Word's and LibreOffice 25.8+'s 27 % taller lines: a Korean form may run two pages longer)
+        check(m2 > 0 && m2 <= r.pdfPages + 2 && !problems.length, `${name}: without its embedded fonts (substitutes) LibreOffice still renders every value in order, ${m2} page(s)` + (problems.length ? ' — ' + problems.slice(0, 4).join(' | ') : ''));
       }
       if (sample === 'en' && !lay || sample === 'ja' && !lay) { // a LibreOffice re-save keeps the data
         const rs = join(dir, 'resaved'); mkdirSync(rs, { recursive: true });
