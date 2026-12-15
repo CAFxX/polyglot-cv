@@ -177,11 +177,12 @@ fieldset.splits legend{font-size:12.5px;color:var(--muted);font-weight:600;paddi
 .parts>small.used-by{display:block;font-size:11.5px;line-height:1.35;margin:4px 0 6px}
 .field-notes:empty{display:none}
 /* hints behind a small (i) toggletip right after the label's last word, wrapping with it (a no-break space and a nowrap
-   span keep them together): a 44 px target whose negative margins take no extra room in the line */
+   span keep them together): a 44 px target whose negative margins take no extra room in the line; it reaches out past
+   the circle (end, above, below), not back over the label's last word */
 .label-row{display:block;min-width:0;overflow-wrap:anywhere}
 .label-row>:not(.tip-wrap){display:inline}
 .tip-wrap{white-space:nowrap}
-.tip{display:inline-grid;vertical-align:middle;place-items:center;inline-size:44px;block-size:44px;margin-block:-14px;margin-inline:-14px;padding:0;border:0;background:none;color:var(--muted);cursor:pointer}
+.tip{display:inline-grid;vertical-align:middle;place-items:center start;inline-size:44px;block-size:44px;margin-block:-14px;margin-inline:-4px -24px;padding:0;padding-inline-start:4px;border:0;background:none;color:var(--muted);cursor:pointer}
 .label-row .cv-badge{display:inline-block;vertical-align:1px;line-height:1.35}
 .tip>span{display:grid;place-items:center;inline-size:16px;block-size:16px;border:1px solid currentColor;border-radius:50%;font:italic 600 11px/1 Georgia,serif}
 .tip[aria-expanded="true"]>span{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
@@ -212,6 +213,7 @@ details.item>details.more{margin:0 10px 10px;border-top:1px dashed var(--line)}
 details.item>details.more>summary{padding:6px 0;cursor:pointer;font-size:13px;color:var(--muted)}
 details.more>summary{list-style:none}details.more>summary::-webkit-details-marker{display:none}
 details.more>summary::before{content:"\25B8";display:inline-block;inline-size:1.1em;flex:none}details.more[open]>summary::before{content:"\25BE"}
+details.more>summary:dir(rtl)::before{content:"\25C2"}details.more[open]>summary:dir(rtl)::before{content:"\25BE"}
 .field small.unused{color:var(--muted);font-style:italic}
 #welcome{border:0;background:var(--panel);color:var(--ink);border-radius:14px;padding:24px 26px 18px;max-width:460px;width:calc(100vw - 32px);box-shadow:0 24px 60px rgba(0,0,0,.25)}
 #welcome::backdrop{background:var(--scrim)}
