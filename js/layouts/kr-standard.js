@@ -80,7 +80,21 @@
     const sum = (a) => a.reduce((t, r) => t + r.h, 0);
 
     /* ---------- Boxed rows in the HWP style ---------- */
-    const lay = (text, style, w, k = 1) => (text ? ctx.textBox(null, String(text), { x0: 0, x1: w, top: 0 }, { style: k === 1 ? style : Object.assign({}, style, { size: style.size * k }), lead: 1.4, draw: false }).lines : []);
+    const layOne = (text, style, w) => ctx.textBox(null, text, { x0: 0, x1: w, top: 0 }, { style, lead: 1.4, draw: false }).lines;
+    const lay = (text, style, w, k = 1) => {
+      if (!text) return [];
+      const s = k === 1 ? style : Object.assign({}, style, { size: style.size * k });
+      // A word the form sets wide (근 무 처, 제  목, 내   용): one word, its letters spaced as far apart as those spaces
+      // would put them, but by letter-spacing (tracking), so that extracted text reads 근무처, not 근 무 처.
+      const paras = String(text).split('\n'), wide = /^\p{L}(?: +\p{L})+$/u;
+      if (!paras.some((p) => wide.test(p))) return layOne(String(text), s, w);
+      return paras.flatMap((p) => {
+        if (!wide.test(p)) return layOne(p, s, w);
+        const width = (t) => (layOne(t, s, 1e4)[0] || { width: 0 }).width;
+        const spans = [...p.matchAll(/(\p{L})( *)/gu)].map(([, ch, gap]) => Object.assign({ text: ch, nobreak: true }, s, gap ? { tracking: width(ch + gap + ch) - width(ch + ch) } : {}));
+        return ctx.textBox(null, spans, { x0: 0, x1: w, top: 0 }, { lead: 1.4, draw: false }).lines;
+      });
+    };
     /** Lines of a table cell. A word of a spaced script wider than its cell (an English title in a narrow column) is set
      *  a little smaller, down to 75 %, rather than cut in two. Text in scripts written without spaces (Korean breaks
      *  between syllables as the form does; Chinese, Japanese, Thai, Lao, Khmer, Myanmar, Tibetan) is left as it is. */

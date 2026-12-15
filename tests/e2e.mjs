@@ -249,14 +249,14 @@ const LAYOUT_CASES = [
   ['default-ja', 'default', 'ja', null, ['佐藤 花子', '職務経歴'], [], null],
   ['jp-rirekisho-ja', 'jp-rirekisho', 'ja', null, ['履歴書', '日現在', 'ふりがな', 'さとうはなこ', '氏名', '※性別', '現住所', '連絡先', '学歴・職歴（各別にまとめて書く）', '学歴', '職歴', '入学', '卒業', '修了', '入社', '一身上の都合により退社', '現在に至る', '以上', '免許・資格', '志望の動機、特技、好きな学科、アピールポイントなど', '本人希望記入欄', '※「性別」欄：記載は任意です。'], ['Hanako', 'pronouns'], 2],
   ['jp-rirekisho-era', 'jp-rirekisho', 'ja', { meta: { polyglotcv: { calendar: 'japanese', documentDate: '2026-12-08' } }, basics: { gender: '女性', birthDate: '1992-06-15' } }, ['令和8年12月8日現在', '平成4年6月15日生', '（満34歳）', '女性', '平成19', '令和元'], [], 2],
-  ['jp-rirekisho-overflow', 'jp-rirekisho', 'ja', { overflow: 12 }, ['学歴・職歴（続き）', '株式会社第12', '以上'], [], 3],
+  ['jp-rirekisho-overflow', 'jp-rirekisho', 'ja', { overflow: 12 }, ['株式会社第12', '以上'], ['学歴・職歴（続き）'], 3],
   ['jp-rirekisho-rtl', 'jp-rirekisho', 'ar', null, ['履歴書', 'ليلى حداد', 'شركة المثال للتقنية'], [], 2],
   ['jp-shokumu-ja', 'jp-shokumu', 'ja', null, ['職務経歴書', '佐藤 花子', '■職務要約', '■職務経歴', '期間', '業務内容', '株式会社テスト工業（正社員）', '（2年0ヶ月）', '【実績】', '退職理由：一身上の都合により退社', '■活かせる能力', '■語学力', '■資格・免許', '■自己PR', '以上', '株式会社サンプル'], ['■略歴', 'さとう', '性別'], 1],
   ['jp-shokumu-career', 'jp-shokumu', 'ja', { meta: { polyglotcv: { jpOrder: 'career', calendar: 'japanese', documentDate: '2026-12-08' } }, basics: { application: { position: 'データサイエンティスト' } }, work: [{ name: '株式会社サンプル', category: 'データ分析', startDate: '2018-04', description: '製造業向けソフトウェアの開発（従業員120人）' }, { name: '株式会社テスト工業', category: '品質管理', startDate: '2014-04', endDate: '2016-03' }] }, ['■応募職種', '■略歴', '平成26年4月～平成28年3月', '【データ分析】', '【品質管理】', '事業内容：製造業向けソフトウェアの開発（従業員120人）', '（8年9ヶ月）'], [], null],
   ['kr-standard-ko', 'kr-standard', 'ko', { basics: { birthDate: '1993-02-01', gender: '여성', nationalities: ['KR'] } }, ['응시원서[이력서 포함]', '구분', '신입( ), 경력(○)', '지원직무', '접수번호', '지원자 성명', '(한글) 남궁하린', '(영문) Namgung Harin', '(현거주지)', '연락처', '(휴대전화)', '전자우편', '경력사항', '회사명', '업무(직무내용)', '직급', '근무기간(연, 월)', '자격명', '자격증번호', '발급기관', '취득일자', '학력사항', '학력(■표시)', '졸업 여부(■표시)', '■ 대학교', '컴퓨터공학', '■ 졸업', '훈련/교육명', '훈련/교육내용', '교육시간(학점)', '120시간', '보훈번호', '장애종별', '장애인 등록번호', '□ 기본 사항', '1. 주요 경력사항', '주요업무실적', '(50개월)', '2. 자격증 보유 현황', '자격종목', '합격년월일', '2016.8.19.', '3. 직업훈련 및 기타 교육', '□ 필요시 추가사항', '4. 기타 실적, 능력 등', '자기소개서', '1. 우리 회사를 지원한 동기와 포부에 대해 기술하여 주십시오.', '안정적인 결제 경험이 곧 신뢰라고 믿습니다.'], ['1993', '여성', '생년월일', '성별', '사진', '가나다대학교', '위 사항은', '(서명)', '4. 취업지원대상자 여부', '5. 저소득층 여부'], 3],
   ['kr-standard-blind', 'kr-standard', 'ko', { meta: { polyglotcv: { blind: true } } }, ['응시원서[이력서 포함]', '훈련/교육명', '빅데이터 분석 실무', 'Spark 기반 대용량 데이터 처리'], ['학력사항', '가나다대학교', '컴퓨터공학'], 3],
   ['kr-standard-extras', 'kr-standard', 'ko', { basics: { application: { applicantType: 'new', veteranNumber: '12-345678', disability: { type: '지체', degree: '심하지 않은 장애', number: '1234-56' }, lowIncome: 'singleParent', collaboration: '팀 간 장애 대응 훈련을 함께 설계했습니다.' } }, publications: [{ name: '결제 시스템의 장애 격리', publisher: '가나다정보학회', releaseDate: '2023-06-15', summary: '서킷 브레이커 설계 사례' }], awards: [{ title: '사내 해커톤 대상', awarder: '주식회사 가나다페이', date: '2022-11' }] }, ['신입(○), 경력( )', '4. 취업지원대상자 여부', '12-345678', '5. 장애인 여부', '심하지 않은 장애', '1. 연구실적', '가나다정보학회', '2023.6.15.', '1-1. 연구실적별 주요내용', '3. 수상 실적', '사내 해커톤 대상', '5. 저소득층 여부', '｢한부모가족지원법｣ 상 보호대상자', '팀 간 장애 대응 훈련을 함께 설계했습니다.'], [], null],
-  ['us-federal-us', 'us-federal', 'us', { basics: { birthDate: '1985-04-02', gender: 'Female', pronouns: 'she/her', nationalities: ['US'] } }, ['María José Rodríguez', 'Work Experience', '06/2020 – Present', '40 hours per week', 'GS-2210-12', 'Supervisor: Alex Chen', 'may contact: Yes', 'Education', 'Credits: 120 semester hours', 'Certifications and Licenses', 'Citizenship: U.S. Citizen', 'Page 1 of'], ['1985', 'Female', 'she/her'], null],
+  ['us-federal-us', 'us-federal', 'us', { basics: { birthDate: '1985-04-02', gender: 'Female', pronouns: 'she/her', nationalities: ['US'] } }, ['María José Rodríguez', 'Work Experience', '06/2020 – Present', '40 hours per week', 'GS-2210-12', 'Supervisor: Alex Chen', 'may contact: Yes', 'Education', 'Credits: 120 semester hours', 'Certifications and Licenses', 'Citizenship: U.S. Citizen'], ['1985', 'Female', 'she/her', 'Page 1 of'], null],
   ['us-federal-long', 'us-federal', 'us', { long: true }, ['Work Experience'], [], null],
   ['us-federal-rtl', 'us-federal', 'ar', null, ['ليلى حداد', 'Work Experience'], [], 1],
   ['de-lebenslauf-de', 'de-lebenslauf', 'de', { photo: true }, ['Lebenslauf', 'Persönliche Daten', 'Anschrift', 'Berufserfahrung', 'seit 04/2021', '10/2017 – 05/2020', 'Ausbildung', 'Note: 1,7', 'Sprachen', 'Muttersprache', 'Ort, Datum', 'Berlin,', 'Unterschrift'], [], null],
@@ -368,6 +368,48 @@ console.log('\n== PDF text as parsers read it (content-stream order and tag orde
     return out;
   });
   for (const [layout, alts] of Object.entries(fig)) check(alts.length === 1 && alts[0] === 'Photo of Minh Khai Nguyễn', `${layout}: the photo is a Figure with Alt “Photo of …” (${JSON.stringify(alts)})`);
+}
+
+// What any text extractor gets, tags ignored (pdftotext with and without -raw, PDF.js, pdfminer.six): every sample in
+// every layout. No running element (page numbers, running headers and footers, a table header drawn again: Pagination
+// artifacts, drawn as outlines, so they are no text at all; PDF.js finds no text of theirs inside Artifact marked
+// content), no letters spaced apart (a letter-spaced word reads whole), letter-spaced labels verbatim. Optional
+// readers: PDFTOTEXT_ALT (another pdftotext build, e.g. the CI runner's 26.x next to a local 24.x), PDFMINER_PYTHON (a
+// Python with pdfminer.six; default python3, skipped when it has none).
+console.log('\n== PDF text without running elements or spaced-out letters (every sample × layout, every extractor)');
+{
+  const { expectations, running, artifactText, checkClean, streamText, rtlLogical } = await import('./pdf-text.mjs');
+  mkdirSync(join(out, 'extract'), { recursive: true });
+  const py = process.env.PDFMINER_PYTHON || 'python3';
+  const MINER = 'import sys\nfrom pdfminer.high_level import extract_text\nsys.stdout.write(extract_text(sys.argv[1]))';
+  const hasMiner = spawnL(py, ['-I', '-c', 'import pdfminer'], { encoding: 'utf8' }).status === 0;
+  if (!hasMiner) console.log(`  (pdfminer.six not available to ${py}: its reading is skipped)`);
+  const run = (cmd, args) => { const r = spawnL(cmd, args, { encoding: 'utf8', maxBuffer: 64 << 20 }); return r.status === 0 ? r.stdout : null; };
+  const pdftotexts = [['pdftotext', 'pdftotext'], ...(process.env.PDFTOTEXT_ALT ? [[process.env.PDFTOTEXT_ALT, 'pdftotext (PDFTOTEXT_ALT)']] : [])];
+  for (const [bin, label] of pdftotexts) { const v = spawnL(bin, ['-v'], { encoding: 'utf8' }); if (v.status === 0) console.log(`  ${label}: ${(v.stderr || v.stdout).split('\n')[0]}`); }
+  const ALL = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
+  for (const sample of ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all']) for (const lay of ALL) {
+    const r = await page.evaluate(async ({ sample, lay, ex, rn, at, stt, rl }) => {
+      const { PCV } = window, m = PCV.model.sample(sample), fn = (src) => new Function('return (' + src + ')')();
+      const pdf = await PCV.pdf.build(m, { layout: lay }), bytes = Array.from(pdf.bytes);
+      return { bytes, rtl: PCV.model.direction(m) === 'rtl', exp: fn(ex)(m, lay), run: fn(rn)(m, lay), art: await fn(at)(bytes), stream: await fn(stt)(bytes, fn(rl)) };
+    }, { sample, lay, ex: expectations.toString(), rn: running.toString(), at: artifactText.toString(), stt: streamText.toString(), rl: rtlLogical.toString() });
+    const name = `${sample}-${lay}`, f = join(out, 'extract', name + '.pdf');
+    writeFileSync(f, Buffer.from(r.bytes));
+    const art = r.art.join('').replace(/\s+/g, ''), artOk = r.run.artifacts.join('');
+    check(art === artOk, `${name}: no running element is text (outlines); ${artOk ? 'the photo box instructions stay text' : 'no text inside artifacts'}` + (art !== artOk ? ' — ' + r.art.slice(0, 6).join(' | ') : ''));
+    const readings = [['PDF.js', r.stream, true]];
+    for (const [bin, label] of pdftotexts) for (const raw of [false, true]) {
+      const t = run(bin, [...(raw ? ['-raw'] : []), '-enc', 'UTF-8', f, '-']);
+      if (t != null) readings.push([label + (raw ? ' -raw' : ''), t, !r.rtl]);
+    }
+    if (hasMiner) { const t = run(py, ['-I', '-c', MINER, f]); if (t != null) readings.push(['pdfminer.six', t, !r.rtl]); }
+    for (const [how, text, labels] of readings) {
+      writeFileSync(f + '.' + how.replace(/\W+/g, '_') + '.txt', text);
+      const problems = checkClean(text, r.exp, r.run, { labels });
+      check(!problems.length, `${name}: ${how}: no running elements, no letters spaced apart` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
+    }
+  }
 }
 
 // LinkedIn "Get a copy of your data" export (synthetic, with the real headers)

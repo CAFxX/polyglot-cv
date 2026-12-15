@@ -90,7 +90,8 @@ export function expectations(m, layoutId) {
   } else if (layoutId === 'jp-rirekisho') {
     const JP = PCV.layouts['jp-rirekisho'].jp, cal = s.calendar === 'japanese' ? 'japanese' : 'gregorian';
     const ym = (d) => { const p = P(d); return p ? JP.yearText(p, cal) + (p.m ? ' ' + p.m : '') : ''; }; // the 年 and 月 cells of a row
-    out = { head: v(b.nameReading, name), sections: [
+    // letter-spaced words of the form (氏名 is one word: its letters stand apart, the text has no space)
+    out = { labels: ['履歴書', '氏名'], head: v(b.nameReading, name), sections: [
       { key: 'contact', entries: [{ values: v(b.location && b.location.address, b.phone, b.email) }] },
       sec('education', m.education, (e) => ({ values: v([e.institution, e.area, e.studyType].filter(Boolean).join(' ')), dates: v(ym(e.startDate)) })),
       sec('work', m.work, (w) => ({ values: v(w.name, [w.department, w.position].filter(Boolean).join(' ')), dates: v(ym(w.startDate)) })),
@@ -102,7 +103,9 @@ export function expectations(m, layoutId) {
     const ym = (d) => { const p = P(d); return p ? `${p.y}년${p.m ? ' ' + p.m + '월' : ''}` : ''; };
     const span = (a, e) => (a || e ? `${a ? ym(a) : ''} ~ ${e ? ym(e) : '현재'}`.trim() : '');
     const dot = (d) => { const p = P(d); return p ? `${p.y}.${p.m ? p.m + '.' : ''}${p.m && p.d ? p.d + '.' : ''}` : ''; };
-    out = { head: v(name, b.altName, b.phone, b.email), sections: [
+    // letter-spaced words of the form's detail tables (근무처, 제목, 내용: one word each)
+    const labels = [(m.work || []).length && '근무처', (m.publications || []).length && '제목', (m.awards || []).length && '내용'].filter(Boolean);
+    out = { labels, head: v(name, b.altName, b.phone, b.email), sections: [
       sec('work', m.work, (w) => ({ values: v(w.name, w.summary || w.department, w.position), dates: v(span(w.startDate, w.endDate)) })),
       sec('certificates', m.certificates, (c) => ({ values: v(c.name, c.number, c.issuer), dates: v(dot(c.date)) })),
     ] };
@@ -270,4 +273,61 @@ export async function streamText(bytes, rtlLogical) {
   }
   await doc.destroy();
   return lines.map((l) => logical(l.items)).join('\n');
+}
+
+/** IN THE PAGE: the running elements a layout prints (page numbers, running headers and footers, a table header drawn
+ *  again on a later page), as text that no extractor may show: they are artifacts, drawn as outlines, not as text.
+ *  → { never: strings that must not appear, once: strings that appear (as content) at most once, numbers: whether a
+ *  page number "x / y" or "Page x of y" must be absent, artifacts: the text of the artifacts that are no running
+ *  element (they stay text) } */
+export function running(m, layoutId) {
+  const { PCV } = window, b = m.basics || {}, name = PCV.model.displayName(b);
+  const out = { never: [], once: [], numbers: true };
+  if ((layoutId === 'default' || layoutId === 'us-federal') && name) out.never.push(name + ' —'); // "Name — Label", "Name — Page 1 of 2"
+  if (layoutId === 'jp-rirekisho') { out.once.push('学歴・職歴（各別にまとめて書く）'); out.never.push('（続き）'); }
+  // artifacts that stay text (not running elements): the instructions printed in the rirekisho's empty photo box
+  out.artifacts = layoutId === 'jp-rirekisho' && !b.image ? ['写真をはる位置', '写真をはる必要が', 'ある場合', '1.', '縦', '横', '2.本人単身胸から上', '3.裏面のりづけ'] : [];
+  return out;
+}
+
+/** IN THE PAGE: the text PDF.js finds inside Artifact marked content (running elements are drawn as outlines: none of
+ *  theirs, only running(…).artifacts). bytes: array of numbers. */
+export async function artifactText(bytes) {
+  const L = await window.PCV.preview.load();
+  const doc = await L.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;
+  const out = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const stack = [];
+    for (const it of (await (await doc.getPage(i)).getTextContent({ includeMarkedContent: true })).items) {
+      if (it.type === 'beginMarkedContent' || it.type === 'beginMarkedContentProps') stack.push(it.tag);
+      else if (it.type === 'endMarkedContent') stack.pop();
+      else if (it.str != null && it.str.trim() && stack.includes('Artifact')) out.push(it.str);
+    }
+  }
+  await doc.destroy();
+  return out;
+}
+
+/** Letters set apart with single spaces: three or more single letters in a row (S P A C E D), as an extractor reads
+ *  letter-spaced text drawn with gaps between its letters. */
+export const SPACED_LETTERS = /(?<![\p{L}\p{M}\p{N}])\p{L}\p{M}*(?:[ 　]\p{L}\p{M}*){2,}(?![\p{L}\p{M}\p{N}])/gu;
+
+/** Any extractor's text (pdftotext with or without -raw, PDF.js, pdfminer) → problems: running elements in it (see
+ *  running), letters spaced apart, letter-spaced labels not read verbatim (exp.labels; o.labels false: not checked, for
+ *  right-to-left text an extractor gives in visual order). */
+export function checkClean(text, exp, run, o = {}) {
+  const problems = [], flat = String(text).replace(/⁠/g, '').replace(/[ \t]+/g, ' ');
+  const sq = (t) => String(t).normalize('NFC').replace(/\s+/g, '');
+  const count = (hay, needle) => { let n = 0; for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) n++; return n; };
+  const all = sq(text);
+  for (const s of run.never) if (all.includes(sq(s))) problems.push(`running element: “${s}”`);
+  for (const s of run.once) if (count(all, sq(s)) > 1) problems.push(`running element (a header drawn again): “${s}” ×${count(all, sq(s))}`);
+  if (run.numbers) {
+    const pn = flat.match(/(?<![\p{N}/.:])\p{Nd}{1,3} ?\/ ?\p{Nd}{1,3}(?![\p{N}/.:])|\bPage \d+ of \d+/gu);
+    if (pn) problems.push(`page numbers: ${[...new Set(pn)].slice(0, 4).map((x) => `“${x}”`).join(' ')}`);
+  }
+  const sp = flat.match(SPACED_LETTERS);
+  if (sp) problems.push(`letters spaced apart: ${[...new Set(sp)].slice(0, 6).map((x) => `“${x}”`).join(' ')}`);
+  if (o.labels !== false) for (const l of exp.labels || []) if (!flat.includes(String(l))) problems.push(`letter-spaced label not read as a whole word: “${l}”`);
+  return problems;
 }

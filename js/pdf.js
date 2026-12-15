@@ -462,6 +462,7 @@
       const actual = r.level % 2 === 0 && (glyphText !== r.text || positions.some((p) => p.xOffset || p.yOffset));
       // Tagged: the run is marked content of the open element (a Link of its own when it is a link), or an artifact.
       const tg = this.tagger, link = tg && r.link && !tg.artifacts ? tg.link(page, null, r.text) : null;
+      if (tg && tg.artifacts && tg.artKind && tg.artKind.type === 'Pagination') { this.drawOutlines(page, r, x, y); return; }
       const ops = [];
       if (tg) ops.push(tg.begin(page, actual ? r.text : null, link));
       ops.push(pushGraphicsState());
@@ -546,6 +547,47 @@
         page.node.addAnnot(annot);
         if (link) tg.links[tg.links.length - 1].annot = annot;
       }
+    }
+    /** Text of a running element (a Pagination artifact: page numbers, running headers and footers, a table header or
+     *  label drawn again on a later page): drawn as the glyphs' outlines, filled paths where the glyphs would be, so that
+     *  it looks the same but holds no text. Text extractors that ignore the tags (pdftotext, PDF.js, pdfminer…) would
+     *  otherwise read it on every page, in the middle of the content; the tags already leave it out. (Other artifacts,
+     *  such as a form's printed instructions, stay text: outlines take far more room than glyphs of an embedded font.) */
+    drawOutlines(page, r, x, y) {
+      const { PDFOperator, PDFOperatorNames: Op, pushGraphicsState, popGraphicsState, setFillingRgbColor, concatTransformationMatrix } = PDFLib;
+      const { glyphs, positions, upm } = r.shaped, scale = r.size / upm, c = r.color || [0, 0, 0];
+      const ops = [this.tagger.artifactOp(this.doc.context), pushGraphicsState(), setFillingRgbColor(c[0], c[1], c[2])];
+      if (r.fake) ops.push(PDFLib.setStrokingRgbColor(c[0], c[1], c[2]));
+      let pen = x;
+      for (let i = 0; i < glyphs.length; i++) {
+        const g = glyphs[i], p = positions[i], gx = pen + p.xOffset * scale, gy = y + p.yOffset * scale;
+        pen += p.xAdvance * scale + r.tracking;
+        if (!g.id) { this.missing = true; continue; } // (as drawRun: never .notdef)
+        const path = this.glyphPath(g);
+        if (!path.length) continue;
+        // in font units, scaled into place; synthetic bold strokes as drawRun's does (its line width in font units)
+        ops.push(pushGraphicsState(), concatTransformationMatrix(scale, 0, 0, scale, Math.round(gx * 1000) / 1000, Math.round(gy * 1000) / 1000));
+        if (r.fake) ops.push(PDFLib.setLineWidth(Math.round(0.035 * upm)));
+        ops.push(...path, r.fake ? PDFLib.fillAndStroke() : PDFLib.fill(), popGraphicsState()); // nonzero winding, as glyphs are filled
+      }
+      ops.push(popGraphicsState(), PDFOperator.of(Op.EndMarkedContent));
+      page.pushOperators(...ops);
+    }
+    /** The outline of fontkit glyph g as path operators, in whole font units (half a unit at most off: invisible). */
+    glyphPath(g) {
+      const { moveTo, lineTo, appendBezierCurve, closePath } = PDFLib, ops = [], n = Math.round;
+      let cx = 0, cy = 0, sx = 0, sy = 0;
+      for (const { command, args: a } of (g.path && g.path.commands) || []) {
+        if (command === 'moveTo') { ops.push(moveTo(n(a[0]), n(a[1]))); cx = sx = a[0]; cy = sy = a[1]; }
+        else if (command === 'lineTo') { ops.push(lineTo(n(a[0]), n(a[1]))); cx = a[0]; cy = a[1]; }
+        else if (command === 'quadraticCurveTo') { // as the cubic it is
+          const [qx, qy, ex, ey] = a;
+          ops.push(appendBezierCurve(n(cx + (2 / 3) * (qx - cx)), n(cy + (2 / 3) * (qy - cy)), n(ex + (2 / 3) * (qx - ex)), n(ey + (2 / 3) * (qy - ey)), n(ex), n(ey)));
+          cx = ex; cy = ey;
+        } else if (command === 'bezierCurveTo') { ops.push(appendBezierCurve(n(a[0]), n(a[1]), n(a[2]), n(a[3]), n(a[4]), n(a[5]))); cx = a[4]; cy = a[5]; }
+        else if (command === 'closePath') { ops.push(closePath()); cx = sx; cy = sy; }
+      }
+      return ops;
     }
     /** Font instances for the glyphs of a run, chosen per word (between spaces): an instance in which every glyph of the
      *  word keeps its own text (see instanceFor), so that no word changes font midway. → array (null: glyph by glyph). */

@@ -76,10 +76,11 @@
     const LBL = st('serif', 11, INK), LBL10 = st('serif', 10, INK), SMALL = st('serif', 9, INK), TINY = st('serif', 7, INK), VAL = st('serif', 10.5, INK);
     const C = [18.78, 38.26, 47.51, 190.84]; // 年 | 月 | content columns (both pages)
 
-    /** Single line with its baseline at `base` mm; align relative to x: 'start' (left edge), 'end' (right edge), 'center'. */
+    /** Single line (a string, or spans) with its baseline at `base` mm; align relative to x: 'start' (left edge), 'end'
+     *  (right edge), 'center'. */
     const put = (pg, text, x, base, style, align = 'start', tracking) => {
       if (text == null || text === '') return;
-      const sp = [Object.assign({ text: String(text) }, style, tracking ? { tracking } : {})];
+      const sp = Array.isArray(text) ? text : [Object.assign({ text: String(text) }, style, tracking ? { tracking } : {})];
       const l = T.layout(sp, 2000, { dir: 'ltr', lead: 1.2 }).lines[0];
       if (!l) return;
       const top = Y(base) + (l.height - l.size) / 2 + l.size * 0.8;
@@ -130,7 +131,9 @@
     frame(p1, 18.78, 134.13, 39.05, 71.85);
     hline(p1, 18.78, 134.13, 44.58, HAIR);
     kv(() => put(p1, T_.reading, 20.3, 43.2, LBL10), b.nameReading && (() => box(p1, b.nameReading, 38, 133, 39.6, 44.4, st('serif', 10, INK), { valign: 'middle', maxLines: 1, minScale: 0.6 })));
-    kv(() => { put(p1, '氏', 20.3, 48.6, LBL); put(p1, '名', 33.3, 48.6, LBL); }, M_name(ctx) && (() => box(p1, M_name(ctx), 38, 132, 45.5, 71.0, st('serif', 24, INK), { valign: 'middle', minScale: 0.5 })));
+    // 氏　名: one word set wide (its first letter carries the gap, so extracted text reads 氏名 without a space)
+    const wide = (t, from, to, style) => { const w = T.layout([Object.assign({ text: t[0] }, style)], 2000, {}).lines[0].width; return [Object.assign({ text: t[0] }, style, { tracking: X(to) - X(from) - w }), Object.assign({ text: t.slice(1) }, style)]; };
+    kv(() => put(p1, wide(T_.name, 20.3, 33.3, LBL), 20.3, 48.6, LBL), M_name(ctx) && (() => box(p1, M_name(ctx), 38, 132, 45.5, 71.0, st('serif', 24, INK), { valign: 'middle', minScale: 0.5 })));
     frame(p1, 18.78, 134.13, 71.85, 80.95); frame(p1, 134.13, 190.84, 71.85, 80.95);
     const BL = 77.6, bp = parse(b.birthDate);
     kv(null, () => { // the numbers with their 年 月 日: "1992年6月15日生（満34歳）"

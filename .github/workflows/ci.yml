@@ -52,7 +52,7 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
-          python -m pip install --quiet 'jsonschema[format]>=4.23' referencing
+          python -m pip install --quiet 'jsonschema[format]>=4.23' referencing pdfminer.six
           sudo apt-get install -y --no-install-recommends libxml2-utils poppler-utils unzip
           mvn -q -f tests/validators/verapdf-pom.xml dependency:copy-dependencies -DoutputDirectory="$VERAPDF_HOME/lib"
 

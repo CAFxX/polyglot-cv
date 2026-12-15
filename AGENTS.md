@@ -38,7 +38,8 @@ into `dist/polyglot-cv.html`.
 - Layouts tag what they draw (`ctx.tag`: `el(type, attrs, fn)`, `node` + `into` / `rows` for rows a flow draws later,
   `artifact` / `pagination`; `ctx.figure` for the photo): headings `H1`–`H3`, `Sect` / `Div`, `P`, lists
   `L > LI > Lbl + LBody`, form grids `Table > TR > TH (Scope) / TD` (regular: `ColSpan` / `RowSpan`, see `tag.spans`);
-  decoration and running headers/footers are artifacts (anything pdf-lib draws is one by default), text drawn where
+  decoration and running headers/footers are artifacts (anything pdf-lib draws is one by default; text inside
+  `pagination` — page numbers, running headers/footers, a header drawn again — is drawn as outlines, no text), text drawn where
   no element takes content gets a `P`. Draw in reading order (a label before its value, a title before its dates):
   `tests/pdf-text.mjs` reads the content stream without tags, as résumé parsers do, and in tag order.
 

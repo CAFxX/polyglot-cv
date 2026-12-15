@@ -2180,6 +2180,21 @@ test('PDF text: a word space leaves a gap wider than 0.2 em (poppler 25+ writes 
   assert(Math.abs(nums.filter((n) => Math.abs(n + 0.5) < 0.01 || Math.abs(n - 0.5) < 0.01).reduce((a, n) => a + n, 0)) < 1e-9, 'what is added is given back (0.0005 em)');
 });
 
+test('tagged PDF: a running element (Pagination artifact) is drawn as outlines, no text; other artifacts stay text', async () => {
+  const T = await PCV.pdf._typesetter('en', { tagged: true }), tg = T.tagger, pg = tg.page(T.doc.addPage([600, 800]));
+  const st = { face: 'sans', size: 7, color: [0.4, 0.4, 0.4] }, line = (t) => T.layout([Object.assign({ text: t }, st)], 400, {}).lines[0];
+  const ops = () => pg.getContentStream().operators.map((o) => o.name + (o.args && o.args[0] && o.args[0].asString ? o.args[0].asString() : ''));
+  tg.artifact(() => T.drawLine(pg, line('Page 1 / 2'), 40, { x0: 50, x1: 450 }, 'start', 'ltr'), { type: 'Pagination' });
+  const run = ops();
+  eq(run[0], 'BDC/Artifact', 'one artifact');
+  eq(run[run.length - 1], 'EMC');
+  assert(!run.some((o) => /^(BT|Tj|TJ|Tf)/.test(o)), 'no text operators: ' + run.join(' '));
+  eq(run.filter((o) => o === 'f').length, 7, 'one filled outline per glyph with ink (P a g e 1 / 2; the spaces have none)');
+  assert(run.includes('cm') && run.includes('c') && run.includes('m'), 'each glyph moved into place, its outline with curves');
+  tg.artifact(() => T.drawLine(pg, line('Photo here'), 60, { x0: 50, x1: 450 }, 'start', 'ltr'), { type: 'Layout' });
+  assert(ops().slice(run.length).includes('TJ'), 'a layout artifact (a form\'s printed instructions) stays text');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {
