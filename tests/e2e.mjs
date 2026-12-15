@@ -1754,6 +1754,71 @@ if (process.env.PCV_PAGE) {
   }
 }
 
+// Form layout, every sample in the master and a CV view, desktop and phone: no stray text ("null" and the like), each
+// hint (i) on its label's last line, the controls of the fields side by side in a grid ending on one line
+{
+  const { devices } = createRequire(import.meta.url)('playwright');
+  const URL_ = 'file://' + (process.env.PCV_PAGE || join(root, 'index.html'));
+  for (const [dev, opts] of [['desktop', { viewport: { width: 1440, height: 1000 } }], ['Pixel 7', devices['Pixel 7']]]) {
+    const ctx = await browser.newContext(opts);
+    await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+    const lp = await ctx.newPage();
+    lp.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+    await lp.goto(URL_); await lp.waitForFunction(() => window.PCV && window.PCV.app);
+    const bad = { text: [], tip: [], row: [] };
+    let tips = 0, rows = 0;
+    for (const sample of ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all']) for (const view of ['master', 'cv']) {
+      const r = await lp.evaluate(({ sample, view }) => {
+        const { PCV } = window, a = PCV.app, C = PCV.cvs;
+        a.doc = PCV.model.sample(sample);
+        if (view === 'cv') { // another language (Translate), a stale tailored field, a new master entry
+          const d = a.doc, id = C.createCV(d, { layout: 'default', locale: sample === 'all' ? 'fr' : 'de', applyingTo: 'Layout Co' });
+          if (d.basics.summary) { C.setOverride(d, id, 'basics.summary', 'Mine.'); d.basics.summary += ' Changed.'; }
+          C.addEntry(d, 'languages', { language: 'Esperanto' });
+          a.switchTo(id);
+        } else a.switchTo(null);
+        const ed = document.querySelector('#editor');
+        ed.querySelectorAll('details').forEach((x) => { x.open = true; });
+        const out = { text: [], tip: [], row: [], tips: 0, rows: 0 }, where = (n) => (n.closest('[id]') || {}).id;
+        const tw = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+        for (let n; (n = tw.nextNode());) if (/^\s*(null|undefined|\[object Object\])\s*$/.test(n.data)) out.text.push(`${sample}/${view}: "${n.data.trim()}" in #${where(n.parentElement)}`);
+        for (const b of ed.querySelectorAll('button.tip')) {
+          const row = b.closest('.label-row'), lab = row && [...row.children].find((c) => !c.classList.contains('tip-wrap'));
+          if (!lab || !b.getClientRects().length) continue;
+          const rg = document.createRange(); rg.selectNodeContents(lab);
+          const lines = [...rg.getClientRects()].filter((x) => x.width > 0), last = lines[lines.length - 1], s = b.firstElementChild.getBoundingClientRect(), mid = (s.top + s.bottom) / 2;
+          out.tips++;
+          if (!last || mid < last.top - 1 || mid > last.bottom + 1) out.tip.push(`${sample}/${view}: ${b.getAttribute('aria-label').slice(0, 40)}`);
+        }
+        const single = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]), select';
+        for (const g of ed.querySelectorAll('.grid, .cefr')) {
+          if (!g.getClientRects().length) continue;
+          const byTop = new Map();
+          for (const k of g.children) {
+            const c = k.matches('.cefr>label') ? k.querySelector('select') : k.matches('.field') ? k.querySelector(':scope > .field-body > :is(' + single + '), :scope > :is(' + single + ')') : null;
+            if (!c || !c.getClientRects().length) continue;
+            const t = Math.round(k.getBoundingClientRect().top);
+            (byTop.get(t) || byTop.set(t, []).get(t)).push(c);
+          }
+          for (const cs of byTop.values()) {
+            if (cs.length < 2) continue;
+            out.rows++;
+            const b = cs.map((c) => c.getBoundingClientRect().bottom);
+            if (Math.max(...b) - Math.min(...b) > 2) out.row.push(`${sample}/${view}: ${cs.map((c) => c.id).join(' ')} (${b.map(Math.round).join(', ')})`);
+          }
+        }
+        return out;
+      }, { sample, view });
+      for (const k of ['text', 'tip', 'row']) bad[k].push(...r[k]);
+      tips += r.tips; rows += r.rows;
+    }
+    check(!bad.text.length, `${dev}: no "null", "undefined" or "[object Object]" text in the form (every sample, master and CV view)` + (bad.text.length ? ': ' + bad.text.slice(0, 6).join('; ') : ''));
+    check(tips > 200 && !bad.tip.length, `${dev}: every hint (i) is on its label’s last line (${tips} checked)` + (bad.tip.length ? ': ' + bad.tip.slice(0, 6).join('; ') : ''));
+    check(rows > (dev === 'desktop' ? 50 : 10) && !bad.row.length, `${dev}: controls side by side in a grid end on one line, ±2 px (${rows} rows)` + (bad.row.length ? ': ' + bad.row.slice(0, 6).join('; ') : ''));
+    await ctx.close();
+  }
+}
+
 // Optional PDF/A-3a + PDF/UA-1 validation: PDFA_CHECK=/path/to/checker (called as `checker file.pdf`, exit 0 = compliant with
 // both), e.g. tests/validators/pdfa-check.sh (veraPDF).
 if (process.env.PDFA_CHECK) {
