@@ -371,12 +371,12 @@ console.log('\n== PDF text as parsers read it (content-stream order and tag orde
 }
 
 // What any text extractor gets, tags ignored (pdftotext with and without -raw, PDF.js, pdfminer.six): every sample in
-// every layout. No running element (page numbers, running headers and footers, a table header drawn again: Pagination
-// artifacts, drawn as outlines, so they are no text at all; PDF.js finds no text of theirs inside Artifact marked
-// content), no letters spaced apart (a letter-spaced word reads whole), letter-spaced labels verbatim. Optional
+// every layout. No running element or form instruction (page numbers, running headers and footers, a table header drawn
+// again, the 履歴書's photo box instructions: artifacts, drawn as outlines, so they are no text at all; PDF.js finds no
+// text inside Artifact marked content), no letters spaced apart (a letter-spaced word reads whole), letter-spaced labels verbatim. Optional
 // readers: PDFTOTEXT_ALT (another pdftotext build, e.g. the CI runner's 26.x next to a local 24.x), PDFMINER_PYTHON (a
 // Python with pdfminer.six; default python3, skipped when it has none).
-console.log('\n== PDF text without running elements or spaced-out letters (every sample × layout, every extractor)');
+console.log('\n== PDF text without running elements, form instructions or spaced-out letters (every sample × layout, every extractor)');
 {
   const { expectations, running, artifactText, checkClean, streamText, rtlLogical } = await import('./pdf-text.mjs');
   mkdirSync(join(out, 'extract'), { recursive: true });
@@ -396,8 +396,7 @@ console.log('\n== PDF text without running elements or spaced-out letters (every
     }, { sample, lay, ex: expectations.toString(), rn: running.toString(), at: artifactText.toString(), stt: streamText.toString(), rl: rtlLogical.toString() });
     const name = `${sample}-${lay}`, f = join(out, 'extract', name + '.pdf');
     writeFileSync(f, Buffer.from(r.bytes));
-    const art = r.art.join('').replace(/\s+/g, ''), artOk = r.run.artifacts.join('');
-    check(art === artOk, `${name}: no running element is text (outlines); ${artOk ? 'the photo box instructions stay text' : 'no text inside artifacts'}` + (art !== artOk ? ' — ' + r.art.slice(0, 6).join(' | ') : ''));
+    check(!r.art.length, `${name}: no text inside artifacts (running elements and form instructions are outlines)` + (r.art.length ? ' — ' + r.art.slice(0, 6).join(' | ') : ''));
     const readings = [['PDF.js', r.stream, true]];
     for (const [bin, label] of pdftotexts) for (const raw of [false, true]) {
       const t = run(bin, [...(raw ? ['-raw'] : []), '-enc', 'UTF-8', f, '-']);
@@ -407,7 +406,7 @@ console.log('\n== PDF text without running elements or spaced-out letters (every
     for (const [how, text, labels] of readings) {
       writeFileSync(f + '.' + how.replace(/\W+/g, '_') + '.txt', text);
       const problems = checkClean(text, r.exp, r.run, { labels });
-      check(!problems.length, `${name}: ${how}: no running elements, no letters spaced apart` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
+      check(!problems.length, `${name}: ${how}: no running elements or form instructions, no letters spaced apart` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
     }
   }
 }

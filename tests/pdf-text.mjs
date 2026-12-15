@@ -275,23 +275,22 @@ export async function streamText(bytes, rtlLogical) {
   return lines.map((l) => logical(l.items)).join('\n');
 }
 
-/** IN THE PAGE: the running elements a layout prints (page numbers, running headers and footers, a table header drawn
- *  again on a later page), as text that no extractor may show: they are artifacts, drawn as outlines, not as text.
+/** IN THE PAGE: the running elements and form furniture a layout prints (page numbers, running headers and footers, a
+ *  table header drawn again on a later page, a form's printed instructions), as text that no extractor may show: they
+ *  are artifacts, drawn as outlines, not as text.
  *  → { never: strings that must not appear, once: strings that appear (as content) at most once, numbers: whether a
- *  page number "x / y" or "Page x of y" must be absent, artifacts: the text of the artifacts that are no running
- *  element (they stay text) } */
+ *  page number "x / y" or "Page x of y" must be absent } */
 export function running(m, layoutId) {
   const { PCV } = window, b = m.basics || {}, name = PCV.model.displayName(b);
   const out = { never: [], once: [], numbers: true };
   if ((layoutId === 'default' || layoutId === 'us-federal') && name) out.never.push(name + ' —'); // "Name — Label", "Name — Page 1 of 2"
-  if (layoutId === 'jp-rirekisho') { out.once.push('学歴・職歴（各別にまとめて書く）'); out.never.push('（続き）'); }
-  // artifacts that stay text (not running elements): the instructions printed in the rirekisho's empty photo box
-  out.artifacts = layoutId === 'jp-rirekisho' && !b.image ? ['写真をはる位置', '写真をはる必要が', 'ある場合', '1.', '縦', '横', '2.本人単身胸から上', '3.裏面のりづけ'] : [];
+  // the rirekisho: its header row drawn again on page 2, an overflow sheet's headers, the photo box's printed instructions
+  if (layoutId === 'jp-rirekisho') { out.once.push('学歴・職歴（各別にまとめて書く）'); out.never.push('（続き）', '写真をはる位置', '写真をはる必要が', '本人単身胸から上', '裏面のりづけ'); }
   return out;
 }
 
-/** IN THE PAGE: the text PDF.js finds inside Artifact marked content (running elements are drawn as outlines: none of
- *  theirs, only running(…).artifacts). bytes: array of numbers. */
+/** IN THE PAGE: the text PDF.js finds inside Artifact marked content (none: artifacts are drawn as outlines). bytes:
+ *  array of numbers. */
 export async function artifactText(bytes) {
   const L = await window.PCV.preview.load();
   const doc = await L.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;

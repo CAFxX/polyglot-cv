@@ -462,7 +462,7 @@
       const actual = r.level % 2 === 0 && (glyphText !== r.text || positions.some((p) => p.xOffset || p.yOffset));
       // Tagged: the run is marked content of the open element (a Link of its own when it is a link), or an artifact.
       const tg = this.tagger, link = tg && r.link && !tg.artifacts ? tg.link(page, null, r.text) : null;
-      if (tg && tg.artifacts && tg.artKind && tg.artKind.type === 'Pagination') { this.drawOutlines(page, r, x, y); return; }
+      if (tg && tg.artifacts) { this.drawOutlines(page, r, x, y); return; }
       const ops = [];
       if (tg) ops.push(tg.begin(page, actual ? r.text : null, link));
       ops.push(pushGraphicsState());
@@ -548,11 +548,11 @@
         if (link) tg.links[tg.links.length - 1].annot = annot;
       }
     }
-    /** Text of a running element (a Pagination artifact: page numbers, running headers and footers, a table header or
-     *  label drawn again on a later page): drawn as the glyphs' outlines, filled paths where the glyphs would be, so that
-     *  it looks the same but holds no text. Text extractors that ignore the tags (pdftotext, PDF.js, pdfminer…) would
-     *  otherwise read it on every page, in the middle of the content; the tags already leave it out. (Other artifacts,
-     *  such as a form's printed instructions, stay text: outlines take far more room than glyphs of an embedded font.) */
+    /** Text of an artifact (running elements — page numbers, running headers and footers, a table header or label drawn
+     *  again on a later page — and form furniture such as the instructions printed in an empty photo box): drawn as the
+     *  glyphs' outlines, filled paths where the glyphs would be, so that it looks the same but holds no text. Text
+     *  extractors that ignore the tags (pdftotext, PDF.js, pdfminer…) would otherwise read it, on every page, in the
+     *  middle of the content; the tags already leave it out. */
     drawOutlines(page, r, x, y) {
       const { PDFOperator, PDFOperatorNames: Op, pushGraphicsState, popGraphicsState, setFillingRgbColor, concatTransformationMatrix } = PDFLib;
       const { glyphs, positions, upm } = r.shaped, scale = r.size / upm, c = r.color || [0, 0, 0];
