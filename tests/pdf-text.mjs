@@ -278,14 +278,26 @@ export async function streamText(bytes, rtlLogical) {
 /** IN THE PAGE: the running elements and form furniture a layout prints (page numbers, running headers and footers, a
  *  table header drawn again on a later page, a form's printed instructions), as text that no extractor may show: they
  *  are artifacts, drawn as outlines, not as text.
- *  → { never: strings that must not appear, once: strings that appear (as content) at most once, numbers: whether a
- *  page number "x / y" or "Page x of y" must be absent } */
-export function running(m, layoutId) {
-  const { PCV } = window, b = m.basics || {}, name = PCV.model.displayName(b);
-  const out = { never: [], once: [], numbers: true };
-  if ((layoutId === 'default' || layoutId === 'us-federal') && name) out.never.push(name + ' —'); // "Name — Label", "Name — Page 1 of 2"
+ *  → { never: strings that must not appear, once: strings that appear (as content) at most once, pageNumbers: the page
+ *  numbers each page prints, numbers: whether any page number "x / y" or "Page x of y" must be absent }
+ *  pages: the number of pages of the PDF. */
+export function running(m, layoutId, pages) {
+  const { PCV } = window, b = m.basics || {}, name = PCV.model.displayName(b), L = PCV.i18n.labels(m);
+  const out = { never: [], once: [], pageNumbers: [], numbers: true };
+  const each = (f) => { for (let i = 1; i <= pages; i++) out.pageNumbers.push(f(i, pages)); };
+  if (layoutId === 'default') { // footer: "Name — Label" and "Page 1 / 2" (in the CV's language and digits: the regex covers those)
+    if (name) out.never.push(name + ' —');
+    if (!/^(ar|fa|ur|he)/.test(PCV.model.settings(m).locale || '')) each((i, n) => `${L.page} ${i} / ${n}`);
+  }
+  if (layoutId === 'us-federal') { if (name) out.never.push(name + ' —'); each((i, n) => `Page ${i} of ${n}`); } // header: "Name — Page 1 of 2"
+  if (layoutId === 'de-lebenslauf') each((i, n) => `${i} / ${n}`); // header, right: "1 / 2"
+  if (layoutId === 'jp-shokumu') { each((i, n) => `${i} / ${n}`); out.once.push('職務経歴書'); } // header, centre: "1 / 2"; the title once
+  if (layoutId === 'kr-standard') { // footer "- 1 / 3 -"; a table's header row (or label) drawn again on a continuation page
+    each((i, n) => `- ${i} / ${n} -`);
+    out.once.push('근무기간(연, 월)', '주요업무실적', '자격종목');
+  }
   // the rirekisho: its header row drawn again on page 2, an overflow sheet's headers, the photo box's printed instructions
-  if (layoutId === 'jp-rirekisho') { out.once.push('学歴・職歴（各別にまとめて書く）'); out.never.push('（続き）', '写真をはる位置', '写真をはる必要が', '本人単身胸から上', '裏面のりづけ'); }
+  if (layoutId === 'jp-rirekisho') { out.once.push('学歴・職歴（各別にまとめて書く）', '免許・資格'); out.never.push('（続き）', '写真をはる位置', '写真をはる必要が', '本人単身胸から上', '裏面のりづけ'); }
   return out;
 }
 
@@ -321,6 +333,10 @@ export function checkClean(text, exp, run, o = {}) {
   const all = sq(text);
   for (const s of run.never) if (all.includes(sq(s))) problems.push(`running element: “${s}”`);
   for (const s of run.once) if (count(all, sq(s)) > 1) problems.push(`running element (a header drawn again): “${s}” ×${count(all, sq(s))}`);
+  for (const s of run.pageNumbers || []) { // whitespace as an extractor writes it, never inside a longer number or date
+    const esc = s.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('\\s*');
+    if (new RegExp(`(?<![\\p{N}/.:])${esc}(?![\\p{N}/.:])`, 'u').test(flat)) problems.push(`page number: “${s}”`);
+  }
   if (run.numbers) {
     const pn = flat.match(/(?<![\p{N}/.:])\p{Nd}{1,3} ?\/ ?\p{Nd}{1,3}(?![\p{N}/.:])|\bPage \d+ of \d+/gu);
     if (pn) problems.push(`page numbers: ${[...new Set(pn)].slice(0, 4).map((x) => `“${x}”`).join(' ')}`);

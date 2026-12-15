@@ -462,7 +462,7 @@
       const actual = r.level % 2 === 0 && (glyphText !== r.text || positions.some((p) => p.xOffset || p.yOffset));
       // Tagged: the run is marked content of the open element (a Link of its own when it is a link), or an artifact.
       const tg = this.tagger, link = tg && r.link && !tg.artifacts ? tg.link(page, null, r.text) : null;
-      if (tg && tg.artifacts) { this.drawOutlines(page, r, x, y); return; }
+      if (tg && tg.artifacts && !this.artifactText && this.outlinable(r)) { this.drawOutlines(page, r, x, y); return; }
       const ops = [];
       if (tg) ops.push(tg.begin(page, actual ? r.text : null, link));
       ops.push(pushGraphicsState());
@@ -572,6 +572,14 @@
       }
       ops.push(popGraphicsState(), PDFOperator.of(Op.EndMarkedContent));
       page.pushOperators(...ops);
+    }
+    /** Whether every glyph of run r has its ink in an outline. A font with bitmap or colour glyphs (sbix, CBDT, COLR,
+     *  SVG) may draw a glyph without one: such a run stays text, still an artifact, rather than vanish. (In any other
+     *  font a glyph without an outline has no ink: a space.) */
+    outlinable(r) {
+      const t = r.font.embedder.font.directory.tables;
+      if (!['sbix', 'CBDT', 'COLR', 'SVG '].some((k) => t[k])) return true;
+      return r.shaped.glyphs.every((g) => !g.id || (g.path && g.path.commands.length) || (g.codePoints || []).every((c) => /[\s\p{Cf}]/u.test(String.fromCodePoint(c))));
     }
     /** The outline of fontkit glyph g as path operators, in whole font units (half a unit at most off: invisible). */
     glyphPath(g) {
@@ -932,6 +940,7 @@
     }
 
     const T = new Typesetter(doc, faces, fallbacks, fontLocale);
+    if (opts._artifactText) T.artifactText = true; // (tests: artifacts as text, to compare the outlines with)
     const tg = T.tagger = new Tagger();
     /* Languages: the document's is the CV's (or "und", undetermined, when none is set: PDF/UA asks that the language of
      * all text be determinable, and RFC 5646 reserves "und" for exactly this case). Text in another language gets its own

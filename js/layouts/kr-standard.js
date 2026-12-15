@@ -81,13 +81,15 @@
 
     /* ---------- Boxed rows in the HWP style ---------- */
     const layOne = (text, style, w) => ctx.textBox(null, text, { x0: 0, x1: w, top: 0 }, { style, lead: 1.4, draw: false }).lines;
-    const lay = (text, style, w, k = 1) => {
+    /** form: the text is one of the form's own labels (a label or header cell, a block's label), never the person's. */
+    const lay = (text, style, w, k = 1, form = false) => {
       if (!text) return [];
       const s = k === 1 ? style : Object.assign({}, style, { size: style.size * k });
       // A word the form sets wide (근 무 처, 제  목, 내   용): one word, its letters spaced as far apart as those spaces
-      // would put them, but by letter-spacing (tracking), so that extracted text reads 근무처, not 근 무 처.
+      // would put them, but by letter-spacing (tracking), so that extracted text reads 근무처, not 근 무 처. Only the
+      // form's labels: the person's own text (a name written "홍 길 동") keeps its spaces.
       const paras = String(text).split('\n'), wide = /^\p{L}(?: +\p{L})+$/u;
-      if (!paras.some((p) => wide.test(p))) return layOne(String(text), s, w);
+      if (!form || !paras.some((p) => wide.test(p))) return layOne(String(text), s, w);
       return paras.flatMap((p) => {
         if (!wide.test(p)) return layOne(p, s, w);
         const width = (t) => (layOne(t, s, 1e4)[0] || { width: 0 }).width;
@@ -99,15 +101,15 @@
      *  a little smaller, down to 75 %, rather than cut in two. Text in scripts written without spaces (Korean breaks
      *  between syllables as the form does; Chinese, Japanese, Thai, Lao, Khmer, Myanmar, Tibetan) is left as it is. */
     const UNSPACED = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
-    const cellLay = (text, style, w) => {
-      let k = 1, ls = lay(text, style, w);
+    const cellLay = (text, style, w, form) => {
+      let k = 1, ls = lay(text, style, w, 1, form);
       if (!text || UNSPACED.test(text)) return ls;
-      while (ls.some((l) => l.cut) && k > 0.76) { k -= 0.05; ls = lay(text, style, w, k); }
-      return ls.some((l) => l.cut) ? lay(text, style, w) : ls;
+      while (ls.some((l) => l.cut) && k > 0.76) { k -= 0.05; ls = lay(text, style, w, k, form); }
+      return ls.some((l) => l.cut) ? lay(text, style, w, 1, form) : ls;
     };
     /** cells: [{ w (HWP units), text, label (bold, shaded, centred), head (centred), align, small }]; min height in HWP units. */
     const row = (cells, min = 2040) => {
-      const ls = cells.map((c) => cellLay(c.text, c.label ? LBL : c.small ? SMALL : VAL, c.w * K - 2 * PX));
+      const ls = cells.map((c) => cellLay(c.text, c.label ? LBL : c.small ? SMALL : VAL, c.w * K - 2 * PX, c.label || c.head));
       return { cells, ls, h: Math.max(min * K, ...ls.map((l) => sum(l.map((x) => ({ h: x.height }))) + 2 * PY)) };
     };
     const head = (cols, labels, min = 2040) => Object.assign(row(cols.map((w, i) => ({ w, text: labels[i], head: true })), min), { header: true });
@@ -143,7 +145,7 @@
       let label = null;
       if (bl.label) {
         ctx.rect(pg, X0, top - h, lw, h, { fill: SHADE, stroke: false });
-        const ls = lay(bl.label, LBL, lw - 2 * PX), lh = ls.reduce((t, l) => t + l.height, 0);
+        const ls = lay(bl.label, LBL, lw - 2 * PX, 1, true), lh = ls.reduce((t, l) => t + l.height, 0);
         const drawLabel = () => ctx.drawLines(pg, ls, top - (h - lh) / 2, { x0: X0 + PX, x1: X0 + lw - PX }, 'center');
         // the label spans every row of the block (drawn once per page; on a continuation page it is an artifact)
         if (again) tag.pagination(drawLabel); else label = () => tag.el('TH', Object.assign({ A: { O: 'Table', Scope: 'Row', RowSpan: bl.heads.length + bl.body.length } }, KO), drawLabel);

@@ -2180,6 +2180,15 @@ test('PDF text: a word space leaves a gap wider than 0.2 em (poppler 25+ writes 
   assert(Math.abs(nums.filter((n) => Math.abs(n + 0.5) < 0.01 || Math.abs(n - 0.5) < 0.01).reduce((a, n) => a + n, 0)) < 1e-9, 'what is added is given back (0.0005 em)');
 });
 
+test('tagged PDF: a run whose glyph has no outline in a colour or bitmap font stays text (it would vanish as outlines)', async () => {
+  const T = await PCV.pdf._typesetter('en');
+  const run = (tables, cps, commands) => ({ font: { embedder: { font: { directory: { tables } } } }, shaped: { glyphs: [{ id: 7, codePoints: cps, path: { commands } }] } });
+  eq(T.outlinable(run({ glyf: {} }, [0x41], [])), true, 'a plain font: a glyph without outline has no ink');
+  eq(T.outlinable(run({ COLR: {} }, [0x1f600], [])), false, 'COLR: no outline, but ink');
+  eq(T.outlinable(run({ sbix: {} }, [0x1f600], [{ command: 'moveTo', args: [0, 0] }])), true, 'an outline is there');
+  eq(T.outlinable(run({ CBDT: {} }, [0x20], [])), true, 'a space');
+});
+
 test('tagged PDF: artifact text (a running element, a form\'s printed instructions) is drawn as outlines, no text', async () => {
   const T = await PCV.pdf._typesetter('en', { tagged: true }), tg = T.tagger, pg = tg.page(T.doc.addPage([600, 800]));
   const st = { face: 'sans', size: 7, color: [0.4, 0.4, 0.4] }, line = (t) => T.layout([Object.assign({ text: t }, st)], 400, {}).lines[0];

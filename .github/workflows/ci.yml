@@ -52,9 +52,13 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
-          python -m pip install --quiet 'jsonschema[format]>=4.23' referencing pdfminer.six
+          python -m pip install --quiet 'jsonschema[format]>=4.23' referencing 'pdfminer.six==20260107'
           sudo apt-get install -y --no-install-recommends libxml2-utils poppler-utils unzip
           mvn -q -f tests/validators/verapdf-pom.xml dependency:copy-dependencies -DoutputDirectory="$VERAPDF_HOME/lib"
+          pdftotext -v
+          # a second pdftotext major version (the runner's is 26.x): Ubuntu 24.04's poppler 24.02, read by e2e too
+          alt=$(bash tests/validators/poppler-alt.sh noble "$RUNNER_TEMP/poppler-noble")
+          echo "PDFTOTEXT_ALT=$alt" >> "$GITHUB_ENV"
 
       - name: Generated files are up to date
         run: |

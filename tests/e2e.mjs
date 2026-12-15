@@ -382,17 +382,22 @@ console.log('\n== PDF text without running elements, form instructions or spaced
   mkdirSync(join(out, 'extract'), { recursive: true });
   const py = process.env.PDFMINER_PYTHON || 'python3';
   const MINER = 'import sys\nfrom pdfminer.high_level import extract_text\nsys.stdout.write(extract_text(sys.argv[1]))';
+  const CI = !!process.env.GITHUB_ACTIONS; // in CI every reader must be there (a missing one fails, it is not skipped)
   const hasMiner = spawnL(py, ['-I', '-c', 'import pdfminer'], { encoding: 'utf8' }).status === 0;
-  if (!hasMiner) console.log(`  (pdfminer.six not available to ${py}: its reading is skipped)`);
+  if (!hasMiner) { if (CI) check(false, `pdfminer.six is installed for ${py} (CI)`); else console.log(`  (pdfminer.six not available to ${py}: its reading is skipped)`); }
   const run = (cmd, args) => { const r = spawnL(cmd, args, { encoding: 'utf8', maxBuffer: 64 << 20 }); return r.status === 0 ? r.stdout : null; };
-  const pdftotexts = [['pdftotext', 'pdftotext'], ...(process.env.PDFTOTEXT_ALT ? [[process.env.PDFTOTEXT_ALT, 'pdftotext (PDFTOTEXT_ALT)']] : [])];
-  for (const [bin, label] of pdftotexts) { const v = spawnL(bin, ['-v'], { encoding: 'utf8' }); if (v.status === 0) console.log(`  ${label}: ${(v.stderr || v.stdout).split('\n')[0]}`); }
+  const pdftotexts = [['pdftotext', 'pdftotext'], ...(process.env.PDFTOTEXT_ALT ? [[process.env.PDFTOTEXT_ALT, 'pdftotext (PDFTOTEXT_ALT)']] : [])].filter(([bin, label]) => {
+    const v = spawnL(bin, ['-v'], { encoding: 'utf8' });
+    if (v.status === 0) { console.log(`  ${label}: ${(v.stderr || v.stdout).split('\n')[0]}`); return true; }
+    if (CI || bin !== 'pdftotext') check(false, `${label} runs (${bin} -v)`); else console.log('  (pdftotext not available: its readings are skipped)');
+    return false;
+  });
   const ALL = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
   for (const sample of ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all']) for (const lay of ALL) {
     const r = await page.evaluate(async ({ sample, lay, ex, rn, at, stt, rl }) => {
       const { PCV } = window, m = PCV.model.sample(sample), fn = (src) => new Function('return (' + src + ')')();
       const pdf = await PCV.pdf.build(m, { layout: lay }), bytes = Array.from(pdf.bytes);
-      return { bytes, rtl: PCV.model.direction(m) === 'rtl', exp: fn(ex)(m, lay), run: fn(rn)(m, lay), art: await fn(at)(bytes), stream: await fn(stt)(bytes, fn(rl)) };
+      return { bytes, rtl: PCV.model.direction(m) === 'rtl', exp: fn(ex)(m, lay), run: fn(rn)(m, lay, pdf.pages), art: await fn(at)(bytes), stream: await fn(stt)(bytes, fn(rl)) };
     }, { sample, lay, ex: expectations.toString(), rn: running.toString(), at: artifactText.toString(), stt: streamText.toString(), rl: rtlLogical.toString() });
     const name = `${sample}-${lay}`, f = join(out, 'extract', name + '.pdf');
     writeFileSync(f, Buffer.from(r.bytes));
@@ -400,13 +405,92 @@ console.log('\n== PDF text without running elements, form instructions or spaced
     const readings = [['PDF.js', r.stream, true]];
     for (const [bin, label] of pdftotexts) for (const raw of [false, true]) {
       const t = run(bin, [...(raw ? ['-raw'] : []), '-enc', 'UTF-8', f, '-']);
-      if (t != null) readings.push([label + (raw ? ' -raw' : ''), t, !r.rtl]);
+      if (t != null) readings.push([label + (raw ? ' -raw' : ''), t, !r.rtl]); else check(false, `${name}: ${label}${raw ? ' -raw' : ''} reads the PDF`);
     }
-    if (hasMiner) { const t = run(py, ['-I', '-c', MINER, f]); if (t != null) readings.push(['pdfminer.six', t, !r.rtl]); }
+    if (hasMiner) { const t = run(py, ['-I', '-c', MINER, f]); if (t != null) readings.push(['pdfminer.six', t, !r.rtl]); else check(false, `${name}: pdfminer.six reads the PDF`); }
     for (const [how, text, labels] of readings) {
       writeFileSync(f + '.' + how.replace(/\W+/g, '_') + '.txt', text);
       const problems = checkClean(text, r.exp, r.run, { labels });
       check(!problems.length, `${name}: ${how}: no running elements or form instructions, no letters spaced apart` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
+    }
+  }
+  // The person's own text keeps its spaces, even when it looks like a wide-set word of the form (근 무 처 is set as
+  // 근무처 only in the form's labels): positions written "홍 길 동" and "A B C".
+  {
+    const r = await page.evaluate(async () => {
+      const { PCV } = window, m = PCV.model.sample('ko');
+      m.work[0].position = '홍 길 동'; m.work[1].position = 'A B C'; // cells of their own (직급, 직위)
+      const pdf = await PCV.pdf.build(m, { layout: 'kr-standard' });
+      return Array.from(pdf.bytes);
+    });
+    const f = join(out, 'extract', 'ko-kr-standard-user-spaces.pdf');
+    writeFileSync(f, Buffer.from(r));
+    for (const [bin, label] of pdftotexts) {
+      const t = (run(bin, ['-raw', '-enc', 'UTF-8', f, '-']) || '').replace(/[ \t]+/g, ' ');
+      check(t.includes('홍 길 동') && t.includes('A B C'), `kr-standard: ${label} -raw: the person's "홍 길 동" and "A B C" keep their spaces`);
+    }
+  }
+  // Outlines look like the text they replace: each page drawn with its artifacts as outlines and (a test switch) as
+  // text, rendered by pdftocairo; every band of 16 pixel rows holds the same ink within 10 % (a running element that
+  // vanished leaves its band nearly empty). Footers and headers in Japanese, Korean, Arabic and Latin, the rirekisho's
+  // photo box and its letter-spaced header row (page 2), and a synthetic bold, letter-spaced artifact line.
+  {
+    const { inflateSync } = await import('node:zlib');
+    const cairo = spawnL('pdftocairo', ['-v'], { encoding: 'utf8' }).status === 0;
+    if (!cairo) { if (CI) check(false, 'pdftocairo runs (CI)'); else console.log('  (pdftocairo not available: the outline ink check is skipped)'); }
+    /** an 8-bit greyscale non-interlaced PNG (pdftocairo -gray) → { w, h, d } */
+    const png = (file) => {
+      const b = readFileSync(file); let p = 8, w = 0, h = 0; const idat = [];
+      while (p < b.length) {
+        const len = b.readUInt32BE(p), type = b.toString('latin1', p + 4, p + 8), data = b.subarray(p + 8, p + 8 + len);
+        if (type === 'IHDR') { w = data.readUInt32BE(0); h = data.readUInt32BE(4); if (data[8] !== 8 || data[9] !== 0 || data[12]) throw new Error('not an 8-bit grey PNG'); } else if (type === 'IDAT') idat.push(data);
+        p += 12 + len;
+      }
+      const raw = inflateSync(Buffer.concat(idat)), d = Buffer.alloc(w * h);
+      for (let y = 0; y < h; y++) {
+        const ft = raw[y * (w + 1)], src = y * (w + 1) + 1;
+        for (let x = 0; x < w; x++) {
+          const a = x ? d[y * w + x - 1] : 0, up = y ? d[(y - 1) * w + x] : 0, c = x && y ? d[(y - 1) * w + x - 1] : 0, pp = a + up - c;
+          const pa = Math.abs(pp - a), pb = Math.abs(pp - up), pc = Math.abs(pp - c);
+          d[y * w + x] = (raw[src + x] + [0, a, up, (a + up) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? up : c][ft]) & 255;
+        }
+      }
+      return { w, h, d };
+    };
+    const worstBand = (a, b, k = 16) => {
+      let worst = 0;
+      for (let y = 0; y < a.h; y += k) {
+        let sa = 0, sb = 0;
+        for (let q = y * a.w; q < Math.min(a.h, y + k) * a.w; q++) { sa += 255 - a.d[q]; sb += 255 - b.d[q]; }
+        worst = Math.max(worst, Math.abs(sa - sb) / (Math.max(sa, sb) + 2000));
+      }
+      return worst;
+    };
+    const INK = [['ja', 'default'], ['ko', 'default'], ['ar', 'default'], ['us', 'us-federal'], ['ja', 'jp-rirekisho'], ['ko', 'kr-standard'], ['de', 'de-lebenslauf'], ['all', 'jp-shokumu'], ['synthetic', null]];
+    for (const [sample, lay] of cairo ? INK : []) {
+      const r = await page.evaluate(async ({ sample, lay }) => {
+        const { PCV } = window;
+        if (sample !== 'synthetic') {
+          const m = PCV.model.sample(sample), a = await PCV.pdf.build(m, { layout: lay }), b = await PCV.pdf.build(m, { layout: lay, _artifactText: true });
+          return [Array.from(a.bytes), Array.from(b.bytes)];
+        }
+        const make = async (asText) => { // a letter-spaced line in synthetic bold (filled and stroked), as a running element
+          const T = await PCV.pdf._typesetter('en', { tagged: true }), tg = T.tagger, pg = tg.page(T.doc.addPage([400, 200]));
+          T.fakeBold.add(T.faces.sansSemi); T.artifactText = asText;
+          const st = { face: 'sansSemi', size: 14, color: [0.2, 0.2, 0.2], tracking: 2.5, upper: true };
+          tg.artifact(() => T.drawLine(pg, T.layout([Object.assign({ text: 'Experience — Page 1 / 2' }, st)], 380, {}).lines[0], 120, { x0: 10, x1: 390 }, 'start', 'ltr'), { type: 'Pagination' });
+          return Array.from(await T.doc.save());
+        };
+        return [await make(false), await make(true)];
+      }, { sample, lay });
+      const name = lay ? `${sample}-${lay}` : sample, base = join(out, 'extract', `ink-${name}`);
+      writeFileSync(base + '-outlines.pdf', Buffer.from(r[0])); writeFileSync(base + '-text.pdf', Buffer.from(r[1]));
+      for (const v of ['outlines', 'text']) spawnL('pdftocairo', ['-png', '-gray', '-r', '100', `${base}-${v}.pdf`, `${base}-${v}`]);
+      for (let p = 1; existsSync(`${base}-text-${p}.png`) || existsSync(`${base}-text-${String(p).padStart(2, '0')}.png`); p++) {
+        const fp = (v) => [`${base}-${v}-${p}.png`, `${base}-${v}-${String(p).padStart(2, '0')}.png`].find(existsSync);
+        const w = worstBand(png(fp('outlines')), png(fp('text')));
+        check(w < 0.1, `${name} p${p}: artifacts drawn as outlines carry the ink of the text they replace (worst band ${(w * 100).toFixed(1)} %)`);
+      }
     }
   }
 }
