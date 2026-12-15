@@ -46,6 +46,10 @@
       const { bytes, warnings, pages } = await app.makePDF({ layout, compress: 'max' });
       return { format: 'pdf', mime: 'application/pdf', pages, warnings: plain(warnings), base64: b64(bytes) };
     }
+    if (id === 'docx') {
+      const { bytes, warnings } = await app.makeDOCX({ layout, compress: 'max' });
+      return { format: 'docx', mime: PCV.docx.mime, warnings: plain(warnings), base64: b64(bytes) };
+    }
     const f = PCV.formats[id]; if (!f || f.importOnly) throw new Error('Unknown format: ' + id);
     const text = f.export(model);
     const validation = PCV.validate ? await PCV.validate(id, text).catch((e) => ({ ok: false, errors: [String(e.message || e)] })) : undefined;
@@ -55,7 +59,7 @@
   const cvsOf = () => (PCV.app.doc.meta.polyglotcv.cvs || []);
 
   function tools() {
-    const fmtEnum = () => [...DATA_FORMATS(), 'pdf'];
+    const fmtEnum = () => [...DATA_FORMATS(), 'pdf', 'docx'];
     return [
       {
         name: 'get_instructions', title: 'How to use Polyglot CV',
@@ -80,7 +84,7 @@
         description: 'Lists exportable data formats (id, label, file name, MIME type), import-only formats and PDF layouts.',
         inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true },
         execute: async () => ({
-          export: DATA_FORMATS().map((id) => ({ id, label: PCV.formats[id].label, filename: PCV.formats[id].filename, mime: PCV.formats[id].mime })).concat([{ id: 'pdf', label: 'PDF/A-3a + PDF/UA-1 (tagged) with every format attached', mime: 'application/pdf' }]),
+          export: DATA_FORMATS().map((id) => ({ id, label: PCV.formats[id].label, filename: PCV.formats[id].filename, mime: PCV.formats[id].mime })).concat([{ id: 'pdf', label: 'PDF/A-3a + PDF/UA-1 (tagged) with every format attached', mime: 'application/pdf' }, { id: 'docx', label: 'Word document (.docx, ISO/IEC 29500) in the same layout, with every format as a Custom XML part', mime: PCV.docx.mime }]),
           importOnly: Object.values(PCV.formats).filter((f) => f.importOnly).map((f) => ({ id: f.id, label: f.label })),
           layouts: LAYOUTS().map((id) => ({ id, label: PCV.layouts[id].label })),
         }),
@@ -207,14 +211,14 @@
       },
       {
         name: 'export_format', title: 'Export (returns the file)',
-        description: 'Generates one format from the resume that is open (the master or the derived CV; a CV file holds only that CV) and returns it (text, or base64 for "pdf"), with format warnings and the validation result. Does not download anything.',
-        inputSchema: { type: 'object', properties: { format: { type: 'string', description: 'A format id from list_formats, or "pdf"' }, layout: { type: 'string', description: 'PDF layout id (pdf only)' } }, required: ['format'] },
+        description: 'Generates one format from the resume that is open (the master or the derived CV; a CV file holds only that CV) and returns it (text, or base64 for "pdf" and "docx"), with format warnings and the validation result. Does not download anything.',
+        inputSchema: { type: 'object', properties: { format: { type: 'string', description: 'A format id from list_formats, "pdf" or "docx"' }, layout: { type: 'string', description: 'Layout id (pdf and docx only)' } }, required: ['format'] },
         annotations: { readOnlyHint: true, untrustedContentHint: true },
         execute: async ({ format, layout }) => { if (!fmtEnum().includes(format)) throw new Error('Unknown format: ' + format); return exportOne(format, layout); },
       },
       {
         name: 'download', title: 'Download a file',
-        description: 'Saves a file to the user\'s device: one format, "pdf", or "zip" (PDF plus every format).',
+        description: 'Saves a file to the user\'s device: one format, "pdf", "docx" (Word), or "zip" (PDF, Word document and every format).',
         inputSchema: { type: 'object', properties: { format: { type: 'string' } }, required: ['format'] },
         annotations: { consequentialHint: true },
         execute: async ({ format }) => { await PCV.app.download(format); return { ok: true }; },

@@ -347,5 +347,5 @@
 
   PCV.layouts = PCV.layouts || {};
   PCV.layouts['jp-rirekisho'] = { id: 'jp-rirekisho', label: '履歴書 (Japan)', description: 'MHLW 2021 model form (厚生労働省履歴書様式例), A4, 2 pages.', lang: 'ja', fontLocale: () => 'ja-JP', cjkSerif: true, // customarily printed in Mincho
-    texts, render, jp: JP };
+    texts, render, jp: JP, T_, historyRows, addressText }; // (the form's words and rows, for js/docx-layouts)
 })();

@@ -148,5 +148,5 @@
   }
 
   PCV.layouts = PCV.layouts || {};
-  PCV.layouts['de-lebenslauf'] = { id: 'de-lebenslauf', label: 'Lebenslauf (Germany)', description: 'Tabellarischer Lebenslauf, A4, optional photo and signature line.', lang: 'de', texts, render };
+  PCV.layouts['de-lebenslauf'] = { id: 'de-lebenslauf', label: 'Lebenslauf (Germany)', description: 'Tabellarischer Lebenslauf, A4, optional photo and signature line.', lang: 'de', texts, render, T_ }; // (T_: the form's words, for js/docx-layouts)
 })();

@@ -188,6 +188,7 @@
       ...(cv ? [h('hr', { role: 'separator' }), h('div', { class: 'menu-group', role: 'presentation' }, 'This CV'),
         act('Duplicate', () => switchTo(C.duplicateCV(doc, cv.id))), act('Rename…', () => renameCV(cv)), act('Delete…', () => deleteCV(cv), 'danger')] : []));
     $('#export-pdf span').textContent = `${layoutLabel(current().meta.polyglotcv.layout || 'default')} · PDF/A-3 with every format below embedded`;
+    $('#export-docx span').textContent = `${layoutLabel(current().meta.polyglotcv.layout || 'default')} · Word document with every format below embedded`;
   }
 
   /* ---------- CVs: new, rename, delete ---------- */
@@ -376,13 +377,26 @@
     if (!await share() && await ask({ id: 'share-ready', title: 'Your PDF is ready', text: data.files[0].name, buttons: [['share', 'Share PDF…', 'primary']] })) await share();
     checkFiles(exportsOf(FORMAT_IDS));
   }
+  /** The Word document of the CV being viewed (in its layout, the same content and embedded files as the PDF) and its
+   *  file name. */
+  async function exportedDOCX() {
+    const id = PCV.docxLayouts[current().meta.polyglotcv.layout] ? current().meta.polyglotcv.layout : 'default';
+    const { bytes } = await PCV.docx.build(C.materialize(doc, activeCv, { ids: true }), { data: current(), layout: id, compress: 'max' });
+    return { bytes, name: fileBase() + (id === 'default' ? '' : '-' + id) + '.docx' };
+  }
+  async function exportDOCX() {
+    toast('Writing the Word document…');
+    try { const { bytes, name } = await exportedDOCX(); U.download(name, bytes, PCV.docx.mime); await checkFiles(exportsOf(FORMAT_IDS)); }
+    catch (e) { console.error(e); toast('Word export failed: ' + e.message, 'error'); }
+  }
   async function exportZip() {
     toast('Preparing all formats…');
     try {
       const files = FORMAT_IDS.map((id) => ({ name: PCV.formats[id].filename, data: PCV.formats[id].export(current()) }));
       const texts = Object.fromEntries(FORMAT_IDS.map((id, i) => [id, files[i].data]));
       const { bytes } = await makePDF({ compress: 'max' });
-      files.unshift({ name: fileBase() + '.pdf', data: bytes });
+      const word = await exportedDOCX();
+      files.unshift({ name: fileBase() + '.pdf', data: bytes }, { name: fileBase() + '.docx', data: word.bytes });
       await window.zopfli.ready;
       U.download(fileBase() + '-resume.zip', U.zip(files, { deflate: (d) => window.zopfli.deflateRawSync(d), comment: `${PCV.GENERATOR} — ${files.length} files` }), 'application/zip');
       await checkFiles(texts);
@@ -400,14 +414,15 @@
   }
   $('#export-menu').append(
     item('PDF', '', exportPDF, 'export-pdf'),
+    item('Word (.docx)', '', exportDOCX, 'export-docx'),
     ...(canShareFiles ? [item('Share PDF…', 'Send the PDF to an app: mail, messages, cloud storage', sharePDF, 'export-share')] : []),
-    item('Everything (.zip)', 'The PDF plus each format below as its own file', exportZip, 'export-zip'),
+    item('Everything (.zip)', 'The PDF and the Word document plus each format below as its own file', exportZip, 'export-zip'),
     dataBtn, dataMenu,
   );
 
   /* ---------- ⋯: import, backup, samples, source, about ---------- */
   $('#more-menu').append(
-    item('Import…', 'JSON Resume, Europass, HR Open, JSON-LD, hResume, a PDF or ZIP made here, a LinkedIn export, or a backup', () => $('#import-input').click()),
+    item('Import…', 'JSON Resume, Europass, HR Open, JSON-LD, hResume, a PDF, Word document or ZIP made here, a LinkedIn export, or a backup', () => $('#import-input').click()),
     item('Back up everything', 'The master CV with every CV and translation, as one JSON file', backupAll),
     item('Samples…', 'Example resumes in several languages and layouts', samples),
     item('Edit source (JSON)', 'The master file itself (all CVs included), for advanced edits', editSource),
@@ -487,13 +502,18 @@
     }
     if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
       const files = await U.unzip(bytes);
+      if (PCV.docx.isDocx(files)) { // a Word document: the files it carries as Custom XML parts (ours: lossless)
+        const parts = PCV.docx.extractParts(files);
+        if (!parts.length) throw new Error('This Word document carries no embedded resume data. (Only .docx files exported by this app can be re-imported; to use another document, copy its text into the form.)');
+        return importFrom(parts.map((f) => ({ name: f.name, data: U.enc(f.data) })), 'DOCX');
+      }
       if (PCV.formats.linkedin && PCV.formats.linkedin.detectFiles(files)) return { model: PCV.formats.linkedin.importFiles(files), source: 'LinkedIn data export', notices: PCV.formats.linkedin.notices(files) };
       return importFrom(files, 'ZIP');
     }
     return importText(U.dec(bytes).replace(/^﻿/, ''), name);
   }
   async function importFrom(files, container) {
-    const rank = (f) => { const base = f.name.split('/').pop(); const i = PREFER.indexOf(base); return i < 0 ? (/\.pdf$/i.test(base) ? 50 : 99) : i; };
+    const rank = (f) => { const base = f.name.split('/').pop(); const i = PREFER.indexOf(base); return i < 0 ? (/\.pdf$/i.test(base) ? 50 : /\.docx$/i.test(base) ? 51 : 99) : i; };
     const sorted = files.slice().sort((a, b) => rank(a) - rank(b));
     for (const f of sorted) {
       try { const r = await importFile(f.name, f.data); return Object.assign({}, r, { source: `${r.source} (from ${container}: ${f.name})` }); }
@@ -512,7 +532,7 @@
       if (f.detect(text, json)) return { model: f.import(text, json), source: f.label };
     }
     if (json) return { model: PCV.formats.jsonresume.import(text, json), source: 'JSON (treated as JSON Resume)' };
-    throw new Error(`Unrecognised file${name ? ' “' + name + '”' : ''}. Supported: JSON Resume, Europass XML, HR Open JSON, JSON-LD, hResume HTML, PDF/ZIP exported by this app.`);
+    throw new Error(`Unrecognised file${name ? ' “' + name + '”' : ''}. Supported: JSON Resume, Europass XML, HR Open JSON, JSON-LD, hResume HTML, PDF/DOCX/ZIP exported by this app.`);
   }
   async function doImport(file) {
     let r;
@@ -539,7 +559,7 @@
       if (how === 'master') { const x = C.useAsMaster(doc, r.model); doc = x.doc; switchTo(x.cvId || activeCv); }
       else if (how === 'cv') switchTo(C.addAsCV(doc, r.model, { title: 'Imported · ' + name }));
       else replaceAll(r.model, true);
-      toast('Imported from ' + r.source + (/JSON Resume|PDF|ZIP/.test(r.source) ? '' : ' — check the result: other formats carry less detail than JSON Resume.') + (r.notices || []).map((n) => ' ' + n).join(''));
+      toast('Imported from ' + r.source + (/JSON Resume|PDF|DOCX|ZIP/.test(r.source) ? '' : ' — check the result: other formats carry less detail than JSON Resume.') + (r.notices || []).map((n) => ' ' + n).join(''));
     } catch (e) { console.error(e); toast(e.message, 'error'); }
   }
   $('#import-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) doImport(f); e.target.value = ''; });
@@ -665,8 +685,10 @@
     get activeCv() { return activeCv; },
     switchTo, refresh: () => { C.ensureIds(doc); refreshAll(); },
     importFile, importText, makePDF,
+    /** The Word document of the CV being viewed (opts: { layout, compress }): { bytes, warnings }. */
+    makeDOCX: (opts = {}) => PCV.docx.build(C.materialize(doc, activeCv, { ids: true }), Object.assign({ data: current() }, opts)),
     /** The latest preview PDF of the CV being viewed: { n: how many were built so far, bytes }. */
     get previewPDF() { return { n: pdf.n, bytes: pdf.bytes }; },
-    download: async (fmt) => (fmt === 'pdf' ? exportPDF() : fmt === 'zip' ? exportZip() : PCV.formats[fmt] && !PCV.formats[fmt].importOnly ? downloadFormat(fmt) : Promise.reject(new Error('Unknown format: ' + fmt))),
+    download: async (fmt) => (fmt === 'pdf' ? exportPDF() : fmt === 'docx' ? exportDOCX() : fmt === 'zip' ? exportZip() : PCV.formats[fmt] && !PCV.formats[fmt].importOnly ? downloadFormat(fmt) : Promise.reject(new Error('Unknown format: ' + fmt))),
   };
 })();

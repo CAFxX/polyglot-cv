@@ -342,5 +342,5 @@
     return w;
   }
 
-  PCV.layouts['kr-standard'] = { id: 'kr-standard', label: '이력서 (Korea, standard)', description: 'Korean standard application form (표준 응시원서[이력서 포함], 2025) and 자기소개서: never prints photo, birth date or gender.', lang: 'ko', fontLocale: () => 'ko-KR', texts, warnings, render };
+  PCV.layouts['kr-standard'] = { id: 'kr-standard', label: '이력서 (Korea, standard)', description: 'Korean standard application form (표준 응시원서[이력서 포함], 2025) and 자기소개서: never prints photo, birth date or gender.', lang: 'ko', fontLocale: () => 'ko-KR', texts, warnings, render, T_, ANSWERS }; // (for js/docx-layouts)
 })();

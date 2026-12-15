@@ -132,5 +132,5 @@
   }
 
   PCV.layouts = PCV.layouts || {};
-  PCV.layouts['us-federal'] = { id: 'us-federal', label: 'Federal resume (USA)', description: 'USAJOBS federal resume, US Letter, 2-page limit.', lang: 'en', texts, warnings, render };
+  PCV.layouts['us-federal'] = { id: 'us-federal', label: 'Federal resume (USA)', description: 'USAJOBS federal resume, US Letter, 2-page limit.', lang: 'en', texts, warnings, render, T_ }; // (T_: the form's words, for js/docx-layouts)
 })();

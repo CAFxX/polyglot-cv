@@ -163,5 +163,5 @@
 
   PCV.layouts = PCV.layouts || {};
   PCV.layouts['jp-shokumu'] = { id: 'jp-shokumu', label: '職務経歴書 (Japan)', description: 'Japanese career history (職務経歴書), A4, after Hello Work’s guide: 編年体式, 逆編年体式 or キャリア式.', lang: 'ja', fontLocale: () => 'ja-JP', cjkSerif: true, // customarily printed in Mincho
-    texts, render };
+    texts, render, T_ }; // (T_: the form's words, for js/docx-layouts)
 })();
