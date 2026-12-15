@@ -1365,6 +1365,33 @@ test('cvs: setText keepFrom, cvLanguage, translatable, tailorable', () => {
   eq(C.staleTranslations(doc, 'ja').length, 0, 'without keepFrom it is made from the master text now');
 });
 
+test('dom helper: null, undefined and booleans are never written as text', () => {
+  const { h, add } = PCV.editor;
+  const el = h('div', null, null, 'a', undefined, false, true, [null, ['b', undefined]], 0, h('span', null, null, 'c', false));
+  eq(el.textContent, 'ab0c', 'only strings, numbers and nodes');
+  eq(el.childNodes.length, 4, 'nothing else was appended');
+  add(el, null, undefined, false, [null], 'd');
+  eq(el.textContent, 'ab0cd', 'add() skips them too');
+  const errs = []; const ce = console.error; console.error = (...a) => errs.push(a);
+  try { add(el, { not: 'a node' }); } finally { console.error = ce; }
+  eq(el.textContent, 'ab0cd', 'an object is not written as [object Object]');
+  eq(errs.length, 1, 'and is reported');
+});
+
+test('form: no stray "null" / "undefined" text in any sample, master or CV view', () => {
+  const C = PCV.cvs, bad = [];
+  for (const k of ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all']) {
+    const doc = C.migrate(PCV.model.sample(k)), root = document.createElement('div');
+    const id = C.createCV(doc, { layout: 'default', locale: 'fr' });
+    for (const cvId of [null, id]) {
+      PCV.editor.render(root, { doc, cvId, lang: 'en' }, () => {});
+      const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n; (n = tw.nextNode());) if (/^\s*(null|undefined|true|false|NaN|\[object Object\])\s*$/.test(n.data)) bad.push(`${k} ${cvId ? 'cv' : 'master'}: "${n.data}" in #${(n.parentElement.closest('[id]') || {}).id}`);
+    }
+  }
+  eq(bad, [], 'stray text');
+});
+
 test('form: Tailor for this CV, Edited for this CV, Use master version', () => {
   const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en')), root = document.createElement('div');
   const id = C.createCV(doc, { layout: 'default', locale: doc.meta.polyglotcv.locale }), cv = doc.meta.polyglotcv.cvs[0];

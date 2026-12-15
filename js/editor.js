@@ -26,6 +26,19 @@
   'use strict';
   const PCV = window.PCV, U = PCV.util, F = PCV.fields, C = PCV.cvs, N = PCV.names;
 
+  /** Appends `kids` to `el` (arrays flattened): nodes as they are, strings and numbers as text. null, undefined, true
+   * and false add nothing (never the text "null"); any other value is a bug, reported and skipped. Use it instead of the
+   * DOM's own append / replaceChildren, which write null as the text "null". → el */
+  function add(el, ...kids) {
+    for (const c of kids.flat(Infinity)) {
+      if (c == null || typeof c === 'boolean') continue;
+      if (c.nodeType) el.append(c);
+      else if (typeof c === 'string' || typeof c === 'number') el.append(document.createTextNode(String(c)));
+      else console.error('PCV.editor: not a node or text, skipped:', c);
+    }
+    return el;
+  }
+  /** A new element: `attrs` (null / false: left out; on*: listeners; true: present) and its kids (see add). */
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
@@ -35,8 +48,7 @@
       else if (k === 'html') el.innerHTML = v;
       else el.setAttribute(k, v === true ? '' : v);
     }
-    for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
-    return el;
+    return add(el, kids);
   }
 
   const GROUP_TITLES = { you: 'You', contact: 'Contact', where: 'Where you live', personal: 'Personal details', sensitive: 'Sensitive disclosures', summary: 'Summary' };
@@ -147,30 +159,41 @@
     h('span', { 'aria-hidden': 'true' }, 'i'));
     return { btn, box };
   }
+  /** A label row: the label's text flows as inline text, then the hint's button right after its last word (kept with it
+   * by a no-break space in a nowrap span, so the button never wraps alone onto a line), then badges. */
+  const tipTail = (t) => h('span', { class: 'tip-wrap' }, '\u00a0', t.btn);
+  const labelRow = (label, t) => h('div', { class: 'label-row' }, label, t ? tipTail(t) : null);
   /** `kids` with the hint's button `t.btn` next to the label: the first kid `isLabel` accepts (default: the first <label>). */
   function withTip(kids, t, isLabel) {
-    const list = [kids].flat(Infinity).filter((k) => k != null && k !== false);
+    const list = [kids].flat(Infinity).filter((k) => k != null && typeof k !== 'boolean');
     if (!t) return list;
     const i = list.findIndex((k) => k.nodeType === 1 && (isLabel ? isLabel(k) : k.tagName === 'LABEL'));
-    if (i >= 0) list[i] = h('div', { class: 'label-row' }, list[i], t.btn); else list.unshift(t.btn);
+    if (i >= 0) list[i] = labelRow(list[i], t); else list.unshift(h('div', { class: 'label-row' }, tipTail(t)));
     return list;
   }
 
-  /** A field's wrapper; `cvx` (from cvField) adds its CV state: `label` next to the label, `below` under the control. */
+  /** A field's wrapper; `cvx` (from cvField) adds its CV state: `label` next to the label, `below` under the control.
+   *   <div class="field"> [label row: label (i) badges] <div class="field-body"> control, Tailor / Translate, below,
+   *   hint, used-by note, notes </div></div>
+   * In a .grid each field spans two rows of the grid (a subgrid): the label rows of the fields side by side share a
+   * height and their controls start on the same line, however the labels wrap. A check field has no label row: its
+   * checkbox and label are in the body, on the controls' line. */
   function wrapper(fd, id, path, kids, cls, cvx) {
     const t = fd.hint ? tip(fd.hint, 'h-' + id, fd.label) : null;
     const list = withTip(kids, t);
-    if (cvx && cvx.label.length) {
-      const i = list.findIndex((k) => k.nodeType === 1 && (k.classList.contains('label-row') || k.tagName === 'LABEL'));
-      if (i >= 0) { if (!list[i].classList.contains('label-row')) list[i] = h('div', { class: 'label-row' }, list[i]); list[i].append(...cvx.label); }
-      else list.unshift(...cvx.label);
-    }
-    // Tailor / Translate sit after the control in tab order; a grid puts them at the end of the label row, in space
-    // that is always reserved (nothing moves, nothing is covered)
+    const isHead = (k) => k.nodeType === 1 && (k.classList.contains('label-row') || k.tagName === 'LABEL');
+    const i = list.findIndex(isHead);
+    if (i >= 0 && !list[i].classList.contains('label-row') && (cls === 'check' || (cvx && cvx.label.length))) list[i] = labelRow(list[i]);
+    if (cvx && cvx.label.length) { if (i >= 0) add(list[i], cvx.label.map((b) => [' ', b])); else list.unshift(h('div', { class: 'label-row' }, cvx.label)); }
+    const head = cls !== 'check' && list.length && isHead(list[0]) ? list.shift() : null;
+    // Tailor / Translate: right after the control in tab order, on their own line under it (with the "Not in … yet" note
+    // when there is one), in space that is always reserved: nothing moves, nothing is covered, the label keeps its width
     const reveal = cvx && cvx.reveal.length ? h('div', { class: 'cv-reveal' }, cvx.reveal) : null;
-    const inRow = !!reveal && list.some((k) => k.nodeType === 1 && k.classList.contains('label-row'));
-    const w = h('div', { class: 'field' + (fd.wide ? ' wide' : '') + (inRow ? ' has-reveal' : '') + (cls ? ' ' + cls : '') + (cvx && cvx.cls ? ' ' + cvx.cls : ''), id: 'w-' + id, 'data-key': fd.key, 'data-path': path },
-      list, reveal, cvx ? cvx.below : null, t ? t.box : null, fd.scope === 'application' && !ctx.cv ? null : usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id }));
+    const below = cvx ? cvx.below.slice() : [];
+    const line = reveal && below[0] && below[0].classList.contains('tailor-row') && !below[0].querySelector('button')
+      ? h('div', { class: 'cv-line' }, below.shift(), reveal) : reveal;
+    const w = h('div', { class: 'field rows2' + (fd.wide ? ' wide' : '') + (cls ? ' ' + cls : '') + (cvx && cvx.cls ? ' ' + cvx.cls : ''), id: 'w-' + id, 'data-key': fd.key, 'data-path': path },
+      head, h('div', { class: 'field-body' }, list, line, below, t ? t.box : null, fd.scope === 'application' && !ctx.cv ? null : usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id })));
     if (t) describe(w.querySelector('#' + CSS.escape(id)), t.box.id, true);
     return w;
   }
@@ -473,7 +496,7 @@
           h('p', { class: 'name-result', dir: 'auto', 'aria-live': 'polite' }, result),
           hasStored ? h('button', { type: 'button', class: 'btn small ghost', onclick: () => { setNameChoice(name, null); draw(false); box.querySelector('input') && box.querySelector('input').focus(); } }, 'Clear choice') : null);
         if (t) describe(fs, t.box.id, true);
-        box.append(fs, t ? t.box : null, h('div', { class: 'field-notes', id: 'n-f-basics-nameParts' }));
+        add(box, fs, t ? t.box : null, h('div', { class: 'field-notes', id: 'n-f-basics-nameParts' }));
         if (refocus) { const c = box.querySelector('input:checked'); if (c) c.focus(); }
       } finally { ctx = prev; }
     };
@@ -678,7 +701,7 @@
     if (g === 'personal') defOpen = fields.some((f) => (f.layouts ? prints(f) : !blank(U.getPath(ctx.doc, f.key.split('.')))));
     const review = reviewIn((p) => fields.some((f) => p === f.key || p.startsWith(f.key + '.')));
     const body = h('div', { class: 'grid' }, out);
-    if (g === 'where') body.append(printedAs());
+    if (g === 'where') add(body, printedAs());
     return group(g, GROUP_TITLES[g], body, defOpen || review > 0, reviewMarker(review));
   }
 
@@ -720,8 +743,8 @@
       }
       if (fd.type === 'cefr') { out.push(wrapper(fd, id, path, [h('label', { for: id }, fd.label), cefrControl(e, id)])); continue; }
       if (fd.parts) {
-        out.push(h('div', { class: 'parts wide', 'data-key': fd.key }, fd.parts.some((p) => p.label === fd.label) ? null : partsTitle(fd, id), usedNote(fd),
-          h('div', { class: 'grid' }, partFields(fd, e, [name], id, path))));
+        out.push(h('div', { class: 'parts wide', 'data-key': fd.key }, fd.parts.some((p) => p.label === fd.label) ? null : partsTitle(fd, id),
+          h('div', { class: 'grid' }, partFields(fd, e, [name], id, path)), usedNote(fd)));
         continue;
       }
       out.push(plainField(fd, bind(e, name.split('.')), id, path, { prefill: false }));
@@ -868,7 +891,7 @@
       cb.checked = !hiddenHere;
       showRow = h('div', { class: 'field check cv-show' }, h('label', { for: cb.id }, cb, ' Show in this CV'));
     }
-    d.append(h('summary', { id: sid, onclick: () => setTimeout(() => openItems.set(e.id, d.open)) }, head, hiddenHere ? h('span', { class: 'marker' }, 'Hidden in this CV') : null, cvBits, ctl),
+    add(d, h('summary', { id: sid, onclick: () => setTimeout(() => openItems.set(e.id, d.open)) }, head, hiddenHere ? h('span', { class: 'marker' }, 'Hidden in this CV') : null, cvBits, ctl),
       h('div', { class: 'field-notes', id: 'n-e-' + e.id }),
       showRow,
       h('div', { class: 'grid' }, entryFields(sec, e, basic)),
@@ -946,12 +969,12 @@
         changed(false);
       } });
       name.value = (s.headings && s.headings[sec]) || '';
-      body.append(h('div', { class: 'section-ctl' },
+      add(body, h('div', { class: 'section-ctl' },
         h('div', { class: 'field check' }, h('label', { for: show.id }, show, ' Show this section in this CV')),
         h('div', { class: 'field' }, h('label', { for: name.id }, 'Heading in this CV'), name, h('small', { class: 'hint-text' }, 'Empty = the built-in heading for the CV’s language.'))));
       if (hidden) extra.push(h('span', { class: 'marker' }, 'Hidden in this CV'));
     }
-    body.append(sectionMove(sec), ...entriesList(sec, fields).filter(Boolean));
+    add(body, sectionMove(sec), entriesList(sec, fields));
     return group(g, SECTIONS[sec].title, body, (list.length > 0 && ['work', 'education'].includes(sec)) || review > 0, extra);
   }
 
@@ -961,7 +984,7 @@
   /** The rendered field (or entry, or list item) at a model path: { el, slot, control }, or null when it is not in the form. */
   function fieldAt(root, path) {
     const el = root && root.querySelector(`[data-path="${String(path).replace(/["\\]/g, '\\$&')}"]`);
-    const slot = el && [...el.children].find((c) => c.classList.contains('field-notes'));
+    const slot = el && [...el.children, ...[...el.children].filter((c) => c.classList.contains('field-body')).flatMap((b) => [...b.children])].find((c) => c.classList.contains('field-notes'));
     if (!slot) return null;
     const own = el.id && el.id.startsWith('w-') ? root.querySelector('#' + CSS.escape(el.id.slice(2))) : null;
     const control = own || (el.tagName === 'DETAILS' ? el.querySelector(':scope > summary') : el.querySelector('input, select, textarea'));
@@ -981,7 +1004,7 @@
       const f = fieldAt(root, w.path);
       if (!f) continue;
       const text = (w.source ? w.source + ': ' : '') + w.message, nid = f.slot.id + '-' + f.slot.children.length;
-      f.slot.append(h('p', { class: 'field-note', id: nid, 'data-for': f.control && f.control.id ? f.control.id : null },
+      add(f.slot, h('p', { class: 'field-note', id: nid, 'data-for': f.control && f.control.id ? f.control.id : null },
         h('span', { class: 'note-icon', 'aria-hidden': 'true' }, '⚠'), h('span', { class: 'sr-only' }, 'Note: '), h('span', { dir: 'auto' }, text)));
       if (f.control && f.control.id) describe(f.control, nid, true);
       const key = w.path + '\n' + text;
@@ -991,7 +1014,7 @@
     noted = now;
     if (announce && fresh.length && root.contains(document.activeElement)) {
       let live = document.getElementById('pcv-notes-live');
-      if (!live) document.body.append(live = h('div', { id: 'pcv-notes-live', class: 'sr-only', 'aria-live': 'polite' }));
+      if (!live) add(document.body, live = h('div', { id: 'pcv-notes-live', class: 'sr-only', 'aria-live': 'polite' }));
       live.textContent = fresh.length === 1 ? 'Note: ' + fresh[0] : `${fresh.length} new notes about format limits. First: ${fresh[0]}`;
     }
   }
@@ -1052,11 +1075,12 @@
       const secs = order.filter((k) => F.sectionOrder.includes(k)).concat(F.sectionOrder.filter((k) => !order.includes(k)));
       ctx.secs = secs;
       // the controls' handlers use ctx: the context of the latest render (the form on screen)
-      root.replaceChildren(
-        ...(cv ? [] : [masterLanguage()]),
-        ...['you', 'contact', 'where', 'personal', 'sensitive', 'summary'].map(basicsGroup).filter(Boolean),
-        ...secs.map(sectionGroup),
-        ...(cv ? [thisCvGroup()] : []),
+      root.replaceChildren();
+      add(root,
+        cv ? null : masterLanguage(),
+        ['you', 'contact', 'where', 'personal', 'sensitive', 'summary'].map(basicsGroup),
+        secs.map(sectionGroup),
+        cv ? thisCvGroup() : null,
         h('datalist', { id: 'pcv-languages' }, languages(ctx.lang).map(([n, c]) => h('option', { value: n }, c))));
     } catch (e) { ctx = prev; throw e; }
     applyNotes(root, false);
@@ -1071,5 +1095,5 @@
     }
   }
 
-  PCV.editor = { render, showWarnings, hasField, reveal, h, SECTIONS, regions, languages, localeTag };
+  PCV.editor = { render, showWarnings, hasField, reveal, h, add, SECTIONS, regions, languages, localeTag };
 })();
