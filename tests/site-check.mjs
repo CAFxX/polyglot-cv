@@ -45,6 +45,8 @@ const result = await page.evaluate(async () => {
   const cases = [['en', 'default'], ['ar', 'default'], ['ja', 'jp-rirekisho'], ['ja', 'jp-shokumu'], ['ko', 'kr-standard'], ['us', 'us-federal'], ['de', 'de-lebenslauf']];
   for (const [k, layout] of cases) { const r = await PCV.pdf.build(PCV.model.sample(k), { layout }); out.push([k + '/' + layout, r.pages, r.warnings.map((w) => w.message)]); }
   const r = await PCV.pdf.build(many, { layout: 'default' }); out.push(['many scripts', r.pages, r.warnings.map((w) => w.message)]);
+  // the Word document in every layout, with the same fonts (embedded from the same origin)
+  for (const [k, layout] of cases) { const w = await PCV.docx.build(PCV.model.sample(k), { layout, compress: 'max' }); out.push([`${k}/${layout}: Word document, ${Math.round(w.bytes.length / 1024)} KB, built`, w.bytes.length > 1000 ? 1 : 0, w.warnings.map((x) => x.message)]); }
   return { out, sameOriginOnly: PCV.pdf.sameOriginOnly };
 });
 await browser.close(); server.close();

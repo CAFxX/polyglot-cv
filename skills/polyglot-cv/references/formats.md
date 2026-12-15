@@ -8,9 +8,10 @@
 | `jsonld` | schema.org `Person` (JSON-LD) | `…-schema-org-person.jsonld` | `schema-org-person.jsonld` | jsonld.js expansion + schema.org vocabulary |
 | `hresume` | hResume / microformats2 `h-resume` (HTML) | `…-hresume.html` | `hresume.html` | official microformats parser + HTML parser |
 | `pdf` | PDF/A-3a + PDF/UA-1 (tagged), every format above attached (`AFRelationship` Source/Alternative) | `….pdf` | — | veraPDF (PDF/A-3a and PDF/UA-1 profiles) in the test suite |
+| `docx` | Word document (ISO/IEC 29500 Transitional, `.docx`) in the CV's layout, every format above as a Custom XML part | `….docx` | — | Open XML SDK validator in the test suite; LibreOffice opens and converts it |
 | `linkedin` | LinkedIn "Get a copy of your data" ZIP | import only | — | — |
 
-- Importing a PDF or ZIP made by the app is lossless (it reads `resume.json`). Other formats keep less; the app
+- Importing a PDF, DOCX or ZIP made by the app is lossless (it reads `resume.json`). Other formats keep less; the app
   reports what each one cannot hold (`get_warnings`).
 - There is no Europass JSON-LD or JSON CV format; the schema.org file is the JSON-LD deliverable.
 - With no language set (`meta.polyglotcv.locale` empty) no file claims one: hResume and the PDF's `dc:language` state
@@ -21,6 +22,17 @@
   parsers read it whole with or without the tags.
 - Every file names the app version: JSON Resume `meta.polyglotcv.generator`, HR Open `documentId.schemeVersionId`,
   Europass an XML comment, JSON-LD `jr:meta`, HTML `<meta name="generator">`, PDF Creator / `xmp:CreatorTool`,
-  ZIP archive comment.
-- PDF layouts (`meta.polyglotcv.layout`): `default`, `jp-rirekisho` (MHLW 2021 履歴書 form), `jp-shokumu`
+  DOCX `docProps/app.xml` `Application` and the `Generator` custom property, ZIP archive comment.
+- The Word document (`docx`) has the PDF's layout, content, fonts (subset TrueType fonts embedded, obfuscated as ECMA-376
+  requires) and end note. No standard defines how résumé data travels inside OOXML, so the app uses ECMA-376's generic
+  Custom XML Data Storage (Part 1 §22.5): `customXml/item1.xml` … `item5.xml`, related from `word/document.xml`, each with
+  an `itemProps` part (`ds:datastoreItem`, a GUID, a `ds:schemaRef` with the root namespace). The Europass XML is a part
+  as it is; the other files (JSON, JSON-LD, HTML) are wrapped as
+  `<pcv:file xmlns:pcv="urn:polyglotcv:file" name="resume.json" mime="application/json" standard="JSON Resume 1.0.0" relationship="Source" generator="Polyglot CV x.y.z"><![CDATA[…]]></pcv:file>`
+  (a `]]>` inside is split across two CDATA sections). The data is byte for byte what the PDF attaches. `docProps/custom.xml`
+  lists each part (`PolyglotCV.File.n`). Word and LibreOffice keep Custom XML parts when they save the document.
+- Text in the DOCX is plain WordprocessingML in reading order: headings are Heading 1–3 paragraphs, an entry's dates sit
+  on a right tab of its title line, lists are real Word lists, national forms are simple tables; no text boxes, frames,
+  floating objects (the photo is inline), complex fields or hidden text; the footer holds only the page number.
+- Layouts (`meta.polyglotcv.layout`, for the PDF and the DOCX): `default`, `jp-rirekisho` (MHLW 2021 履歴書 form), `jp-shokumu`
   (職務経歴書), `kr-standard` (표준이력서, blind hiring), `us-federal` (USAJOBS, 2-page limit), `de-lebenslauf`.

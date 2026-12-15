@@ -7,3 +7,4 @@ dist/
 site/
 .cache/
 .superpowers/
+.docx-check/

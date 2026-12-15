@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Validates .docx files with the Open XML SDK (Microsoft's reference implementation of ECMA-376 / ISO/IEC 29500):
+       schema validation of every part (Transitional, including the Office 2010+ extensions Word writes) plus the SDK's
+       semantic constraints. Used by tests/e2e.mjs through tests/validators/docx-check.sh (DOCX_CHECK). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RollForward>Major</RollForward>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- the repository is SHA-256, which SourceLink's git reader cannot open -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+    <GenerateRepositoryUrl>false</GenerateRepositoryUrl>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.3.0" />
+  </ItemGroup>
+</Project>

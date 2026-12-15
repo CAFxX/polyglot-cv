@@ -2230,6 +2230,33 @@ test('tagged PDF: artifact text (a running element, a form\'s printed instructio
   tg.artifact(() => T.drawLine(pg, line('Photo here'), 60, { x0: 50, x1: 450 }, 'start', 'ltr'), { type: 'Layout' });
   const lay = ops().slice(run.length);
   assert(!lay.some((o) => /^(BT|Tj|TJ|Tf)/.test(o)) && lay.includes('f'), 'a layout artifact (a form\'s printed instructions) is outlines too: ' + lay.join(' '));
+/* ---------- DOCX (js/docx.js) ---------- */
+test('docx: font obfuscation is ECMA-376 §17.8.1 (XOR of the first 32 bytes with the reversed GUID) and its own inverse', () => {
+  const key = '{00112233-4455-6677-8899-AABBCCDDEEFF}', bytes = new Uint8Array(40).map((_, i) => i);
+  const o = PCV.docx._obfuscate(bytes, key);
+  eq(o[0], 0 ^ 0xff, 'byte 0 XOR the last GUID byte'); eq(o[15], 15 ^ 0x00, 'byte 15 XOR the first'); eq(o[16], 16 ^ 0xff, 'the key repeats for bytes 16–31');
+  eq(o[32], 32, 'bytes from 32 on are untouched');
+  eq(Array.from(PCV.docx._obfuscate(o, key)), Array.from(bytes), 'applying it twice gives the font back');
+});
+test('docx: a non-XML file in a Custom XML part: CDATA with every "]]>" split, read back exactly', () => {
+  const text = 'a]]>b]]]]>c<&>"\'\u00e9', f = { name: 'x.json', mime: 'application/json', description: 'JSON Resume 1.0.0', relationship: 'Source', data: text };
+  const part = PCV.docx._customXmlPart(f);
+  eq(part.ns, 'urn:polyglotcv:file');
+  const files = [{ name: 'customXml/item1.xml', data: new TextEncoder().encode(part.xml) }];
+  eq(PCV.docx.extractParts(files).map((x) => [x.name, x.data]), [['x.json', text]]);
+  const ep = PCV.docx._customXmlPart({ name: 'attachment.xml', mime: 'application/xml', data: '<?xml version="1.0"?><Candidate xmlns="http://www.europass.eu/1.0"/>' });
+  eq([ep.ns, ep.xml.startsWith('<?xml')], ['http://www.europass.eu/1.0', true], 'an XML file is the part itself');
+});
+test('docx: subset fonts keep glyph ids, the document\'s characters (cmap), their outlines and what GSUB makes of them', () => {
+  const bytes = PCV.util.b64ToBytes(PCV.FONTS['serif-regular']), full = window.fontkit.create(bytes);
+  const sub = window.fontkit.create(PCV.docx._subset(bytes, new Set([...'fi Ab8'].map((c) => c.codePointAt(0)))));
+  eq(sub.numGlyphs, full.numGlyphs, 'glyph ids unchanged');
+  for (const ch of 'fiAb8 ') eq(sub.glyphForCodePoint(ch.codePointAt(0)).id, full.glyphForCodePoint(ch.codePointAt(0)).id, 'cmap of ' + ch);
+  assert(!sub.hasGlyphForCodePoint('Z'.codePointAt(0)), 'characters not in the document are not mapped (they fall back)');
+  const lig = full.layout('fi').glyphs[0];
+  assert(sub.getGlyph(lig.id).path.commands.length > 0, 'the fi ligature (GSUB) keeps its outline');
+  assert(sub.getGlyph(full.glyphForCodePoint(56).id).path.commands.length > 0, 'a composite glyph (8) keeps its components');
+  assert(sub.getGlyph(full.glyphForCodePoint(90).id).path.commands.length === 0, 'an unused glyph is empty');
 });
 
 const browser = await chromium.launch();

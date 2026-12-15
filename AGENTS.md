@@ -23,6 +23,10 @@ into `dist/polyglot-cv.html`.
   `js/layouts/<id>.js` page designs registered as `PCV.layouts[id] = { id, label, render(ctx), lang?, fontLocale?, texts?,
   warnings?(model) }` (`lang`: the language of the form's own words; `warnings`: data checks of the layout, shown without
   building the PDF).
+- `js/docx.js` the Word document engine (WordprocessingML by hand, run fonts picked per character as the PDF does, font
+  subsetting and obfuscation, Custom XML parts with the PDF's five files, `extract` for import) and `js/docx-layouts/<id>.js`
+  the same layouts as `PCV.docxLayouts[id] = { id, render(d) }` (they reuse the PDF layouts' words and rows: `T_`,
+  `historyRows` …). Keep a DOCX layout in step with its PDF layout: same content, order and look.
 - `js/font-table.js` (generated) which Noto font covers each Unicode script, with mirrors and SRI hashes.
 - `js/editor.js` the form, `js/app.js` the shell, `js/preview.js` the Preview (the PDF drawn by PDF.js on canvases; PDF.js vendored in `js/vendor/pdfjs/`, inlined by the single-file build, loaded on first use), `js/agent.js` WebMCP tools (15; reads and exports act on the open CV, `set_model`/`apply_patch`/`import_resume` on the master; keep `agents/webmcp.md` in step), `js/validate.js` validators. `schemas/polyglot-cv.schema.json` describes the master document and a CV export; `tests/validators/schema-check.py` checks files against it.
 
@@ -35,6 +39,9 @@ into `dist/polyglot-cv.html`.
 - Exported files carry `PCV.GENERATOR`; keep round trips lossless where the format allows (tests check this).
 - Text in the PDF goes through `ctx.T` (fontkit shaping) — never pdf-lib `drawText` — so every script works and
   the output stays PDF/A-3a + PDF/UA-1 valid (embedded fonts, ToUnicode, no `.notdef`).
+- Word documents stay plain and robust: paragraphs, tab stops, simple tables, real lists; line and row heights are minimums
+  (`atLeast`), never exact, except for empty spacer paragraphs; no text boxes, frames, floating objects, alternate
+  content, complex fields, hidden text or no-break spaces; document order is reading order.
 - Layouts tag what they draw (`ctx.tag`: `el(type, attrs, fn)`, `node` + `into` / `rows` for rows a flow draws later,
   `artifact` / `pagination`; `ctx.figure` for the photo): headings `H1`–`H3`, `Sect` / `Div`, `P`, lists
   `L > LI > Lbl + LBody`, form grids `Table > TR > TH (Scope) / TD` (regular: `ColSpan` / `RowSpan`, see `tag.spans`);
@@ -53,7 +60,8 @@ node tests/e2e.mjs <outDir> <path to node_modules/@expo-google-fonts>
 Headless Chromium via Playwright; CDN font requests are served from the local packages. Optional checks run
 when these are set: `PDFA_CHECK=<veraPDF wrapper>` (exit 0 = PDF/A-3a and PDF/UA-1 conformant;
 `tests/validators/pdfa-check.sh` with `VERAPDF_HOME`) and the validator variables
-documented in README.md. Every change must keep `ALL PASSED`.
+documented in README.md (`DOCX_CHECK=tests/validators/docx-check.sh` validates every DOCX with the Open XML SDK; LibreOffice,
+pandoc, python-docx, docx2txt and mammoth are used where installed). Every change must keep `ALL PASSED`.
 
 ## Generated files
 `js/fonts.js` (tools/build-fonts.mjs), `js/font-table.js` (tools/build-font-table.mjs), `js/vendor/zopfli.js`

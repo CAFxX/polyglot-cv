@@ -10,6 +10,7 @@ Write your resume once and export it as:
 | **JSON-LD** (schema.org `Person`) | `…-schema-org-person.jsonld` | `schema-org-person.jsonld` | Europass has no JSON-LD CV format (see below), so this uses schema.org. |
 | **hResume** / microformats2 `h-resume` | `…-hresume.html` | `hresume.html` | A standalone page that also embeds the JSON-LD and the JSON Resume. |
 | **PDF/A-3a + PDF/UA-1** | `….pdf` | — | Typeset (default design or a national layout), tagged for accessibility and résumé parsers, with all five files above attached. |
+| **Word document** (`.docx`, ISO/IEC 29500) | `….docx` | — | The PDF's layout, content, fonts and end note as an editable Word document, with all five files above as Custom XML parts (see [The Word document](#the-word-document)). |
 | **LinkedIn data export** | import only | — | The ZIP from LinkedIn's "Get a copy of your data"; LinkedIn cannot import anything back. Reads the profile and its sections (positions, education, skills, languages, certifications, courses, honors, test scores, projects, publications, patents, volunteering, recommendations received), restores the paragraphs and lists LinkedIn flattens into one line; says that Organizations (memberships) have no JSON Resume section; never reads messages, connections, ads, inferences, logins, verifications or job applications. |
 
 No standard mandates a file name for resume data inside a PDF (unlike `factur-x.xml` for e-invoices), so each attachment uses either the name its own ecosystem uses or a name that contains the standard's name. The note at the bottom of the last page lists the standards by name, as plain text. The files themselves are document-level attachments, which viewers show in their attachments panel (each file once; there are no file-attachment annotations on the page).
@@ -24,9 +25,20 @@ The PDF is both a human-readable and a machine-readable resume:
 - Sections are kept on one page when they fit on a page; longer sections break between entries, never inside an entry's heading.
 - Separator lines sit at fixed distances from the text above and below them, whatever the content.
 - Exports are compressed with Zopfli: still ordinary Deflate (readable by every PDF reader and unzip tool), about 4–5 % smaller than zlib's best level. The ZIP uses Deflate per file (stored when that doesn't help) and names the app version in its comment.
-- Every exported file names the app version that wrote it (`Polyglot CV x.y.z`): JSON Resume `meta.polyglotcv.generator`, HR Open `documentId.schemeVersionId`, Europass an XML comment (its schema has no slot), JSON-LD `jr:meta`, HTML `<meta name="generator">`, PDF Creator / `xmp:CreatorTool`.
+- Every exported file names the app version that wrote it (`Polyglot CV x.y.z`): JSON Resume `meta.polyglotcv.generator`, HR Open `documentId.schemeVersionId`, Europass an XML comment (its schema has no slot), JSON-LD `jr:meta`, HTML `<meta name="generator">`, PDF Creator / `xmp:CreatorTool`, Word document `docProps/app.xml` `Application` and the `Generator` custom property.
 
-Any of these files can be imported again: the PDF, a ZIP of all formats, any single JSON or XML file, or the HTML page. You can then edit the resume and export it again. Importing a PDF or ZIP made here is lossless, because it reads the attached `resume.json`.
+Any of these files can be imported again: the PDF, the Word document, a ZIP of all formats, any single JSON or XML file, or the HTML page. You can then edit the resume and export it again. Importing a PDF, Word document or ZIP made here is lossless, because it reads the embedded `resume.json`. A Word document made elsewhere carries no resume data; the app says so.
+
+## The Word document
+
+*Export → Word (.docx)* writes the open CV as a Word document (`js/docx.js`, one `js/docx-layouts/<id>.js` per layout), generated in the browser as hand-written WordprocessingML zipped with the app's own ZIP writer: no library, so it works from `file://` and in the single-file build.
+
+- **Same layout:** the page size, margins, faces, sizes, colours and section order of the PDF. The default design's heading column is a hanging indent (the heading, a tab, then the section's first line), an entry's dates sit at the end of its title line on a right tab, bullets are real Word lists. The national forms (履歴書, 職務経歴書, 이력서, federal resume, Lebenslauf) are Word tables on the PDF's grids (the forms' column widths, frames, dotted and double rules, shaded label cells, the photo in the photo box).
+- **Robust before exact:** every line height and table row height is a minimum, never a fixed height, so no engine clips text, whatever font it substitutes; tables have fixed column widths; the photo is an inline picture (in a borderless table beside the header where the design puts it at the side); the only field is the page number in the footer (a simple field). Word computes Source Serif's and Source Sans's line heights from their Windows metrics, as the PDF does; LibreOffice uses their typographic metrics, 4–10 % taller for Source Sans 3 and the Noto CJK fonts, so a LibreOffice rendering of a full US federal resume or 이력서 can run a page longer than the PDF.
+- **Same content:** exactly what the PDF prints (the same materialised CV and privacy rules), and the same end note, naming this document's format.
+- **Same fonts:** each character gets the font the PDF uses (Source Serif 4 / Source Sans 3, the Noto family of its script; Mincho for the Japanese forms). The fonts are embedded (`w:embedTrueTypeFonts`, obfuscated as ECMA-376 Part 1 §17.8.1 requires), so Word and LibreOffice render the document as designed: the app's own Source faces whole, the per-script Noto fonts subset to the document's characters (glyph ids kept, so their OpenType shaping still works; `w:saveSubsetFonts`). Without the fonts the document still reads and lays out with substitutes. Embedding and subsetting are allowed by the SIL Open Font License 1.1 of every font used (each font keeps its own name table, with its copyright and licence; a subset embedded in a document is not a Modified Version that would have to drop a Reserved Font Name).
+- **Same machine-readable data:** the five files the PDF attaches, byte for byte, as Custom XML parts (`customXml/item1.xml` … `item5.xml`, related from the main document, each with its `itemProps` part). No standard defines how JSON Resume, Europass or HR Open travel inside OOXML, so this uses ECMA-376's generic Custom XML Data Storage: the Europass XML is a part as it is; the JSON, JSON-LD and HTML files are wrapped as `<pcv:file xmlns:pcv="urn:polyglotcv:file" name="resume.json" mime="application/json" standard="JSON Resume 1.0.0" …><![CDATA[…]]></pcv:file>` (a `]]>` inside is split across two CDATA sections). Word and LibreOffice keep these parts when they save the document. `docProps/app.xml` (`Application`) and `docProps/custom.xml` (`Generator`, and one property per part) name the app version; `docProps/core.xml` has the title, the person as creator and the language.
+- **Text for dumb extractors:** document order is reading order; words are separated by real spaces; letter-spacing is a run property (the text holds whole words); headings use Heading 1–3; no text boxes, frames, floating objects, alternate content, complex fields or hidden text; no header, and the footer holds only the page number, so extractors that read headers and footers repeat nothing; links are hyperlinks with their visible text; languages are set (`w:lang`, East Asian and right-to-left languages, `w:bidi` paragraphs and `w:rtl` runs for right-to-left text). The tests read every DOCX with python-docx, docx2txt, mammoth, pandoc and LibreOffice's text export.
 
 There is no login and no backend. Your data stays in `localStorage` and never leaves the browser. The one exception is fonts for scripts outside Latin, Greek and Cyrillic, which are downloaded automatically (see [Fonts](#fonts)); no resume text is sent with those requests.
 
@@ -43,7 +55,7 @@ Typing in the form goes to the master by default, so a fix reaches every CV. Mov
 
 **Preview.** The *Preview* tab is the PDF itself, drawn with PDF.js and rebuilt after every edit; it keeps its scroll position and zoom. *Formats* shows every file the CV produces, with its validation result and warnings.
 
-**Export menu.** Everything exported is the **open CV** only: its materialised content, never the other CVs, hidden entries, excluded sensitive fields, unused form-specific data or internal ids. Exporting from the master view follows the same rules (its sensitive disclosures are never exported; the master prints in the Default layout). Choose the PDF (in the CV's layout), a ZIP of everything, or one format. **Share PDF…** appears where the device can share files (phones, tablets, some desktops). **⋯ → Back up everything** saves the master with every CV and translation as one JSON file (valid JSON Resume); *Import* reads it back and asks before replacing. Everything stays in this browser until you export.
+**Export menu.** Everything exported is the **open CV** only: its materialised content, never the other CVs, hidden entries, excluded sensitive fields, unused form-specific data or internal ids. Exporting from the master view follows the same rules (its sensitive disclosures are never exported; the master prints in the Default layout). Choose the PDF (in the CV's layout), the Word document (same layout), a ZIP of everything, or one format. **Share PDF…** appears where the device can share files (phones, tablets, some desktops). **⋯ → Back up everything** saves the master with every CV and translation as one JSON file (valid JSON Resume); *Import* reads it back and asks before replacing. Everything stays in this browser until you export.
 
 **Field hints and warnings.** Every field has a placeholder showing the form to type (with a fictitious example: `2021-04`, `+44 20 7946 0000`, `https://…`, `de-CH`), and most have a hint (the **(i)** button next to it, readable by keyboard and screen reader) saying what it is for, where it prints and what is optional. Warnings about what a format or layout cannot hold ("Europass cannot hold pronouns", "履歴書 has room for 6 history rows", "exceeds 2 pages") appear as a small marked note under the field they come from, with no pop-up and no change of focus; warnings with no single field stay in the Warnings list, which links to the field.
 
@@ -54,7 +66,7 @@ Typing in the form goes to the master by default, so a fix reaches every CV. Mov
 - **Single file:** `dist/polyglot-cv.html`, built by `npm run build` (or download the `polyglot-cv` artifact of any CI run). Open it directly or host it anywhere; everything is inlined (about 6.5 MB, 2.3 MB gzipped).
 - **From source:** serve the folder with any static server, or open `index.html` from disk. There is no build step.
 - **Examples:** `examples/` holds PDFs generated from the built-in samples, one per layout. Each has the five data files attached.
-- **Export menu:** the open CV as a PDF in its layout (Default, 履歴書, 職務経歴書, 이력서, US federal or Lebenslauf, chosen in *This CV*), a ZIP of everything (with that PDF), or any single format; *Share PDF…* where the device can share files. It works with the keyboard (arrow keys, Escape).
+- **Export menu:** the open CV as a PDF in its layout (Default, 履歴書, 職務経歴書, 이력서, US federal or Lebenslauf, chosen in *This CV*), as a Word document in the same layout, a ZIP of everything (with that PDF and Word document), or any single format; *Share PDF…* where the device can share files. It works with the keyboard (arrow keys, Escape).
 - **Rebuild the single file:**
   ```bash
   node tools/build-single.mjs
@@ -163,6 +175,8 @@ Every generated data file is validated in the browser after it is generated: on 
 | JSON-LD | [jsonld.js](https://github.com/digitalbazaar/jsonld.js) expansion in safe mode, with the schema.org context bundled (rebuilt from the release's term list; nothing is fetched). Then every type and property is checked against the schema.org vocabulary, including whether the property is expected on that type (Role nodes may carry the property they qualify). `jr:` terms are expected extensions | schema.org publishes no offline validator; the online one is validator.schema.org |
 | hResume | The official microformats2 parser ([microformats-parser](https://github.com/microformats/microformats-parser)) must find exactly one `h-resume` with a name and contact `h-card`, and the same number of experience, education and skill entries as the embedded JSON Resume. The WHATWG HTML parser (parse5) must report no parse errors | official parser |
 
+| Word document | The Open XML SDK's validator (`DocumentFormat.OpenXml` 3.3, Microsoft's reference implementation of ISO/IEC 29500, Transitional schemas plus the semantic constraints) in the test suite (`DOCX_CHECK`); LibreOffice must open and convert it | official reference implementation (test suite only, not in the browser) |
+
 **PDF.js** (`pdfjs-dist` 3.11.174, legacy build, Apache 2.0) draws the Preview on every device (a browser's own PDF viewer would jump back to page 1 on every rebuild). It is copied unmodified from the npm package into `js/vendor/pdfjs/` (`pdf.min.js`, `pdf.worker.min.js`, `LICENSE`) and loaded only on first use: `index.html` loads it from that folder; `tools/build-single.mjs` inlines both files into `dist/polyglot-cv.html` as inert `<script type="text/plain">` blocks that `js/preview.js` runs through a `blob:` URL, so the single file (and the deployed site, which serves it) needs nothing else, offline included. The 3.x line is the last with classic (non-module) scripts, which `file://` needs; documents are opened with `isEvalSupported: false` (the fix for CVE-2024-4367 in that line), and the Preview only ever shows PDFs the app has just made. To update: `npm pack pdfjs-dist@<version>`, copy `legacy/build/pdf.min.js`, `legacy/build/pdf.worker.min.js` and `LICENSE`, and update `VERSION` in `js/preview.js`.
 
 The libraries and schemas are vendored in `js/vendor/` (about 0.95 MB in all, 0.4 MB gzipped; the Europass validator is the bulk of it, a 0.78 MB WebAssembly build of libxml2 stored gzipped). They work offline, from `file://` and in the single-file build. To rebuild them:
@@ -195,6 +209,8 @@ Fonts are provided automatically; there is nothing to upload.
 - `pdftotext -raw` lists right-to-left text in visual order (the order it is drawn in, as PDF readers expect); its other modes, and readers that use the tags, give reading order.
 - Whether the Europass editor imports a PDF made here (it reads `attachment.xml` from its own PDFs) is untested; importing the XML file itself works.
 - Ongoing entries are those with no end date; there is no separate "present" flag.
+- The Word document is checked with the Open XML SDK, LibreOffice, python-docx, docx2txt, mammoth and pandoc; Word itself is not part of the tests. Word lays text out itself, so line breaks (and, rarely, page breaks) can differ from the PDF; the PDF stays the reference rendering.
+- LibreOffice keeps the first embedded copy of a font family for its whole session: a second Word document from the app opened in the same session can show some characters of a per-script (Noto) font in a substitute font. Closing LibreOffice first avoids it.
 
 ## Tests
 
@@ -223,6 +239,10 @@ The test also validates every exported file in the browser, together with a deli
 | `HROPEN_SCHEMAS=path/to/hropen-4.3-json` | `python3 -I tests/validators/hropen-check.py` (python-jsonschema, with format checks) against the official HR Open 4.3 schemas |
 | `EUROPASS_XSD=path/to/europass-cv/schema` | `xmllint --schema europass-candidate.xsd` |
 | `VNU_JAR=path/to/vnu.jar` | the W3C Nu HTML Checker (`java -jar vnu.jar --errors-only`) on `hresume.html` |
+| `DOCX_CHECK=tests/validators/docx-check.sh` | the Open XML SDK validator on every Word document the test makes (`tests/validators/docx-check/`, built with the .NET 8 SDK on first use into `DOCX_CHECK_HOME`, default `.docx-check/`) |
+| `SOFFICE=path/to/soffice` | LibreOffice (found on the `PATH` otherwise): converts each DOCX to PDF (page count, embedded fonts only, nothing substituted), to text, and without its embedded fonts; re-saves one and checks the Custom XML parts survive |
+
+The Word documents are also read as dumb text extractors read them, each where installed: python-docx (document order, and `Document.paragraphs` alone) and docx2txt (`tests/validators/docx-text.py`), mammoth (`npm` dev dependency), `pandoc -t plain` and LibreOffice's text export. Each reading must hold every value the layout prints, whole, in order, with real spaces (the same checks as the PDF's text).
 
 With `JSONRESUME_VALIDATOR` and python-jsonschema the test also validates the samples as documents (with their CVs, translations and ids), a backup and a CV export against `schemas/polyglot-cv.schema.json` (`tests/validators/schema-check.py`), and checks that a broken CV record is rejected.
 
@@ -236,7 +256,8 @@ The optional second argument serves CDN fonts from a local `node_modules/@expo-g
 - Zopfli (Google, Apache 2.0) via @gfx/zopfli (Apache 2.0), bundled by `tools/build-zopfli.mjs`.
 - The sRGB ICC profile in `js/pdf.js` is generated by `tools/make-srgb-icc.py` (CC0). Their licence files are in `js/vendor/`.
 - Noto fonts downloaded at run time: SIL OFL 1.1.
-- Fonts: SIL OFL 1.1, in `fonts/OFL.txt`.
+- Fonts: SIL OFL 1.1, in `fonts/OFL.txt`. The Word document embeds them (the Noto fonts as subsets), as the OFL allows.
+- Test-only: the Open XML SDK (`DocumentFormat.OpenXml`, MIT, fetched from NuGet by the validator build) and mammoth (BSD-2-Clause, npm dev dependency).
 
 ## For AI agents
 
@@ -252,7 +273,7 @@ Regenerate the agent files after editing `agents/*.md` or the schema with `node 
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request: it installs Chromium, veraPDF (from Maven Central, `tests/validators/verapdf-pom.xml`), the official JSON Resume validator, the W3C Nu HTML Checker and python-jsonschema; checks that generated agent files are up to date; builds the single file; and runs the whole test suite twice (source and single-file build) with every reference validator enabled. The single-file app and the test output (including every generated PDF) are uploaded as artifacts. The reference schemas it uses are in `tests/validators/` (HR Open 4.3 JSON schemas under the HR Open licence; the community Europass XSD, CC BY 4.0).
+`.github/workflows/ci.yml` runs on every push and pull request: it installs Chromium, veraPDF (from Maven Central, `tests/validators/verapdf-pom.xml`), the official JSON Resume validator, the W3C Nu HTML Checker and python-jsonschema; checks that generated agent files are up to date; builds the single file; installs the .NET SDK (Open XML SDK validator), LibreOffice, pandoc, python-docx and docx2txt; and runs the whole test suite twice (source and single-file build) with every reference validator enabled. The single-file app and the test output (including every generated PDF) are uploaded as artifacts. The reference schemas it uses are in `tests/validators/` (HR Open 4.3 JSON schemas under the HR Open licence; the community Europass XSD, CC BY 4.0).
 
 
 ## Deployment

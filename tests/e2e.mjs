@@ -495,6 +495,129 @@ console.log('\n== PDF text without running elements, form instructions or spaced
   }
 }
 
+// The Word document (js/docx.js): for every sample in its own layout and the English, Arabic and "Everything" samples in
+// every layout (the cases of the PDF text checks above):
+//  - it is valid ISO/IEC 29500 Transitional (DOCX_CHECK=tests/validators/docx-check.sh: the Open XML SDK validator);
+//  - its Custom XML parts are exactly the files the PDF attaches, and importing it restores the CV exactly;
+//  - what dumb extractors read (python-docx in document order and its plain Document.paragraphs, docx2txt, mammoth's raw
+//    text, pandoc -t plain, LibreOffice's text export; each where installed) holds every value the layout prints, whole, in
+//    order, with real spaces (tests/pdf-text.mjs checkText), and no running header or footer repeats the document's text;
+//  - nothing a dumb extractor misses or reads twice: no text boxes, frames, alternate content, complex fields, hidden text,
+//    floating objects, no-break spaces; links are hyperlinks with their text;
+//  - LibreOffice (SOFFICE, or soffice on the PATH) opens it and makes a PDF of the PDF's page count (at most one more where
+//    its line heights differ: see README), using only the embedded fonts; with the embedded fonts taken out it still
+//    renders every value; a LibreOffice re-save keeps the Custom XML parts.
+console.log('\n== Word documents (DOCX): validity, embedded data, text as extractors read it, LibreOffice');
+const docxFiles = [];
+{
+  const { spawnSync } = await import('node:child_process');
+  const { expectations, checkText } = await import('./pdf-text.mjs');
+  const req = createRequire(import.meta.url);
+  let mammoth = null; try { mammoth = req('mammoth'); } catch (e) { console.log('  (mammoth not installed: its reading is skipped)'); }
+  const has = (cmd, args = ['--version']) => { const r = spawnSync(cmd, args, { encoding: 'utf8' }); return !r.error && r.status === 0; };
+  const pandoc = has('pandoc'), soffice = process.env.SOFFICE || (has('soffice') ? 'soffice' : null), python = has('python3', ['-c', 'import docx']);
+  if (!pandoc) console.log('  (pandoc not installed: its reading is skipped)');
+  if (!soffice) console.log('  (LibreOffice not installed: its checks are skipped)');
+  if (!python) console.log('  (python-docx not installed: its readings are skipped)');
+  const dir = join(out, 'docx'); mkdirSync(dir, { recursive: true });
+  let profile = 0;
+  /** LibreOffice in a fresh profile per file: it keeps the first embedded copy of a font family for a whole session. */
+  const lo = (file, to, outDir) => {
+    const prof = join(out, 'lo-profile', String(++profile));
+    const r = spawnSync(soffice, [`-env:UserInstallation=file://${prof}`, '--headless', '--convert-to', to, '--outdir', outDir, file], { encoding: 'utf8', timeout: 180000 });
+    rmSync(prof, { recursive: true, force: true });
+    return r;
+  };
+  const pagesOf = (pdf) => +((/Pages:\s+(\d+)/.exec(spawnSync('pdfinfo', [pdf], { encoding: 'utf8' }).stdout || '') || [])[1] || 0);
+  const fontsOf = (pdf) => (spawnSync('pdffonts', [pdf], { encoding: 'utf8' }).stdout || '').split('\n').slice(2).map((l) => l.split(/\s+/)[0]).filter(Boolean).map((n) => n.replace(/^[A-Z]{6}\+/, ''));
+  const ALL = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
+  const cases = [...['en', 'ar', 'ja', 'ko', 'de', 'us', 'all'].map((s) => [s, null]), ...['en', 'ar', 'all'].flatMap((s) => ALL.map((l) => [s, l]))]
+    .filter(([s, l], i, a) => a.findIndex(([s2, l2]) => s2 === s && (l2 || null) === (l || null)) === i);
+  for (const [sample, lay] of cases) {
+    const r = await page.evaluate(async ({ sample, lay, ex }) => {
+      const { PCV } = window, U = PCV.util, m = PCV.model.sample(sample), layout = lay || PCV.model.settings(m).layout || 'default';
+      const strip = (o) => { const c = JSON.parse(JSON.stringify(PCV.model.forExport(o))); delete c.meta.lastModified; return c; };
+      const docx = await PCV.docx.build(m, { layout, compress: 'max' }), pdf = await PCV.pdf.build(m, { layout });
+      const files = await U.unzip(docx.bytes), text = (n) => { const f = files.find((x) => x.name === n); return f ? U.dec(f.data) : null; };
+      const fromPdf = (await PCV.pdf.extract(pdf.bytes)).map((f) => [f.name, U.dec(f.data)]);
+      const fromDocx = (await PCV.docx.extract(docx.bytes)).map((f) => [f.name, f.data]);
+      const imported = await PCV.app.importFile('x.docx', docx.bytes);
+      // the same package without its fonts (an engine that ignores embedded fonts) and without its data (a foreign DOCX)
+      const repack = (drop, fix) => U.zip(files.filter((f) => !drop(f.name)).map((f) => ({ name: f.name, data: fix ? fix(f) : f.data })));
+      const noFonts = new Uint8Array(await repack((n) => /^word\/fonts\/|fontTable\.xml\.rels$/.test(n), (f) => (f.name === 'word/fontTable.xml' ? U.dec(f.data).replace(/<w:embed\w+ [^>]*\/>/g, '') : f.data)).arrayBuffer());
+      const foreign = new Uint8Array(await repack((n) => /^customXml\//.test(n), (f) => (/document\.xml\.rels$/.test(f.name) ? U.dec(f.data).replace(/<Relationship [^>]*customXml"[^>]*\/>/g, '') : f.name === '[Content_Types].xml' ? U.dec(f.data).replace(/<Override PartName="\/customXml[^>]*\/>/g, '') : f.data)).arrayBuffer());
+      let foreignErr = ''; try { await PCV.app.importFile('x.docx', foreign); } catch (e) { foreignErr = e.message; }
+      const fn = new Function('return (' + ex + ')')();
+      return { layout, rtl: PCV.model.direction(m) === 'rtl', exp: fn(m, layout), name: PCV.model.displayName(m.basics || {}), label: (m.basics || {}).label || '', bytes: Array.from(docx.bytes), noFonts: Array.from(noFonts), pdf: Array.from(pdf.bytes), pdfPages: pdf.pages,
+        doc: text('word/document.xml'), rels: text('word/_rels/document.xml.rels'), footer: text('word/footer1.xml'), header: files.some((f) => /^word\/header/.test(f.name)), app: text('docProps/app.xml'), custom: text('docProps/custom.xml'), core: text('docProps/core.xml'), styles: text('word/styles.xml'), fontTable: text('word/fontTable.xml'),
+        fromPdf, fromDocx, same: JSON.stringify(strip(imported.model)) === JSON.stringify(strip(m)), source: imported.source, foreignErr, generator: PCV.GENERATOR };
+    }, { sample, lay, ex: expectations.toString() });
+    const name = `${sample}-${r.layout}`, f = join(dir, name + '.docx');
+    writeFileSync(f, Buffer.from(r.bytes)); docxFiles.push(f);
+    writeFileSync(join(dir, name + '.pdf'), Buffer.from(r.pdf));
+    // (each export gets a new document id and its own time stamp: the PDF and the DOCX are made seconds apart)
+    const ids = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, 'pcv-ID').replace(/\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?/g, 'TIME');
+    check(r.fromDocx.length === 5 && ids(r.fromDocx) === ids(r.fromPdf), `${name}: the Custom XML parts are exactly the PDF's five embedded files (${r.fromDocx.map((x) => x[0]).join(', ')})`);
+    if (!lay) check(r.same && /DOCX/.test(r.source), `${name}: importing the DOCX restores the CV exactly (via ${r.source})`);
+    if (sample === 'en' && !lay) check(/no embedded resume data/i.test(r.foreignErr), `a DOCX without the app's data gets a clear message: ${r.foreignErr}`);
+    check(r.app.includes(r.generator) && r.custom.includes(r.generator) && /<dc:title>/.test(r.core) && (!r.name || r.core.includes('<dc:creator>')), `${name}: generator and version in docProps/app.xml and custom.xml; title and creator in core.xml`);
+    const doc = r.doc;
+    const banned = ['<w:txbxContent', '<w:framePr', 'AlternateContent', '<w:fldChar', '<w:instrText', '<w:vanish', '<w:specVanish', '<wp:anchor', '<w:pict', '<w:object', '<w:sdt'].filter((t) => doc.includes(t) || (r.footer || '').includes(t));
+    check(!banned.length, `${name}: no text boxes, frames, alternate content, complex fields, hidden text or floating objects` + (banned.length ? ': ' + banned.join(' ') : ''));
+    const texts = [...doc.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((x) => x[1]).join('');
+    check(!/[   ­]/.test(texts), `${name}: real spaces only (no no-break or soft hyphens in the text)`);
+    const links = [...doc.matchAll(/<w:hyperlink r:id="([^"]+)"[^>]*>([\s\S]*?)<\/w:hyperlink>/g)];
+    check(links.every(([, id, inner]) => new RegExp(`Id="${id}"[^>]*TargetMode="External"`).test(r.rels) && /<w:t[^>]*>[^<]+</.test(inner)), `${name}: ${links.length} links are hyperlinks (external relationships) around their visible text`);
+    const ftr = (r.footer || '').replace(/<w:instr[^>]*>|<[^>]+>/g, '');
+    check(!r.header && (!r.footer || (!(r.name && ftr.includes(r.name)) && !(r.label && ftr.includes(r.label)) && ftr.length < 40)), `${name}: no header; the footer holds the page number only (${JSON.stringify(ftr)})`);
+    check(/<w:lang w:val="/.test(r.styles) && /w:embedTrueTypeFonts|w:embed(Regular|Bold|Italic) /.test(r.fontTable) && (!r.rtl || (/<w:bidi\/>/.test(doc) && /<w:rtl\/>/.test(doc))), `${name}: document languages set${r.rtl ? ', right-to-left paragraphs and runs marked' : ''}; fonts embedded`);
+    // what dumb extractors read
+    const readings = [];
+    if (python) {
+      const p = spawnSync('python3', ['-I', join(root, 'tests/validators/docx-text.py'), f], { encoding: 'utf8' });
+      try {
+        const j = JSON.parse(p.stdout);
+        readings.push(['python-docx (document order)', j['python-docx']]);
+        if (!/<w:tbl>/.test(doc)) readings.push(['python-docx (Document.paragraphs)', j['python-docx paragraphs']]);
+        if (j.docx2txt != null) readings.push(['docx2txt', j.docx2txt]);
+      } catch (e) { check(false, `${name}: python-docx reads the file: ${p.stderr.slice(0, 300)}`); }
+    }
+    if (mammoth) readings.push(['mammoth raw text', (await mammoth.extractRawText({ buffer: Buffer.from(r.bytes) })).value]);
+    // (pandoc's plain text draws tables as grids, cells side by side: a reading order only for documents without tables)
+    if (pandoc && !/<w:tbl>/.test(doc)) readings.push(['pandoc -t plain', spawnSync('pandoc', ['-t', 'plain', '--wrap=none', f], { encoding: 'utf8' }).stdout || '']);
+    if (soffice) { lo(f, 'txt:Text (encoded):UTF8', dir); readings.push(['LibreOffice text export', existsSync(join(dir, name + '.txt')) ? readFileSync(join(dir, name + '.txt'), 'utf8').replace(/^\ufeff/, '') : '']); }
+    for (const [how, text] of readings) {
+      writeFileSync(join(dir, `${name}.${how.replace(/\W+/g, '-')}.txt`), text);
+      const problems = checkText(text, r.exp, {});
+      const n = r.exp.head.length + r.exp.sections.reduce((a, s) => a + s.entries.reduce((b, e) => b + e.values.length + (e.dates || []).length, 0), 0);
+      check(text.length > 0 && !problems.length, `${name}: ${how}: all ${n} values whole, in order, with real spaces` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
+    }
+    if (soffice) {
+      const lp = join(dir, 'lo'); mkdirSync(lp, { recursive: true });
+      const c = lo(f, 'pdf', lp), lpdf = join(lp, name + '.pdf'), n = existsSync(lpdf) ? pagesOf(lpdf) : 0;
+      check(c.status === 0 && n >= r.pdfPages && n <= r.pdfPages + 1, `${name}: LibreOffice converts it to PDF: ${n} page(s), the PDF has ${r.pdfPages}` + (n !== r.pdfPages ? ' (LibreOffice sets Source Sans 3 and Hangul lines taller: see README)' : ''));
+      const foreign = fontsOf(lpdf).filter((x) => !/^(SourceSerif4|SourceSans3|Noto)/.test(x));
+      check(n > 0 && !foreign.length, `${name}: LibreOffice uses the embedded fonts only` + (foreign.length ? ' — substituted: ' + foreign.join(' ') : ''));
+      if (!lay) { // fallback fonts: still every value, and no more than a page longer
+        const nf = join(dir, 'nofonts'); mkdirSync(nf, { recursive: true });
+        writeFileSync(join(nf, name + '.docx'), Buffer.from(r.noFonts));
+        lo(join(nf, name + '.docx'), 'pdf', nf);
+        const pdfNf = join(nf, name + '.pdf'), m2 = existsSync(pdfNf) ? pagesOf(pdfNf) : 0;
+        const raw = r.rtl ? '' : spawnSync('pdftotext', ['-raw', '-enc', 'UTF-8', pdfNf, '-'], { encoding: 'utf8' }).stdout || '';
+        const problems = r.rtl ? [] : checkText(raw, Object.assign({}, r.exp, { labels: [] }), {}); // (pdftotext reads LibreOffice's letter-spaced glyphs apart)
+        check(m2 > 0 && m2 <= r.pdfPages + 1 && !problems.length, `${name}: without its embedded fonts (substitutes) LibreOffice still renders every value in order, ${m2} page(s)` + (problems.length ? ' — ' + problems.slice(0, 4).join(' | ') : ''));
+      }
+      if (sample === 'en' && !lay || sample === 'ja' && !lay) { // a LibreOffice re-save keeps the data
+        const rs = join(dir, 'resaved'); mkdirSync(rs, { recursive: true });
+        lo(f, 'docx:MS Word 2007 XML', rs);
+        const again = existsSync(join(rs, name + '.docx')) ? await page.evaluate(async (b) => (await window.PCV.docx.extract(new Uint8Array(b))).map((x) => [x.name, x.data]), Array.from(readFileSync(join(rs, name + '.docx')))) : [];
+        const decl = (l) => l.map(([n, x]) => [n, x.replace(/^<\?xml[^>]*\?>\s*/, '')]); // (LibreOffice rewrites the XML declaration)
+        check(ids(decl(again)) === ids(decl(r.fromDocx)) && again.length === 5, `${name}: a LibreOffice re-save keeps the five Custom XML parts, content unchanged (${again.length})`);
+      }
+    }
+  }
+}
+
 // LinkedIn "Get a copy of your data" export (synthetic, with the real headers)
 // (The Twitter handle contains a dot, which X does not allow, so the https://x.com/… URL the importer builds
 // cannot point at a real account.)
@@ -615,6 +738,7 @@ const mcp = await page.evaluate(async () => {
   const m = await call('get_model');
   const jr = await call('export_format', { format: 'jsonresume' });
   const pdf = await call('export_format', { format: 'pdf', layout: 'de-lebenslauf' });
+  const docx = await call('export_format', { format: 'docx', layout: 'de-lebenslauf' });
   const formats = await call('list_formats');
   // master / derived CVs
   await call('switch_cv', { id: null });
@@ -653,7 +777,7 @@ const mcp = await page.evaluate(async () => {
   await call('set_settings', { locale: 'fr' });
   const masterLocale = window.PCV.app.master.meta.polyglotcv.locale;
   window.PCV.app.doc = before;
-  return { cvTools: { numInText, nullVal, boolVal, summaryAfterRefusals, cleared: cleared.ok, afterClear, noCvTailor, created: /^cv-/.test(created.id), createdId: created.id, stillMaster, tailored: tailored.ok, wholeEntry, wholeList, unknownCv, inCvSummary: inCv.basics.summary, masterSummary, cvAccent: cvSettings.accent, cvLayout: cvSettings.layout, masterAccent, jrLocale: jrCv.meta.polyglotcv.locale, jrCvs: 'cvs' in jrCv.meta.polyglotcv, jrIds: JSON.stringify(jrCv).includes('"_ids"') || JSON.stringify(jrCv).includes('"id":'), warnShape: wl.length > 0 && wl.every((w) => typeof w.message === 'string' && (w.path === undefined || typeof w.path === 'string')), listed: list.cvs.filter((c) => c.id === created.id).map((c) => [c.title, c.applyingTo, c.layout, c.locale]), total: list.cvs.length, docTotal, listActive: list.active, masterLabel, cvLabel, noCvLayout, masterLocale }, names, guide: guide.includes('Never split or reorder a name'), schema: !!(schema.allOf && schema.$schema), label: m.basics.label, skills: m.skills.length, bad, jrValid: jr.validation && jr.validation.ok, pdf: pdf.base64.slice(0, 8), layouts: formats.layouts.length, annotated: [...T.values()].filter((t) => t.annotations && t.annotations.consequentialHint).length };
+  return { cvTools: { numInText, nullVal, boolVal, summaryAfterRefusals, cleared: cleared.ok, afterClear, noCvTailor, created: /^cv-/.test(created.id), createdId: created.id, stillMaster, tailored: tailored.ok, wholeEntry, wholeList, unknownCv, inCvSummary: inCv.basics.summary, masterSummary, cvAccent: cvSettings.accent, cvLayout: cvSettings.layout, masterAccent, jrLocale: jrCv.meta.polyglotcv.locale, jrCvs: 'cvs' in jrCv.meta.polyglotcv, jrIds: JSON.stringify(jrCv).includes('"_ids"') || JSON.stringify(jrCv).includes('"id":'), warnShape: wl.length > 0 && wl.every((w) => typeof w.message === 'string' && (w.path === undefined || typeof w.path === 'string')), listed: list.cvs.filter((c) => c.id === created.id).map((c) => [c.title, c.applyingTo, c.layout, c.locale]), total: list.cvs.length, docTotal, listActive: list.active, masterLabel, cvLabel, noCvLayout, masterLocale }, names, guide: guide.includes('Never split or reorder a name'), schema: !!(schema.allOf && schema.$schema), label: m.basics.label, skills: m.skills.length, bad, jrValid: jr.validation && jr.validation.ok, pdf: pdf.base64.slice(0, 8), docx: docx.base64.slice(0, 4) + docx.mime, docxListed: formats.export.some((x) => x.id === 'docx'), layouts: formats.layouts.length, annotated: [...T.values()].filter((t) => t.annotations && t.annotations.consequentialHint).length };
 });
 console.log('\n== WebMCP tools', JSON.stringify(mcp));
 check(mcp.names.length === 15 && mcp.guide && mcp.schema && mcp.layouts === 6, 'WebMCP: 15 tools registered; guide, schema and layouts served');
@@ -671,6 +795,7 @@ check(mcp.names.length === 15 && mcp.guide && mcp.schema && mcp.layouts === 6, '
 }
 check(mcp.label === 'Bridge Engineer' && mcp.skills === 3 && /Test failed/.test(mcp.bad || ''), 'WebMCP: set_model + apply_patch (RFC 6902, all-or-nothing)');
 check(mcp.jrValid === true && mcp.pdf === 'JVBERi0x' && mcp.annotated >= 5, 'WebMCP: export_format returns validated files and PDFs; mutating tools are marked consequential');
+check(mcp.docx === 'UEsDapplication/vnd.openxmlformats-officedocument.wordprocessingml.document' && mcp.docxListed, 'WebMCP: list_formats lists "docx"; export_format returns the Word document (base64)');
 
 // Residuals: get_model { master: true } is the base for set_model / apply_patch (private data kept); indexed apply_patch
 // paths with a CV open need master: true; with no master language no export claims 'en' (Europass, which requires one: und).
@@ -1087,10 +1212,10 @@ await page.waitForFunction(() => document.querySelector('#page [data-section="wo
 check(await page.locator('#page [data-section="work"] h2').textContent() === 'Expérience professionnelle', 'a CV in French localizes the headings');
 check(/mars 2020/.test(await page.locator('#page').innerText()), 'dates follow the CV’s locale (mars 2020)');
 check((await page.locator('#page h1').innerText()) === 'Ngũgĩ wa Thiong’o', 'the CV prints the master’s text');
-// Export: exactly PDF · Everything (.zip) · Data only ▸ the five formats, for the CV being viewed
+// Export: exactly PDF · Word (.docx) · Everything (.zip) · Data only ▸ the five formats, for the CV being viewed
 await page.click('#export-btn');
 const top = await page.locator('#export-menu > [role=menuitem] b').allInnerTexts();
-check(top.join('|') === 'PDF|Everything (.zip)|Data only', 'Export menu: ' + top.join(' · '));
+check(top.join('|') === 'PDF|Word (.docx)|Everything (.zip)|Data only', 'Export menu: ' + top.join(' · '));
 check(await page.locator('#export-data').isHidden(), 'Data only is a submenu, closed at first');
 await page.click('#export-data-btn');
 const dataItems = await page.locator('#export-data [role=menuitem] b').allInnerTexts();
@@ -1135,6 +1260,18 @@ await d.saveAs(join(out, 'exported.pdf'));
   const l = spawnSync('unzip', ['-v', join(out, 'exported.zip')], { encoding: 'utf8' });
   check(t.status === 0 && /No errors/.test(t.stdout), 'Export → ZIP is valid for Info-ZIP unzip');
   check(/Defl:/.test(l.stdout) && /Polyglot CV \d/.test(l.stdout), 'ZIP entries are Deflate-compressed and the archive comment names the app version');
+  check(/\.pdf\n/.test(l.stdout) && /\.docx\n/.test(l.stdout), 'Everything (.zip) holds the PDF and the Word document');
+}
+{
+  const dw = page.waitForEvent('download', { timeout: 60000 });
+  await page.click('#export-btn');
+  await page.click('#export-docx');
+  const w = await dw; await w.saveAs(join(out, 'exported.docx')); docxFiles.push(join(out, 'exported.docx'));
+  const emb = await page.evaluate(async (bytes) => {
+    const r = await window.PCV.app.importFile('x.docx', new Uint8Array(bytes));
+    return { summary: r.model.basics.summary, locale: r.model.meta.polyglotcv.locale, source: r.source };
+  }, Array.from(readFileSync(join(out, 'exported.docx'))));
+  check(/\.docx$/.test(w.suggestedFilename()) && emb.summary === 'Résumé en français.' && emb.locale === 'fr', `Export → Word (.docx) downloads ${w.suggestedFilename()}: the CV being viewed, read back from its Custom XML parts (${emb.source})`);
 }
 check(await page.locator('#export-menu').isHidden(), 'export menu closes after choosing an item');
 for (let i = 0; i < 5; i++) { // Data only: each format on its own
@@ -1552,7 +1689,7 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
   check(await inked(sp) && await sp.locator('#pdf-view iframe').count() === 0, 'with a built-in PDF viewer too, the Preview is drawn by PDF.js (keeps its place across rebuilds)');
   await sp.click('#export-btn');
   const top = await sp.locator('#export-menu > [role=menuitem] b').allInnerTexts();
-  check(top.join('|') === 'PDF|Share PDF…|Everything (.zip)|Data only', 'where files can be shared, Export offers “Share PDF…”: ' + top.join(' · '));
+  check(top.join('|') === 'PDF|Word (.docx)|Share PDF…|Everything (.zip)|Data only', 'where files can be shared, Export offers “Share PDF…”: ' + top.join(' · '));
   await sp.click('#export-share');
   const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: 60000 }).then((h) => h.jsonValue(), () => null);
   const f = shared && shared.files[0];
@@ -1827,6 +1964,15 @@ if (process.env.PDFA_CHECK) {
     const r = spawnSync(process.env.PDFA_CHECK, [f], { encoding: 'utf8' });
     check(r.status === 0, `PDF/A-3a + PDF/UA-1 valid: ${f.slice(out.length + 1)}` + (r.status ? '\n' + r.stdout.trim() : ''));
   }
+}
+
+// Optional DOCX validation: DOCX_CHECK=/path/to/checker (called with every .docx the test made, exit 0 = all valid ISO/IEC
+// 29500 Transitional), e.g. tests/validators/docx-check.sh (the Open XML SDK validator).
+if (process.env.DOCX_CHECK) {
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.env.DOCX_CHECK, docxFiles.filter(existsSync), { encoding: 'utf8', timeout: 900000 });
+  for (const l of (r.stdout || '').split('\n').filter((x) => /^(valid|INVALID|UNREADABLE)/.test(x))) check(/^valid/.test(l), 'DOCX ' + l.replace(out + '/', ''));
+  check(r.status === 0 && docxFiles.length > 0, `DOCX: every Word document is valid ISO/IEC 29500 Transitional (Open XML SDK; ${docxFiles.length} files)` + (r.status ? '\n' + (r.stdout + r.stderr).trim().slice(0, 3000) : ''));
 }
 
 check(errors.length === 0, 'no console/page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));

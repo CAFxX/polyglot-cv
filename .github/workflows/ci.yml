@@ -21,6 +21,9 @@ jobs:
       HROPEN_SCHEMAS: ${{ github.workspace }}/tests/validators/hropen-4.3-json
       EUROPASS_XSD: ${{ github.workspace }}/tests/validators/europass-xsd
       VNU_JAR: ${{ github.workspace }}/node_modules/vnu-jar/build/dist/vnu.jar
+      # every Word document the tests make must be valid ISO/IEC 29500 Transitional (Open XML SDK validator, .NET)
+      DOCX_CHECK: ${{ github.workspace }}/tests/validators/docx-check.sh
+      DOCX_CHECK_HOME: ${{ github.workspace }}/.docx-check
     steps:
       # actions/checkout cannot fetch SHA-256 repositories (this one is), so check out with plain git.
       - name: Checkout (SHA-256 repository)
@@ -47,18 +50,23 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
 
       - name: Install tools
         run: |
           npm ci
           npx playwright install --with-deps chromium
-          python -m pip install --quiet 'jsonschema[format]>=4.23' referencing 'pdfminer.six==20260107'
-          sudo apt-get install -y --no-install-recommends libxml2-utils poppler-utils unzip
+          python -m pip install --quiet 'jsonschema[format]>=4.23' referencing 'pdfminer.six==20260107' 'python-docx>=1.1' 'docx2txt>=0.9'
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui
           mvn -q -f tests/validators/verapdf-pom.xml dependency:copy-dependencies -DoutputDirectory="$VERAPDF_HOME/lib"
           pdftotext -v
           # a second pdftotext major version (the runner's is 26.x): Ubuntu 24.04's poppler 24.02, read by e2e too
           alt=$(bash tests/validators/poppler-alt.sh noble "$RUNNER_TEMP/poppler-noble")
           echo "PDFTOTEXT_ALT=$alt" >> "$GITHUB_ENV"
+          tests/validators/docx-check.sh --version >/dev/null || true # builds the DOCX validator (NuGet) before the tests
 
       - name: Generated files are up to date
         run: |
