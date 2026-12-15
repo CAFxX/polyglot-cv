@@ -504,8 +504,8 @@ console.log('\n== PDF text without running elements, form instructions or spaced
 //    order, with real spaces (tests/pdf-text.mjs checkText), and no running header or footer repeats the document's text;
 //  - nothing a dumb extractor misses or reads twice: no text boxes, frames, alternate content, complex fields, hidden text,
 //    floating objects, no-break spaces; links are hyperlinks with their text;
-//  - LibreOffice (SOFFICE, or soffice on the PATH) opens it and makes a PDF of the PDF's page count (at most one more where
-//    its line heights differ: see README), using only the embedded fonts; with the embedded fonts taken out it still
+//  - LibreOffice (SOFFICE, or soffice on the PATH) opens it and makes a PDF of the PDF's page count, using only the
+//    embedded fonts; with the embedded fonts taken out it still
 //    renders every value; a LibreOffice re-save keeps the Custom XML parts.
 console.log('\n== Word documents (DOCX): validity, embedded data, text as extractors read it, LibreOffice');
 const docxFiles = [];
@@ -595,7 +595,7 @@ const docxFiles = [];
     if (soffice) {
       const lp = join(dir, 'lo'); mkdirSync(lp, { recursive: true });
       const c = lo(f, 'pdf', lp), lpdf = join(lp, name + '.pdf'), n = existsSync(lpdf) ? pagesOf(lpdf) : 0;
-      check(c.status === 0 && n >= r.pdfPages && n <= r.pdfPages + 1, `${name}: LibreOffice converts it to PDF: ${n} page(s), the PDF has ${r.pdfPages}` + (n !== r.pdfPages ? ' (LibreOffice sets Source Sans 3 and Hangul lines taller: see README)' : ''));
+      check(c.status === 0 && n === r.pdfPages, `${name}: LibreOffice converts it to PDF with the PDF's page count (${n}, the PDF ${r.pdfPages})`);
       const foreign = fontsOf(lpdf).filter((x) => !/^(SourceSerif4|SourceSans3|Noto)/.test(x));
       check(n > 0 && !foreign.length, `${name}: LibreOffice uses the embedded fonts only` + (foreign.length ? ' — substituted: ' + foreign.join(' ') : ''));
       if (!lay) { // fallback fonts: still every value, and no more than a page longer

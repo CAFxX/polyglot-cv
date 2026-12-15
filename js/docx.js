@@ -360,7 +360,16 @@
       // without text (a spacer) has an exact height
       const hasText = spans.some((x) => x && (x.tab || (x.text != null && String(x.text) !== '')));
       if (o.exact && !hasText) sp.push(`w:line="${tw(o.exact)}" w:lineRule="exact"`);
-      else if (o.exact || o.line) sp.push(`w:line="${tw(o.exact || o.line)}" w:lineRule="atLeast"`);
+      else if (o.exact || o.line) {
+        // The PDF's leading is a fixed distance; a word processor's "single" line is the height the font asks for (its
+        // hhea / typographic ascender + descender, which Word, LibreOffice and browsers agree on for these fonts).
+        // Where the leading is at least that, it is a minimum (atLeast); where the font asks for more (Source Sans 3 at
+        // 1.3, Noto Sans Arabic, CJK fonts at 1.38), a proportional spacing below single gives the PDF's leading in
+        // every engine, scaling with whatever font an engine substitutes (never a fixed height that could clip).
+        const want = o.exact || o.line, single = this.singleLine(spans);
+        if (!window.__noAuto && single && want < single - 0.05) sp.push(`w:line="${Math.max(Math.round((240 * want) / single), 180)}" w:lineRule="auto"`);
+        else sp.push(`w:line="${tw(want)}" w:lineRule="atLeast"`);
+      }
       if (sp.length) pp.push(`<w:spacing ${sp.join(' ')}/>`);
       if (o.ind) {
         const i = o.ind, a = [];
@@ -387,6 +396,19 @@
       return xml.slice(0, i) + `<w:spacing ${v}/>` + xml.slice(i);
     }
     after(xml, pt) { return this.before(xml, pt, 'after'); }
+    /** The "single" line height (pt) engines give the spans: the tallest font's hhea ascender − descender + line gap. */
+    singleLine(spans) {
+      let h = 0;
+      for (const sp of spans) {
+        if (!sp || sp.text == null || sp.text === '') continue;
+        let prev = null;
+        for (const ch of String(sp.text)) {
+          const f = this.fonts.pick(sp.face || 'serif', ch, prev); prev = f;
+          const fk = f.fk; h = Math.max(h, ((fk.ascent - fk.descent + (fk.lineGap || 0)) / fk.unitsPerEm) * (sp.size || 10));
+        }
+      }
+      return h;
+    }
     /** Right-to-left paragraph: the first strong character of its text is right-to-left (or, with none, the page is). */
     paraBidi(spans) {
       const t = spans.filter((s) => s && s.text).map((s) => s.text).join('');
@@ -604,6 +626,19 @@
       body: [],
     });
     await layout.render(ctx);
+    // The end note never stands alone on a page: what comes before it keeps with it (the last paragraph, or every
+    // paragraph of the last row of a table, which Word and LibreOffice both read as "keep with next").
+    const body = ctx.body.filter(Boolean), last = body.length - 1;
+    if (files.length && last > 0 && /JSON Resume/.test(body[last])) {
+      const keep = (p) => (p.includes('<w:keepNext/>') ? p : /^<w:p><w:pPr><w:pStyle [^>]*\/>/.test(p) ? p.replace(/^(<w:p><w:pPr><w:pStyle [^>]*\/>)/, '$1<w:keepNext/>') : p.startsWith('<w:p><w:pPr>') ? p.replace('<w:p><w:pPr>', '<w:p><w:pPr><w:keepNext/>') : p.replace(/^<w:p>/, '<w:p><w:pPr><w:keepNext/></w:pPr>'));
+      const prev = body[last - 1];
+      if (prev.startsWith('<w:p>')) body[last - 1] = keep(prev);
+      else if (prev.startsWith('<w:tbl>')) {
+        const at = prev.lastIndexOf('<w:tr>'), row = prev.slice(at).replace(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g, (x) => keep(x));
+        body[last - 1] = prev.slice(0, at) + row;
+      }
+      ctx.body = body;
+    }
     const sect = ctx.sect || { size: ctx.PAPER.A4, margin: { top: 72, right: 72, bottom: 72, left: 72 } };
 
     /* parts */
