@@ -545,7 +545,21 @@ const docxFiles = [];
       // headings: each a paragraph of its own with a Heading style: [style, text]
       const headings = [...text('word/document.xml').matchAll(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g)].map((x) => x[0]).filter((p) => /<w:pStyle w:val="Heading\d"/.test(p))
         .map((p) => [/Heading(\d)/.exec(p)[1], (p.match(/<w:t[^>]*>[^<]*/g) || []).map((t) => t.replace(/<w:t[^>]*>/, '')).join(''), /<w:tab\/>/.test(p.replace(/<w:tabs>[\s\S]*?<\/w:tabs>/, ''))]);
-      const sectionTitles = layout === 'default' ? (PCV.model.settings(m).order || []).filter((k) => !(PCV.model.settings(m).hidden || []).includes(k) && (k === 'summary' ? (m.basics || {}).summary : (m[k] || []).length)).map((k) => { const t = PCV.i18n.labels(m)[k] || k; return /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{Zs}\p{S}]*$/u.test(t) ? t.toLocaleUpperCase(PCV.model.settings(m).locale || 'en') : t; }) : null;
+      // the section titles each layout prints as Heading 2 paragraphs, in order (as js/docx-layouts/* decide them)
+      const S = PCV.model.settings(m), hidden = S.hidden || [], b = m.basics || {}, app = b.application || {}, has = (k) => !hidden.includes(k) && (m[k] || []).length > 0;
+      const T = (id) => (PCV.layouts[id] || {}).T_ || {};
+      const sectionTitles = layout === 'default' ? (S.order || []).filter((k) => !hidden.includes(k) && (k === 'summary' ? b.summary : (m[k] || []).length)).map((k) => { const t = PCV.i18n.labels(m)[k] || k; return /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{Zs}\p{S}]*$/u.test(t) ? t.toLocaleUpperCase(S.locale || 'en') : t; })
+        : layout === 'us-federal' ? ['summary', 'work', 'education', 'certificates', 'languages', 'skills', 'awards', 'volunteer', 'publications', 'projects', 'references'].filter((k) => (k === 'summary' ? b.summary : has(k)) && !hidden.includes(k)).map((k) => T(layout)[k])
+        : layout === 'de-lebenslauf' ? [b.name || b.location || b.phone || b.email ? 'personal' : null, b.summary ? 'summary' : null, ...['work', 'education', 'certificates'].filter(has), (has('skills') || has('languages')) && !hidden.includes('skills') ? 'skills' : null, ...['projects', 'volunteer', 'awards', 'publications', 'interests', 'references'].filter(has)].filter(Boolean).map((k) => T(layout)[k])
+        : layout === 'jp-shokumu' ? [app.position && 'position', b.summary && 'summary', S.jpOrder === 'career' && (m.work || []).length && 'brief', (m.work || []).length && 'work', (m.skills || []).length && 'skills', (m.languages || []).length && 'languages', (m.certificates || []).length && 'certs', (m.projects || []).length && 'projects', (m.awards || []).length && 'awards', app.selfPR && 'pr'].filter(Boolean).map((k) => T(layout)[k])
+        : layout === 'jp-rirekisho' ? [T(layout).motivation, T(layout).requests + T(layout).requestsNote]
+        : layout === 'kr-standard' ? (() => { const K = T(layout), ap = app, dis = ap.disability || {};
+            const basics = (m.work || []).length || (m.certificates || []).length || (m.education || []).some((e) => e.level === 'nonFormal') || ap.veteranNumber || ['type', 'degree', 'number'].some((k) => dis[k]);
+            const extras = (m.publications || []).length || (m.awards || []).length || (m.languages || []).length || (m.skills || []).length || (m.projects || []).length || (m.volunteer || []).length || ap.lowIncome === 'basicLivelihood' || ap.lowIncome === 'singleParent';
+            return [basics && K.basic, extras && K.extra].filter(Boolean); })() : null;
+      // the font table: a CJK face's character set and its w:sig code pages agree (Word matches fonts by them)
+      const ft = text('word/fontTable.xml'), CS = { '80': 1 << 17, '86': 1 << 18, '81': 1 << 19, '88': 1 << 20 };
+      const fontSigs = [...ft.matchAll(/<w:font w:name="([^"]+)">([\s\S]*?)<\/w:font>/g)].map(([, n, body]) => { const cs = (/<w:charset w:val="([0-9A-F]+)"/.exec(body) || [])[1], csb0 = parseInt((/w:csb0="([0-9A-F]+)"/.exec(body) || [])[1] || '0', 16); return [n, cs, !CS[cs] || (csb0 & CS[cs]) !== 0]; });
       // the same package without its fonts (an engine that ignores embedded fonts) and without its data (a foreign DOCX)
       const repack = (drop, fix) => U.zip(files.filter((f) => !drop(f.name)).map((f) => ({ name: f.name, data: fix ? fix(f) : f.data })));
       const noFonts = new Uint8Array(await repack((n) => /^word\/fonts\/|fontTable\.xml\.rels$/.test(n), (f) => (f.name === 'word/fontTable.xml' ? U.dec(f.data).replace(/<w:embed\w+ [^>]*\/>/g, '') : f.data)).arrayBuffer());
@@ -554,7 +568,7 @@ const docxFiles = [];
       const fn = new Function('return (' + ex + ')')();
       return { layout, rtl: PCV.model.direction(m) === 'rtl', exp: fn(m, layout), name: PCV.model.displayName(m.basics || {}), label: (m.basics || {}).label || '', bytes: Array.from(docx.bytes), noFonts: Array.from(noFonts), pdf: Array.from(pdf.bytes), pdfPages: pdf.pages,
         doc: text('word/document.xml'), rels: text('word/_rels/document.xml.rels'), footer: text('word/footer1.xml'), header: files.some((f) => /^word\/header/.test(f.name)), app: text('docProps/app.xml'), custom: text('docProps/custom.xml'), core: text('docProps/core.xml'), styles: text('word/styles.xml'), fontTable: text('word/fontTable.xml'),
-        fromPdf, fromDocx, notXml, headings, sectionTitles, same: JSON.stringify(strip(imported.model)) === JSON.stringify(strip(m)), source: imported.source, foreignErr, generator: PCV.GENERATOR };
+        fromPdf, fromDocx, notXml, headings, sectionTitles, fontSigs, same: JSON.stringify(strip(imported.model)) === JSON.stringify(strip(m)), source: imported.source, foreignErr, generator: PCV.GENERATOR };
     }, { sample, lay, ex: expectations.toString() });
     const name = `${sample}-${r.layout}`, f = join(dir, name + '.docx');
     writeFileSync(f, Buffer.from(r.bytes)); docxFiles.push(f);
@@ -564,7 +578,8 @@ const docxFiles = [];
     check(r.fromDocx.length === 5 && ids(r.fromDocx) === ids(r.fromPdf), `${name}: the Custom XML parts are exactly the PDF's five embedded files (${r.fromDocx.map((x) => x[0]).join(', ')})`);
     check(!r.notXml.length, `${name}: every XML part, the Custom XML parts included, is well-formed XML` + (r.notXml.length ? ': ' + r.notXml.join(' ') : ''));
     const h2 = r.headings.filter((h) => h[0] === '2');
-    check(h2.length > 0 && h2.every((h) => !h[2]) && (!r.sectionTitles || JSON.stringify(h2.map((h) => h[1])) === JSON.stringify(r.sectionTitles)), `${name}: every section title is a Heading paragraph of its own (${h2.map((h) => h[1]).join(' · ')})`);
+    check(h2.length > 0 && h2.every((h) => !h[2]) && JSON.stringify(h2.map((h) => h[1].trim())) === JSON.stringify(r.sectionTitles.map((t) => t.trim())), `${name}: every section title, in order, is a Heading 2 paragraph of its own (${h2.map((h) => h[1]).join(' · ')})` + (JSON.stringify(h2.map((h) => h[1].trim())) === JSON.stringify(r.sectionTitles.map((t) => t.trim())) ? '' : ' — expected ' + r.sectionTitles.join(' · ')));
+    check(r.fontSigs.every((x) => x[2]), `${name}: the font table's character sets and code pages (w:sig) agree: ${r.fontSigs.map((x) => x[0] + ' ' + x[1]).join(', ')}`);
     if (!lay) check(r.same && /DOCX/.test(r.source), `${name}: importing the DOCX restores the CV exactly (via ${r.source})`);
     if (sample === 'en' && !lay) check(/no embedded resume data/i.test(r.foreignErr), `a DOCX without the app's data gets a clear message: ${r.foreignErr}`);
     check(r.app.includes(r.generator) && r.custom.includes(r.generator) && /<dc:title>/.test(r.core) && (!r.name || r.core.includes('<dc:creator>')), `${name}: generator and version in docProps/app.xml and custom.xml; title and creator in core.xml`);

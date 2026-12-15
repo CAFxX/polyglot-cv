@@ -698,7 +698,7 @@
         // so an engine that keeps the first embedded copy of a family for a whole session (LibreOffice does) still has
         // every glyph; the per-script Noto fonts (CJK ones are megabytes) are subset to the document's characters.
         const fontBytes = u.whole ? u.bytes : subsetFont(u.bytes, u.cps);
-        if (!sig) sig = sigOf(fontBytes);
+        if (!sig) sig = sigOf(u.bytes); // (the font as published: what it covers, for font matching; the subset only drops the CJK code-page bits that change line heights)
         add(`word/fonts/font${fn}.odttf`, obfuscate(fontBytes, key));
         fontRels.push(`<Relationship Id="${rid}" Type="${RT.font}" Target="fonts/font${fn}.odttf"/>`);
         embeds.push(`<w:embed${kind[0].toUpperCase() + kind.slice(1)} r:id="${rid}" w:fontKey="${key}"${u.whole ? '' : ' w:subsetted="1"'}/>`);
