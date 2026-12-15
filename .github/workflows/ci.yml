@@ -66,7 +66,7 @@ jobs:
           # a second pdftotext major version (the runner's is 26.x): Ubuntu 24.04's poppler 24.02, read by e2e too
           alt=$(bash tests/validators/poppler-alt.sh noble "$RUNNER_TEMP/poppler-noble")
           echo "PDFTOTEXT_ALT=$alt" >> "$GITHUB_ENV"
-          tests/validators/docx-check.sh --version >/dev/null || true # builds the DOCX validator (NuGet) before the tests
+          tests/validators/docx-check.sh --version # builds the DOCX validator (NuGet) first: a failed build fails this step
 
       - name: Generated files are up to date
         run: |

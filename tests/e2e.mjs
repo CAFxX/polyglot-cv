@@ -515,19 +515,17 @@ const docxFiles = [];
   const req = createRequire(import.meta.url);
   let mammoth = null; try { mammoth = req('mammoth'); } catch (e) { console.log('  (mammoth not installed: its reading is skipped)'); }
   const has = (cmd, args = ['--version']) => { const r = spawnSync(cmd, args, { encoding: 'utf8' }); return !r.error && r.status === 0; };
-  const pandoc = has('pandoc'), soffice = process.env.SOFFICE || (has('soffice') ? 'soffice' : null), python = has('python3', ['-c', 'import docx']);
+  const pandoc = has('pandoc'), soffice = process.env.SOFFICE || (has('soffice') ? 'soffice' : null), python = has('python3', ['-c', 'import docx']) && has('python3', ['-c', 'import docx2txt']);
+  if (process.env.CI) check(pandoc && soffice && python && mammoth, `CI: every DOCX reader is installed (pandoc ${pandoc}, LibreOffice ${!!soffice}, python-docx + docx2txt ${python}, mammoth ${!!mammoth})`);
   if (!pandoc) console.log('  (pandoc not installed: its reading is skipped)');
   if (!soffice) console.log('  (LibreOffice not installed: its checks are skipped)');
   if (!python) console.log('  (python-docx not installed: its readings are skipped)');
   const dir = join(out, 'docx'); mkdirSync(dir, { recursive: true });
-  let profile = 0;
-  /** LibreOffice in a fresh profile per file: it keeps the first embedded copy of a font family for a whole session. */
-  const lo = (file, to, outDir) => {
-    const prof = join(out, 'lo-profile', String(++profile));
-    const r = spawnSync(soffice, [`-env:UserInstallation=file://${prof}`, '--headless', '--convert-to', to, '--outdir', outDir, file], { encoding: 'utf8', timeout: 180000 });
-    rmSync(prof, { recursive: true, force: true });
-    return r;
-  };
+  /** LibreOffice, one process per file (it keeps the first embedded copy of a font family for a whole session, so a
+   *  process must not convert two documents), with one profile for the whole run (made once: much faster). */
+  const prof = join(out, 'lo-profile'); rmSync(prof, { recursive: true, force: true });
+  const lo = (file, to, outDir) => spawnSync(soffice, [`-env:UserInstallation=file://${prof}`, '--headless', '--convert-to', to, '--outdir', outDir, file], { encoding: 'utf8', timeout: 180000 });
+  const plusOne = [], t0 = Date.now();
   const pagesOf = (pdf) => +((/Pages:\s+(\d+)/.exec(spawnSync('pdfinfo', [pdf], { encoding: 'utf8' }).stdout || '') || [])[1] || 0);
   const fontsOf = (pdf) => (spawnSync('pdffonts', [pdf], { encoding: 'utf8' }).stdout || '').split('\n').slice(2).map((l) => l.split(/\s+/)[0]).filter(Boolean).map((n) => n.replace(/^[A-Z]{6}\+/, ''));
   const ALL = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
@@ -542,6 +540,12 @@ const docxFiles = [];
       const fromPdf = (await PCV.pdf.extract(pdf.bytes)).map((f) => [f.name, U.dec(f.data)]);
       const fromDocx = (await PCV.docx.extract(docx.bytes)).map((f) => [f.name, f.data]);
       const imported = await PCV.app.importFile('x.docx', docx.bytes);
+      // every Custom XML part (and the main parts) must parse as XML: the validator does not look inside them
+      const notXml = files.filter((f) => /\.xml$|\.rels$/.test(f.name)).filter((f) => { try { U.parseXML(U.dec(f.data)); return false; } catch (e) { return true; } }).map((f) => f.name);
+      // headings: each a paragraph of its own with a Heading style: [style, text]
+      const headings = [...text('word/document.xml').matchAll(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g)].map((x) => x[0]).filter((p) => /<w:pStyle w:val="Heading\d"/.test(p))
+        .map((p) => [/Heading(\d)/.exec(p)[1], (p.match(/<w:t[^>]*>[^<]*/g) || []).map((t) => t.replace(/<w:t[^>]*>/, '')).join(''), /<w:tab\/>/.test(p.replace(/<w:tabs>[\s\S]*?<\/w:tabs>/, ''))]);
+      const sectionTitles = layout === 'default' ? (PCV.model.settings(m).order || []).filter((k) => !(PCV.model.settings(m).hidden || []).includes(k) && (k === 'summary' ? (m.basics || {}).summary : (m[k] || []).length)).map((k) => { const t = PCV.i18n.labels(m)[k] || k; return /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{Zs}\p{S}]*$/u.test(t) ? t.toLocaleUpperCase(PCV.model.settings(m).locale || 'en') : t; }) : null;
       // the same package without its fonts (an engine that ignores embedded fonts) and without its data (a foreign DOCX)
       const repack = (drop, fix) => U.zip(files.filter((f) => !drop(f.name)).map((f) => ({ name: f.name, data: fix ? fix(f) : f.data })));
       const noFonts = new Uint8Array(await repack((n) => /^word\/fonts\/|fontTable\.xml\.rels$/.test(n), (f) => (f.name === 'word/fontTable.xml' ? U.dec(f.data).replace(/<w:embed\w+ [^>]*\/>/g, '') : f.data)).arrayBuffer());
@@ -550,7 +554,7 @@ const docxFiles = [];
       const fn = new Function('return (' + ex + ')')();
       return { layout, rtl: PCV.model.direction(m) === 'rtl', exp: fn(m, layout), name: PCV.model.displayName(m.basics || {}), label: (m.basics || {}).label || '', bytes: Array.from(docx.bytes), noFonts: Array.from(noFonts), pdf: Array.from(pdf.bytes), pdfPages: pdf.pages,
         doc: text('word/document.xml'), rels: text('word/_rels/document.xml.rels'), footer: text('word/footer1.xml'), header: files.some((f) => /^word\/header/.test(f.name)), app: text('docProps/app.xml'), custom: text('docProps/custom.xml'), core: text('docProps/core.xml'), styles: text('word/styles.xml'), fontTable: text('word/fontTable.xml'),
-        fromPdf, fromDocx, same: JSON.stringify(strip(imported.model)) === JSON.stringify(strip(m)), source: imported.source, foreignErr, generator: PCV.GENERATOR };
+        fromPdf, fromDocx, notXml, headings, sectionTitles, same: JSON.stringify(strip(imported.model)) === JSON.stringify(strip(m)), source: imported.source, foreignErr, generator: PCV.GENERATOR };
     }, { sample, lay, ex: expectations.toString() });
     const name = `${sample}-${r.layout}`, f = join(dir, name + '.docx');
     writeFileSync(f, Buffer.from(r.bytes)); docxFiles.push(f);
@@ -558,6 +562,9 @@ const docxFiles = [];
     // (each export gets a new document id and its own time stamp: the PDF and the DOCX are made seconds apart)
     const ids = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, 'pcv-ID').replace(/\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?/g, 'TIME');
     check(r.fromDocx.length === 5 && ids(r.fromDocx) === ids(r.fromPdf), `${name}: the Custom XML parts are exactly the PDF's five embedded files (${r.fromDocx.map((x) => x[0]).join(', ')})`);
+    check(!r.notXml.length, `${name}: every XML part, the Custom XML parts included, is well-formed XML` + (r.notXml.length ? ': ' + r.notXml.join(' ') : ''));
+    const h2 = r.headings.filter((h) => h[0] === '2');
+    check(h2.length > 0 && h2.every((h) => !h[2]) && (!r.sectionTitles || JSON.stringify(h2.map((h) => h[1])) === JSON.stringify(r.sectionTitles)), `${name}: every section title is a Heading paragraph of its own (${h2.map((h) => h[1]).join(' · ')})`);
     if (!lay) check(r.same && /DOCX/.test(r.source), `${name}: importing the DOCX restores the CV exactly (via ${r.source})`);
     if (sample === 'en' && !lay) check(/no embedded resume data/i.test(r.foreignErr), `a DOCX without the app's data gets a clear message: ${r.foreignErr}`);
     check(r.app.includes(r.generator) && r.custom.includes(r.generator) && /<dc:title>/.test(r.core) && (!r.name || r.core.includes('<dc:creator>')), `${name}: generator and version in docProps/app.xml and custom.xml; title and creator in core.xml`);
@@ -595,7 +602,16 @@ const docxFiles = [];
     if (soffice) {
       const lp = join(dir, 'lo'); mkdirSync(lp, { recursive: true });
       const c = lo(f, 'pdf', lp), lpdf = join(lp, name + '.pdf'), n = existsSync(lpdf) ? pagesOf(lpdf) : 0;
-      check(c.status === 0 && n === r.pdfPages, `${name}: LibreOffice converts it to PDF with the PDF's page count (${n}, the PDF ${r.pdfPages})`);
+      // (a line is at least the PDF's leading, more where a font asks for more: a document may run one page longer)
+      if (n === r.pdfPages + 1) plusOne.push(name);
+      // (and rows that do not add their rules' width, as LibreOffice before 25.8, can make a long form a page shorter)
+      if (n === r.pdfPages - 1) plusOne.push(name + ' (one page shorter)');
+      check(c.status === 0 && n >= r.pdfPages - 1 && n <= r.pdfPages + 1, `${name}: LibreOffice converts it to PDF: ${n} page(s), the PDF ${r.pdfPages}`);
+      if (n > 1) { // the end note never stands alone on the last page
+        const lastText = spawnSync('pdftotext', ['-f', String(n), '-l', String(n), '-enc', 'UTF-8', lpdf, '-'], { encoding: 'utf8' }).stdout || '';
+        const content = lastText.split('\n').map((l) => l.trim()).filter((l) => l && !/JSON Resume|hResume|schema\.org|Europass/.test(l) && !/^[-–\s\d/|]*$|^(Page|صفحة)\b/.test(l));
+        check(content.length >= 1, `${name}: the end note is not alone on the last page (${content.length} other lines)`);
+      }
       const foreign = fontsOf(lpdf).filter((x) => !/^(SourceSerif4|SourceSans3|Noto)/.test(x));
       check(n > 0 && !foreign.length, `${name}: LibreOffice uses the embedded fonts only` + (foreign.length ? ' — substituted: ' + foreign.join(' ') : ''));
       if (!lay) { // fallback fonts: still every value, and no more than a page longer
@@ -616,6 +632,7 @@ const docxFiles = [];
       }
     }
   }
+  if (soffice) console.log(`  LibreOffice (${(spawnSync(soffice, ['--version'], { encoding: 'utf8' }).stdout || '').trim()}): ${plusOne.length} document(s) with another page count than the PDF${plusOne.length ? ': ' + plusOne.join(', ') : ''}; DOCX checks took ${Math.round((Date.now() - t0) / 1000)} s`);
 }
 
 // LinkedIn "Get a copy of your data" export (synthetic, with the real headers)

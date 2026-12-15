@@ -1,6 +1,7 @@
 /* Default layout as a Word document (mirrors js/layouts/default.js): the same page, margins, faces, sizes and colours;
- * the heading column is a hanging indent (the section heading, a tab, then the first line of the section), which every
- * text extractor reads in order (no table, no frame); an entry's dates sit at the end of its title line on a right tab.
+ * a section's heading is a Heading 2 paragraph in the heading column, its content indented to the content column (no
+ * table, no frame: every text extractor reads it in order); an entry's dates sit at the end of its title line on a
+ * right tab.
  * Mirrors for right-to-left text (bidi paragraphs: indents and tabs start at the right). */
 (function () {
   'use strict';
@@ -75,7 +76,7 @@
     const list = (items) => (items || []).map((h) => ({ bullet: true, spans: P(h, BODY) }));
     const runs = (items, plain) => items.reduce((o, it) => { const p2 = !!plain(it); if (!o.length || o[o.length - 1].plain !== p2) o.push({ plain: p2, items: [] }); o[o.length - 1].items.push(it); return o; }, []);
     const inline = (names) => names.filter(Boolean).flatMap((n, i) => [...(i ? [Object.assign({ text: '  ·  ' }, st('serif', 9.4, accent))] : []), Object.assign({ text: n }, st('serif', 9.4, INK))]);
-    const TABS = [{ type: 'start', pos: CI }, { type: 'end', pos: FULL }];
+    const TABS = [{ type: 'end', pos: FULL }];
 
     const order = s.order.filter((k) => !(s.hidden || []).includes(k));
     for (const key of order) {
@@ -116,37 +117,27 @@
         case 'references': items.forEach((r) => entry({ body: [...rich(r.reference, st('serifItalic', 9.4, INK)), { spans: P('— ' + (r.name || ''), META) }], gapAfter: 7 })); break;
         default: break;
       }
-      // The heading goes in front of the section's first line (a hanging indent: the heading column), unless it is too
-      // wide for the column or the section starts with a list item: then it has a line of its own.
-      const inlineHead = d.measure([hs]) <= GUT - 2 && !(entries[0] && !entries[0].title && !entries[0].dates && !entries[0].sub && entries[0].body[0] && entries[0].body[0].bullet);
-      let first = true;
-      const sectionTop = { before: ruleBefore, border: { top: rule } };
+      // The heading: a Heading 2 paragraph of its own, at the heading column's place (its rule spans the page) (the PDF sets it beside the first line; a
+      // paragraph of its own is what navigation panes, converters and résumé parsers recognise as a section title)
+      out.push(d.p([hs], { heading: 2, keepNext: true, line: lead(7.6, 1.5), bidi: dir === 'rtl', before: ruleBefore, border: { top: rule } }));
       ruleBefore = 4; rule = { width: 0.4, color: RULE, space: 10 };
-      const lead0 = () => { // the options and spans that start the section (once)
-        if (!first) return null;
-        first = false;
-        return inlineHead ? { spans: [hs, { tab: true }], o: Object.assign({ ind: { start: CI, hanging: CI }, keepNext: true }, sectionTop) } : null;
-      };
-      if (!inlineHead) { out.push(d.p([hs], Object.assign({ heading: 2, ind: { end: FULL - GUT }, keepNext: true, line: lead(7.6, 1.5), bidi: dir === 'rtl' }, sectionTop))); first = false; }
       entries.forEach((e, ei) => {
         const paras = [];
         const dateSpans = e.dates ? [{ tab: true }, Object.assign({ text: e.dates }, META)] : [];
         if ((e.title && e.title.some((x) => x.text)) || e.dates) {
-          const l0 = lead0();
           const titleSpans = (e.title || []).filter((x) => x.text);
           const size = Math.max(...titleSpans.map((x) => x.size), 9);
-          paras.push({ spans: [...(l0 ? l0.spans : []), ...titleSpans, ...dateSpans], o: Object.assign({ heading: l0 ? 2 : e.plainHead ? 0 : 3, ind: { start: CI }, tabs: TABS, keepNext: true, keepLines: true, line: lead(size) }, l0 ? l0.o : {}) });
+          paras.push({ spans: [...titleSpans, ...dateSpans], o: { heading: e.plainHead ? 0 : 3, ind: { start: CI }, tabs: TABS, keepNext: true, keepLines: true, line: lead(size) } });
         }
         if (e.sub) paras.push({ spans: e.sub, o: { ind: { start: CI }, keepNext: !!e.body.length, line: lead(9.4) } });
         let bodyFirst = true;
         (e.body || []).forEach((bl, bi) => {
           if (bl.sep) { if (paras.length) paras[paras.length - 1].o.after = (paras[paras.length - 1].o.after || 0) + 7; return; }
-          const l0 = !bl.bullet ? lead0() : null;
           const before = bodyFirst && paras.length ? 1.5 : bi && !bl.bullet ? 3 : 0;
           bodyFirst = false;
           const size = Math.max(...bl.spans.map((x) => x.size || 9.4));
           if (bl.bullet) paras.push({ spans: bl.spans, o: { list: { numId }, ind: { start: CI + 10, hanging: 10 }, before, line: lead(size) } });
-          else paras.push({ spans: [...(l0 ? l0.spans : []), ...bl.spans], o: Object.assign({ ind: { start: CI }, tabs: l0 ? [TABS[0]] : null, before, line: lead(size) }, l0 ? l0.o : {}, l0 ? { keepNext: false, before: Math.max(before, l0.o.before) } : {}) });
+          else paras.push({ spans: bl.spans, o: { ind: { start: CI }, before, line: lead(size) } });
         });
         if (!paras.length) return;
         paras[paras.length - 1].o.after = (paras[paras.length - 1].o.after || 0) + (ei < entries.length - 1 ? (e.gapAfter == null ? 9 : e.gapAfter) : 2);

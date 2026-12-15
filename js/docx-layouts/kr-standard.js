@@ -205,5 +205,5 @@
     out.push(d.note(st('sans', 6.8, MUTED), { before: 8 }));
   }
   PCV.docxLayouts = PCV.docxLayouts || {};
-  PCV.docxLayouts['kr-standard'] = { id: 'kr-standard', render };
+  PCV.docxLayouts['kr-standard'] = { id: 'kr-standard', face: 'sans', render };
 })();

@@ -2230,6 +2230,8 @@ test('tagged PDF: artifact text (a running element, a form\'s printed instructio
   tg.artifact(() => T.drawLine(pg, line('Photo here'), 60, { x0: 50, x1: 450 }, 'start', 'ltr'), { type: 'Layout' });
   const lay = ops().slice(run.length);
   assert(!lay.some((o) => /^(BT|Tj|TJ|Tf)/.test(o)) && lay.includes('f'), 'a layout artifact (a form\'s printed instructions) is outlines too: ' + lay.join(' '));
+});
+
 /* ---------- DOCX (js/docx.js) ---------- */
 test('docx: font obfuscation is ECMA-376 §17.8.1 (XOR of the first 32 bytes with the reversed GUID) and its own inverse', () => {
   const key = '{00112233-4455-6677-8899-AABBCCDDEEFF}', bytes = new Uint8Array(40).map((_, i) => i);
@@ -2257,6 +2259,26 @@ test('docx: subset fonts keep glyph ids, the document\'s characters (cmap), thei
   assert(sub.getGlyph(lig.id).path.commands.length > 0, 'the fi ligature (GSUB) keeps its outline');
   assert(sub.getGlyph(full.glyphForCodePoint(56).id).path.commands.length > 0, 'a composite glyph (8) keeps its components');
   assert(sub.getGlyph(full.glyphForCodePoint(90).id).path.commands.length === 0, 'an unused glyph is empty');
+});
+
+test('characters XML cannot hold (\v, \f, other C0 controls, lone surrogates) are dropped from every export, the PDF attachments and the DOCX parts', async () => {
+  const m = PCV.model.sample('en');
+  m.basics.summary = 'Line\vbreak and\fform feed\u0001 and \ud800 lone';
+  m.work[0].highlights = ['Pasted\u000bbullet'];
+  const bad = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  for (const id of ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume']) {
+    const t = PCV.formats[id].export(m);
+    assert(!bad.test(t) && !/\\u000[bc]/i.test(t), id + ' holds no such character');
+  }
+  PCV.pdf.attachmentsFor(m).forEach((f) => assert(!bad.test(f.data), 'PDF attachment ' + f.name));
+  eq(PCV.util.clean({ s: 'a\vb\fc' }).s, 'abc', 'clean() drops them');
+  const docx = await PCV.docx.build(m, { layout: 'default' });
+  const files = await PCV.util.unzip(docx.bytes);
+  const xml = files.filter((f) => /\.xml$|\.rels$/.test(f.name));
+  for (const f of xml) PCV.util.parseXML(PCV.util.dec(f.data)); // throws on malformed XML
+  eq(files.filter((f) => /^customXml\/item\d+\.xml$/.test(f.name)).length, 5, 'five Custom XML parts, all parsed');
+  const back = await PCV.docx.extract(docx.bytes);
+  assert(back.find((f) => f.name === 'resume.json').data.includes('Linebreak andform feed and  lone'), 'the text without them');
 });
 
 const browser = await chromium.launch();

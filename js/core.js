@@ -13,7 +13,10 @@
     (Array.isArray(v) && v.every(isBlank)) ||
     (isObj(v) && Object.keys(v).every((k) => isBlank(v[k])));
 
-  /** Deep-remove empty strings, empty arrays and empty objects. Keeps false/0. */
+  /** Characters no XML 1.0 document may hold, even escaped: C0 controls but tab, line feed and carriage return; U+FFFE,
+   *  U+FFFF; unpaired surrogates. Pasted or imported text can carry them (\v, \f); every export goes through clean(). */
+  const NOT_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+  /** Deep-remove empty strings, empty arrays and empty objects. Keeps false/0. Strings lose characters XML cannot hold. */
   function clean(v) {
     if (Array.isArray(v)) {
       const out = v.map(clean).filter((x) => !isBlank(x));
@@ -27,13 +30,13 @@
       }
       return out;
     }
-    return typeof v === 'string' ? v.replace(/\r\n?/g, '\n') : v;
+    return typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(NOT_XML, '') : v;
   }
 
   const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC[c]);
-  // XML 1.0 forbids most C0 controls even when escaped.
-  const xmlText = (s) => esc(String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, ''));
+  // XML 1.0 forbids most C0 controls even when escaped (in HTML they are parse errors too), so escaping drops them.
+  const esc = (s) => String(s == null ? '' : s).replace(NOT_XML, '').replace(/[&<>"']/g, (c) => ESC[c]);
+  const xmlText = esc;
 
   const lines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(Boolean);
   const paragraphs = (s) => String(s || '').replace(/\r\n?/g, '\n').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);

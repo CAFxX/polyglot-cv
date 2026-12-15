@@ -161,8 +161,16 @@
     }
     nl.setUint32(numGlyphs * 4, pos);
     const head = new Uint8Array(tables.head); new DataView(head.buffer).setInt16(50, 1); new DataView(head.buffer).setUint32(8, 0);
+    // One line height in every engine: Word (and LibreOffice 25.8+, which emulates it: tdf#129808) makes every line set
+    // in a font that declares a CJK code page (OS/2 ulCodePageRange1 bits 17–21: JIS, GB 2312, Wansung, Big5, Johab)
+    // 27 % taller than the font asks for — the Noto CJK fonts then get 1.84 em lines where the PDF has 1.38–1.6, and the
+    // 履歴書 and 이력서 grids no longer fit their pages. The subset embedded here (a subset: the Noto fonts carry no
+    // Reserved Font Name) clears those bits; its glyphs, cmap and metrics are the font's own, and the runs name it in
+    // all four font slots, so nothing else depends on them.
+    const os2 = tables['OS/2'] && new Uint8Array(tables['OS/2']);
+    if (os2 && os2.length >= 82) { const o = new DataView(os2.buffer); o.setUint32(78, (o.getUint32(78) & ~0x003E0000) >>> 0); }
     const post = new Uint8Array(32); post.set(tables.post.subarray(0, 32)); new DataView(post.buffer).setUint32(0, 0x00030000);
-    const out = Object.assign({}, tables, { glyf: nglyf.subarray(0, pos), loca: nloca, head, post, cmap: buildCmap(map) });
+    const out = Object.assign({}, tables, { glyf: nglyf.subarray(0, pos), loca: nloca, head, post, cmap: buildCmap(map) }, os2 ? { 'OS/2': os2 } : {});
     for (const t of Object.keys(out)) if (DROP.has(t)) delete out[t];
     return writeFont(out);
   }
@@ -360,16 +368,9 @@
       // without text (a spacer) has an exact height
       const hasText = spans.some((x) => x && (x.tab || (x.text != null && String(x.text) !== '')));
       if (o.exact && !hasText) sp.push(`w:line="${tw(o.exact)}" w:lineRule="exact"`);
-      else if (o.exact || o.line) {
-        // The PDF's leading is a fixed distance; a word processor's "single" line is the height the font asks for (its
-        // hhea / typographic ascender + descender, which Word, LibreOffice and browsers agree on for these fonts).
-        // Where the leading is at least that, it is a minimum (atLeast); where the font asks for more (Source Sans 3 at
-        // 1.3, Noto Sans Arabic, CJK fonts at 1.38), a proportional spacing below single gives the PDF's leading in
-        // every engine, scaling with whatever font an engine substitutes (never a fixed height that could clip).
-        const want = o.exact || o.line, single = this.singleLine(spans);
-        if (!window.__noAuto && single && want < single - 0.05) sp.push(`w:line="${Math.max(Math.round((240 * want) / single), 180)}" w:lineRule="auto"`);
-        else sp.push(`w:line="${tw(want)}" w:lineRule="atLeast"`);
-      }
+      // the PDF's leading as a minimum: a font that asks for more (Source Sans 3 at 1.3, Arabic and CJK fonts) gets its own
+      // height, in whichever font an engine uses; never a fixed or reduced height that could clip
+      else if (o.exact || o.line) sp.push(`w:line="${tw(o.exact || o.line)}" w:lineRule="atLeast"`);
       if (sp.length) pp.push(`<w:spacing ${sp.join(' ')}/>`);
       if (o.ind) {
         const i = o.ind, a = [];
@@ -381,8 +382,21 @@
       // left / right are the paragraph's leading and trailing edges (in a right-to-left paragraph, right and left)
       if (o.align && o.align !== 'start') pp.push(`<w:jc w:val="${o.align === 'center' ? 'center' : o.align === 'both' ? 'both' : 'right'}"/>`);
       const sz = Math.max(...spans.filter((s) => s && s.size).map((s) => s.size), 0);
-      if (sz) pp.push(`<w:rPr><w:sz w:val="${Math.round(sz * 2)}"/><w:szCs w:val="${Math.round(sz * 2)}"/></w:rPr>`); // the paragraph mark: an empty line keeps the text's height
+      // the paragraph mark: the font of the paragraph's first character (an embedded one; an empty paragraph keeps the
+      // text's height) — engines draw field results and empty lines in it
+      pp.push(`<w:rPr>${this.fontsAttr(this.markFamily(spans))}${sz ? `<w:sz w:val="${Math.round(sz * 2)}"/><w:szCs w:val="${Math.round(sz * 2)}"/>` : ''}</w:rPr>`);
       return `<w:p>${pp.length ? '<w:pPr>' + pp.join('') + '</w:pPr>' : ''}${this.runs(spans, { bidi })}</w:p>`;
+    }
+    /** rFonts naming `family` in all four slots (Latin, other Latin, East Asian, complex script). */
+    fontsAttr(family) { return `<w:rFonts w:ascii="${X(family)}" w:hAnsi="${X(family)}" w:eastAsia="${X(family)}" w:cs="${X(family)}"/>`; }
+    /** The family of the first character of spans (as runs() picks it), else the document's default family. */
+    markFamily(spans) {
+      for (const sp of spans || []) {
+        if (!sp || sp.text == null || !String(sp.text).replace(/[\u200e\u200f\u061c]/g, '')) continue;
+        const ch = [...String(sp.text).replace(/[\u200e\u200f\u061c]/g, '')][0];
+        return this.fonts.pick(sp.face || this.defaultFace, ch, null).family;
+      }
+      return this.fonts.base[this.defaultFace].family;
     }
     /** The same paragraph with `pt` of space before it (attr 'after': after it). */
     before(xml, pt, attr = 'before') {
@@ -396,19 +410,6 @@
       return xml.slice(0, i) + `<w:spacing ${v}/>` + xml.slice(i);
     }
     after(xml, pt) { return this.before(xml, pt, 'after'); }
-    /** The "single" line height (pt) engines give the spans: the tallest font's hhea ascender − descender + line gap. */
-    singleLine(spans) {
-      let h = 0;
-      for (const sp of spans) {
-        if (!sp || sp.text == null || sp.text === '') continue;
-        let prev = null;
-        for (const ch of String(sp.text)) {
-          const f = this.fonts.pick(sp.face || 'serif', ch, prev); prev = f;
-          const fk = f.fk; h = Math.max(h, ((fk.ascent - fk.descent + (fk.lineGap || 0)) / fk.unitsPerEm) * (sp.size || 10));
-        }
-      }
-      return h;
-    }
     /** Right-to-left paragraph: the first strong character of its text is right-to-left (or, with none, the page is). */
     paraBidi(spans) {
       const t = spans.filter((s) => s && s.text).map((s) => s.text).join('');
@@ -439,13 +440,20 @@
       const borders = (b, inner) => (b ? `<w:${inner ? 'tcBorders' : 'tblBorders'}>${bd('top', b.top)}${bd('left', b.start)}${bd('bottom', b.bottom)}${bd('right', b.end)}${inner ? '' : bd('insideH', b.insideH) + bd('insideV', b.insideV)}</w:${inner ? 'tcBorders' : 'tblBorders'}>` : '');
       const mar = (m, tag) => (m ? `<w:${tag}>${m.top != null ? `<w:top w:w="${tw(m.top)}" w:type="dxa"/>` : ''}${m.start != null ? `<w:left w:w="${tw(m.start)}" w:type="dxa"/>` : ''}${m.bottom != null ? `<w:bottom w:w="${tw(m.bottom)}" w:type="dxa"/>` : ''}${m.end != null ? `<w:right w:w="${tw(m.end)}" w:type="dxa"/>` : ''}</w:${tag}>` : '');
       const none = { top: 'none', start: 'none', bottom: 'none', end: 'none', insideH: 'none', insideV: 'none' };
+      // Word (and LibreOffice 25.8+, MinRowHeightInclBorder) add a row's top and bottom borders to its height; the PDF's
+      // rows include their rules. So a row's minimum height and the cells' top and bottom margins give the rules' width
+      // back (an engine that does not add them gets rows a rule's width shorter: never taller than the PDF's).
+      const bw = (b) => (b && b !== 'none' ? b.width || 0.5 : 0);
+      const rowRule = (r) => Math.max(0, ...r.cells.map((c) => bw(c.borders && c.borders.top))) + Math.max(0, ...r.cells.map((c) => bw(c.borders && c.borders.bottom)));
+      const maxRule = Math.max(0, ...t.rows.map(rowRule));
+      if (t.cellMargin && maxRule) t.cellMargin = Object.assign({}, t.cellMargin, { top: Math.max(0, (t.cellMargin.top || 0) - maxRule), bottom: Math.max(0, (t.cellMargin.bottom || 0) - maxRule) });
       const tblPr = `<w:tblPr>${t.bidi ? '<w:bidiVisual/>' : ''}<w:tblW w:w="${tw(total)}" w:type="dxa"/>${t.align === 'center' ? '<w:jc w:val="center"/>' : ''}${t.indent ? `<w:tblInd w:w="${tw(t.indent)}" w:type="dxa"/>` : ''}${borders(t.borders || none)}<w:tblLayout w:type="fixed"/>${mar(t.cellMargin || { top: 0, start: 0, bottom: 0, end: 0 }, 'tblCellMar')}<w:tblLook w:val="0020" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr>`;
       const grid = '<w:tblGrid>' + t.cols.map((c) => `<w:gridCol w:w="${tw(c)}"/>`).join('') + '</w:tblGrid>';
       const rows = t.rows.map((r) => {
         let col = 0;
         const trPr = [];
         if (r.cantSplit !== false) trPr.push('<w:cantSplit/>');
-        if (r.height) trPr.push(`<w:trHeight w:val="${tw(r.height)}" w:hRule="atLeast"/>`); // a minimum: a row grows rather than clip its text
+        if (r.height) trPr.push(`<w:trHeight w:val="${tw(Math.max(1, r.height - rowRule(r)))}" w:hRule="atLeast"/>`); // a minimum: a row grows rather than clip its text
         if (r.header) trPr.push('<w:tblHeader/>');
         const cells = r.cells.map((c) => {
           const span = c.span || 1, w = t.cols.slice(col, col + span).reduce((a, b) => a + b, 0); col += span;
@@ -525,7 +533,7 @@
   function stylesXml(d) {
     const lang = d.langs;
     const langAttr = `<w:lang w:val="${X(lang.val)}" w:eastAsia="${X(lang.eastAsia)}" w:bidi="${X(lang.bidi)}"/>`;
-    const base = d.fonts.base.serif.family;
+    const base = d.fonts.base[d.defaultFace].family; // (embedded: build() marks it used)
     const heading = (n) => `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="${n - 1}"/></w:pPr></w:style>`;
     return HEAD + `<w:styles xmlns:w="${NS.w}" xmlns:r="${NS.r}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${X(base)}" w:hAnsi="${X(base)}" w:eastAsia="${X(base)}" w:cs="${X(base)}"/><w:kern w:val="2"/><w:sz w:val="20"/><w:szCs w:val="20"/>${langAttr}</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl/><w:kinsoku/><w:wordWrap/><w:overflowPunct w:val="0"/><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/><w:snapToGrid w:val="0"/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>`
       + `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/></w:pPr></w:style>`
@@ -550,13 +558,25 @@
   }
   function footerXml(d, f) {
     // the page number only (fields with their result as of page 1): nothing that repeats the document's own text
+    const ff = d.fonts.base[f.style.face || d.defaultFace].family;
     const field = (instr, val) => `<w:fldSimple w:instr=" ${instr} \\* MERGEFORMAT ">${d.runs([Object.assign({ text: val }, f.style)])}</w:fldSimple>`;
     const parts = f.parts.map((x) => (x === 'PAGE' ? field('PAGE', '1') : x === 'NUMPAGES' ? field('NUMPAGES', '1') : d.runs([Object.assign({ text: x }, f.style)], { bidi: d.dir === 'rtl' }))).join('');
     const bd = f.rule ? `<w:pBdr><w:top w:val="single" w:sz="${Math.max(2, Math.round(f.rule.width * 8))}" w:space="${Math.round(f.rule.space || 4)}" w:color="${hexOf(f.rule.color)}"/></w:pBdr>` : '';
     const jc = f.align === 'center' ? 'center' : f.align === 'start' ? 'left' : 'right';
-    return HEAD + `<w:ftr xmlns:w="${NS.w}" xmlns:r="${NS.r}"><w:p><w:pPr><w:pStyle w:val="Footer"/>${bd}${d.dir === 'rtl' ? '<w:bidi/>' : ''}<w:jc w:val="${jc}"/></w:pPr>${parts}</w:p></w:ftr>`;
+    return HEAD + `<w:ftr xmlns:w="${NS.w}" xmlns:r="${NS.r}"><w:p><w:pPr><w:pStyle w:val="Footer"/>${bd}${d.dir === 'rtl' ? '<w:bidi/>' : ''}<w:jc w:val="${jc}"/><w:rPr>${d.fontsAttr(ff)}<w:sz w:val="${Math.round((f.style.size || 8) * 2)}"/><w:szCs w:val="${Math.round((f.style.size || 8) * 2)}"/></w:rPr></w:pPr>${parts}</w:p></w:ftr>`;
   }
   /** Family attributes of a font for the font table (generic family, pitch). */
+  /** The font's Windows character set (what Word uses to match a font to a script when it is not installed). */
+  const charsetOf = (name) => (/\bJP\b/.test(name) ? '80' : /\bKR\b/.test(name) ? '81' : /\bSC\b/.test(name) ? '86' : /\b(TC|HK)\b/.test(name) ? '88' : /Arabic|Naskh/.test(name) ? 'B2' : /Hebrew/.test(name) ? 'B1' : /Thai/.test(name) ? 'DE' : '00');
+  /** w:sig: the Unicode ranges and code pages the font says it covers (OS/2 ulUnicodeRange1–4, ulCodePageRange1–2). */
+  function sigOf(bytes) {
+    try {
+      const o = window.fontkit.create(bytes)['OS/2'], u = arr(o.ulCharRange), c = arr(o.codePageRange);
+      if (u.length !== 4) return '';
+      const h = (v) => ((v || 0) >>> 0).toString(16).toUpperCase().padStart(8, '0');
+      return `<w:sig w:usb0="${h(u[0])}" w:usb1="${h(u[1])}" w:usb2="${h(u[2])}" w:usb3="${h(u[3])}" w:csb0="${h(c[0])}" w:csb1="${h(c[1])}"/>`;
+    } catch (e) { return ''; }
+  }
   const familyOf = (name) => (/serif|naskh|mincho/i.test(name) && !/sans/i.test(name) ? 'roman' : 'swiss');
 
   /* ---------------- Build ---------------- */
@@ -597,7 +617,10 @@
     const langs = { val: docLang || 'en-US', eastAsia: isCJK ? docLang : (pdfLayout.lang && /^(ja|ko)$/.test(pdfLayout.lang) ? (pdfLayout.lang === 'ja' ? 'ja-JP' : 'ko-KR') : 'zh-CN'), bidi: isRTL ? docLang : 'ar-SA' };
     const INK = [0.11, 0.12, 0.14], MUTED = [0.38, 0.40, 0.45], RULE = [0.83, 0.84, 0.87];
     const hex = (h) => { const x = /^#?([0-9a-f]{6})$/i.exec(h || '') || [0, '1f5f6b']; const n = parseInt(x[1], 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
-    const d = new Docx({ fonts, locale, dir, INK, MUTED, RULE, langs });
+    // the document's default face (docDefaults, empty paragraphs): the layout's text face, always embedded
+    const defaultFace = layout.face || 'serif';
+    const d = new Docx({ fonts, locale, dir, INK, MUTED, RULE, langs, defaultFace });
+    fonts.use(Object.assign({}, fonts.base[defaultFace], { style: fonts.base[defaultFace].style }), ' 0123456789');
     const ctx = Object.assign(d, {
       PCV, U, M, m, model, b: m.basics || {}, s, L, warnings, files, hex, INK, MUTED, RULE,
       PAPER: { A4: [595.28, 841.89], Letter: [612, 792] },
@@ -626,16 +649,17 @@
       body: [],
     });
     await layout.render(ctx);
-    // The end note never stands alone on a page: what comes before it keeps with it (the last paragraph, or every
-    // paragraph of the last row of a table, which Word and LibreOffice both read as "keep with next").
+    // The end note never stands alone on a page: what comes before it keeps with it (the last paragraph, or the last
+    // row of a table when that row is short: a long row, a Korean essay answer, is never pulled to the next page).
     const body = ctx.body.filter(Boolean), last = body.length - 1;
     if (files.length && last > 0 && /JSON Resume/.test(body[last])) {
       const keep = (p) => (p.includes('<w:keepNext/>') ? p : /^<w:p><w:pPr><w:pStyle [^>]*\/>/.test(p) ? p.replace(/^(<w:p><w:pPr><w:pStyle [^>]*\/>)/, '$1<w:keepNext/>') : p.startsWith('<w:p><w:pPr>') ? p.replace('<w:p><w:pPr>', '<w:p><w:pPr><w:keepNext/>') : p.replace(/^<w:p>/, '<w:p><w:pPr><w:keepNext/></w:pPr>'));
       const prev = body[last - 1];
       if (prev.startsWith('<w:p>')) body[last - 1] = keep(prev);
       else if (prev.startsWith('<w:tbl>')) {
-        const at = prev.lastIndexOf('<w:tr>'), row = prev.slice(at).replace(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g, (x) => keep(x));
-        body[last - 1] = prev.slice(0, at) + row;
+        const at = prev.lastIndexOf('<w:tr>'), rowXml = prev.slice(at), paras = rowXml.match(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g) || [];
+        const text = paras.map((x) => (x.match(/<w:t[^>]*>[^<]*/g) || []).join('')).join('');
+        if (paras.length <= 4 && text.length <= 240) body[last - 1] = prev.slice(0, at) + rowXml.replace(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g, (x) => keep(x));
       }
       ctx.body = body;
     }
@@ -666,17 +690,20 @@
     let fn = 0;
     for (const [family, faces] of families) {
       const embeds = [];
+      let sig = '';
       for (const kind of ['regular', 'bold', 'italic']) {
         const u = faces.find((x) => x.style === kind); if (!u) continue;
         const key = guid(), rid = 'rId' + (++fn);
         // The app's own faces (already reduced to Latin, Greek and Cyrillic) go in whole: the same file in every document,
         // so an engine that keeps the first embedded copy of a family for a whole session (LibreOffice does) still has
         // every glyph; the per-script Noto fonts (CJK ones are megabytes) are subset to the document's characters.
-        add(`word/fonts/font${fn}.odttf`, obfuscate(u.whole ? u.bytes : subsetFont(u.bytes, u.cps), key));
+        const fontBytes = u.whole ? u.bytes : subsetFont(u.bytes, u.cps);
+        if (!sig) sig = sigOf(fontBytes);
+        add(`word/fonts/font${fn}.odttf`, obfuscate(fontBytes, key));
         fontRels.push(`<Relationship Id="${rid}" Type="${RT.font}" Target="fonts/font${fn}.odttf"/>`);
         embeds.push(`<w:embed${kind[0].toUpperCase() + kind.slice(1)} r:id="${rid}" w:fontKey="${key}"${u.whole ? '' : ' w:subsetted="1"'}/>`);
       }
-      fontEntries.push(`<w:font w:name="${X(family)}"><w:charset w:val="00"/><w:family w:val="${familyOf(family)}"/><w:pitch w:val="variable"/>${embeds.join('')}</w:font>`);
+      fontEntries.push(`<w:font w:name="${X(family)}"><w:charset w:val="${charsetOf(family)}"/><w:family w:val="${familyOf(family)}"/><w:pitch w:val="variable"/>${sig}${embeds.join('')}</w:font>`);
     }
     add('word/fontTable.xml', HEAD + `<w:fonts xmlns:w="${NS.w}" xmlns:r="${NS.r}">${fontEntries.join('')}</w:fonts>`);
     if (fontRels.length) add('word/_rels/fontTable.xml.rels', HEAD + `<Relationships xmlns="${NS.rel}">${fontRels.join('')}</Relationships>`);

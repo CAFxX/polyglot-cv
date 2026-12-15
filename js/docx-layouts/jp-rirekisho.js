@@ -138,7 +138,7 @@
     const motText = [app.motivation, app.selfPR].filter(Boolean).join('\n\n');
     const box = (title, content, hHead, hBody, o = {}) => d.table({ cols: [mm(R0 - L0)], rows: [
       { cells: [{ content: para(title, { exact: 14, ind: { start: mm(o.labelAt || 4.32) }, heading: 2 }), borders: B(frame, frame, frame, frame), valign: 'center' }], height: mm(hHead) },
-      ...content.map((c, i) => ({ cells: [{ content: c.content, borders: B(i ? (o.ruled ? frame : none) : frame, i === content.length - 1 || o.ruled ? frame : none, frame, frame), valign: c.valign || 'top' }], height: c.h ? mm(c.h) : undefined }))] });
+      ...content.map((c, i) => ({ cells: [{ content: c.content, borders: B(i ? (o.ruled ? frame : none) : frame, i === content.length - 1 || o.ruled ? frame : none, frame, frame), valign: c.valign || 'top' }], height: c.h ? mm(c.h) : undefined, cantSplit: c.split ? false : undefined }))] });
     // 志望の動機: what fits the box (set down to 80 %, as the PDF does); the rest continues on an extra sheet
     const BOXW = mm(188.5 - 21.5);
     const fitText = (text, base, lead, maxH, maxLines) => {
@@ -193,7 +193,7 @@
       const next = () => { out.push(gap(first ? 0.3 : 3.8, first ? { pageBreakBefore: true } : {})); first = false; };
       if (hist.length) { next(); out.push(d.table({ cols: ccols, rows: [headRow([ja(T_.history.join('').replace('（各別にまとめて書く）', '') + T_.more, LBL)], 7.62), ...hist.map((r) => row(r, 9.08))] })); }
       if (lics.length) { next(); out.push(d.table({ cols: ccols, rows: [headRow([ja(T_.licences.join('') + T_.more, LBL)], 7.62), ...lics.map((r) => row(r, 9.08))] })); }
-      const textBox = (label, text, lead) => { next(); out.push(box([ja(label + T_.more, LBL10)], [{ content: d.lines(text, VAL, { line: VAL.size * lead, ind: { start: mm(21.5 - L0), end: mm(R0 - 188.5) } }) }], 7.62)); };
+      const textBox = (label, text, lead) => { next(); out.push(box([ja(label + T_.more, LBL10)], [{ content: d.lines(text, VAL, { line: VAL.size * lead, ind: { start: mm(21.5 - L0), end: mm(R0 - 188.5) } }), split: true }], 7.62)); }; // (a long text may run over a page)
       if (motRest) textBox(T_.motivation, motRest, 1.38);
       if (reqRest) textBox(T_.requests, reqRest, 1.38);
     }

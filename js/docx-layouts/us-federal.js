@@ -79,5 +79,5 @@
     out.push(d.note(st('sans', 6.8, MUTED), { before: 16 }));
   }
   PCV.docxLayouts = PCV.docxLayouts || {};
-  PCV.docxLayouts['us-federal'] = { id: 'us-federal', render };
+  PCV.docxLayouts['us-federal'] = { id: 'us-federal', face: 'sans', render };
 })();
