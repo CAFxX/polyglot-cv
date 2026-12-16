@@ -748,6 +748,8 @@ const nodataPdfs = [];
     return out;
   }, ADV);
   const norm = (t) => t.replace(/\s+/g, ' ').trim();
+  // the sample's own phone number: its link (exactly this URI around exactly its text) is the only tel: link allowed
+  const advTel = await page.evaluate(() => { const p = window.PCV.model.sample('en').basics.phone; return { text: p, uri: window.PCV.util.telHref(p) }; });
   for (const [layout, text] of Object.entries(adv)) {
     const f = join(dir, 'adversarial-' + layout + '.md'); writeFileSync(f, text);
     const renders = [];
@@ -758,7 +760,7 @@ const nodataPdfs = [];
       // (links of the sample's contact line aside — its web addresses, its phone number's tel: link —, the only links are
       // web addresses written as such: their text is the address)
       const links = [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((x) => [unent(x[1]), unent(x[2].replace(/<[^>]+>/g, ''))])
-        .filter(([u, t]) => !(/^tel:\+?\d+$/.test(u) && u.replace(/\D/g, '') === t.replace(/\D/g, '')))
+        .filter(([u, t]) => !(advTel.uri && u === advTel.uri && t === advTel.text))
         .filter(([u, t]) => /x\.png/.test(u) || (t !== u && (!/example\.(org|com|net)|\.example/.test(u) || /a_b_c|wikipedia|x\.example\/[abc]/.test(u)))).map(([u]) => u);
       const missing = layout === 'default' ? ADV.map(norm).filter((a) => !all.includes(a)) : [ADV[0], ADV[2], ADV[3]].filter((a) => !['jp-rirekisho', 'kr-standard'].includes(layout) || a !== ADV[3]).map(norm).filter((a) => !all.includes(a));
       check(tags.every((t) => ALLOWED.has(t) || (label === 'pandoc' && t === 'span')) && !links.length && !missing.length, `adversarial text, ${layout} (${label}): prints as written, no emphasis, code, strikethrough, math, HTML or links of its own (${tags.join(' ')})` + (missing.length ? ' — missing: ' + missing.slice(0, 4).join(' ‖ ') : '') + (links.length ? ' — links: ' + links.join(' ') : ''));
@@ -816,8 +818,8 @@ const nodataPdfs = [];
 // Phone numbers are links wherever a document prints one (PCV.util.telHref: the number's RFC 3966 tel: URI; the text
 // stays as written): in every layout's PDF a Link annotation (URI action, in a Link structure element: StructParent) over
 // the number's text; in every layout's DOCX a hyperlink (external relationship) around it; in Markdown [number](tel:…); in
-// hResume the p-tel link. The CV's own number (with an extension), the 連絡先 number of the 履歴書 and a supervisor's
-// number on the federal resume. (These files go to the PDF/A + PDF/UA and DOCX validators below.)
+// hResume the p-tel link. The CV's own number (with an extension), the 連絡先 number of the 履歴書 (written with a slash:
+// one number) and a supervisor's numbers on the federal resume (two in the field: a link each). (These files go to the PDF/A + PDF/UA and DOCX validators below.)
 console.log('\n== Phone numbers are tel: links in every document');
 {
   const { spawnSync } = await import('node:child_process');
@@ -829,6 +831,8 @@ console.log('\n== Phone numbers are tel: links in every document');
       const { PCV } = window, U = PCV.util, P = window.PDFLib;
       const m = PCV.model.sample('all');
       m.basics.phone = '+44 20 7946 0123 ext. 45';
+      m.basics.contactAddress.phone = '020 / 7946 0456'; // a slash inside a number: one number
+      m.work.find((w) => w.supervisor && w.supervisor.phone).supervisor.phone = '+44 20 7946 0789 / +44 7700 900456'; // two numbers: two links
       const phones = [m.basics.phone, ...(layout === 'jp-rirekisho' ? [m.basics.contactAddress.phone] : []), ...(layout === 'us-federal' ? m.work.map((w) => (w.supervisor || {}).phone).filter(Boolean) : [])];
       const pdf = await PCV.pdf.build(m, { layout, attachments: false }), docx = await PCV.docx.build(m, { layout, attachments: false });
       const doc = await P.PDFDocument.load(pdf.bytes, { updateMetadata: false }), N = (n) => P.PDFName.of(n);
@@ -839,7 +843,7 @@ console.log('\n== Phone numbers are tel: links in every document');
       const files = await U.unzip(docx.bytes), xml = (n) => U.dec(files.find((f) => f.name === n).data);
       const rels = Object.fromEntries([...xml('word/_rels/document.xml.rels').matchAll(/<Relationship [^>]*\/>/g)].map(([x]) => [/\sId="([^"]+)"/.exec(x)[1], { target: (/\sTarget="([^"]+)"/.exec(x) || [])[1].replace(/&amp;/g, '&'), external: /\sTargetMode="External"/.test(x) }]));
       const links = [...xml('word/document.xml').matchAll(/<w:hyperlink r:id="([^"]+)"[^>]*>([\s\S]*?)<\/w:hyperlink>/g)].map((x) => ({ rel: rels[x[1]] || {}, text: (x[2].match(/<w:t[^>]*>[^<]*/g) || []).map((t) => t.replace(/<w:t[^>]*>/, '')).join('').replace(/&amp;/g, '&') }));
-      return { phones: phones.map((p) => ({ text: p, uri: U.telHref(p) })), annots, links, md: PCV.markdown.build(m, { layout, embed: false }).text, pdf: Array.from(pdf.bytes), docx: Array.from(docx.bytes) };
+      return { phones: U.telLinks(...phones).map((l) => ({ text: l.text, uri: l.link })), annots, links, md: PCV.markdown.build(m, { layout, embed: false }).text, pdf: Array.from(pdf.bytes), docx: Array.from(docx.bytes) };
     }, layout);
     const fp = join(dir, `tel-${layout}.pdf`), fd = join(dir, `tel-${layout}.docx`);
     writeFileSync(fp, Buffer.from(r.pdf)); writeFileSync(fd, Buffer.from(r.docx)); nodataPdfs.push(fp); docxFiles.push(fd);

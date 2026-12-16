@@ -2570,9 +2570,24 @@ test('telHref: a phone number as written → an RFC 3966 tel: URI the dialers ta
   eq(t('+44 7700 900123 (mobile)'), 'tel:+447700900123');
   eq(t('+1 555 010 0199 WhatsApp'), 'tel:+15550100199');
   eq(t('+1 555 010 0199 US'), 'tel:+15550100199', 'two capitals after a space: a note, not a vanity number');
-  // several numbers: the first
+  // "/" inside a number is a separator of its parts (German "030 / 123456"), never the end of the number
+  eq(t('030 / 123456'), 'tel:030123456');
+  eq(t('089 / 12 34 56'), 'tel:089123456');
+  eq(t('+49 30 / 123456'), 'tel:+4930123456');
+  eq(t('+49 (0)30 123456'), 'tel:+4930123456');
+  eq(t('0151/2345678'), 'tel:01512345678');
+  // an explicit ;ext= is kept; ext. followed by punctuation too
+  eq(t('+1-555-010-0199;ext=1'), 'tel:+15550100199;ext=1');
+  eq(t('+1 555 010 0199 ext: 12;'), 'tel:+15550100199;ext=12');
+  // several numbers in one field: telHref gives the first, telLinks one link per number (never a truncated one)
   eq(t('+39 06 1234 5678 / +39 333 123 4567'), 'tel:+390612345678');
   eq(t('+39 06 1234 5678, +39 333 123 4567'), 'tel:+390612345678');
+  eq(PCV.util.telLinks('+39 06 1234 5678 / +39 333 123 4567'), [{ text: '+39 06 1234 5678', link: 'tel:+390612345678' }, { text: '+39 333 123 4567', link: 'tel:+393331234567' }]);
+  eq(PCV.util.telLinks('030 123456; 0151 2345678 (mobil)'), [{ text: '030 123456', link: 'tel:030123456' }, { text: '0151 2345678 (mobil)', link: 'tel:01512345678' }]);
+  eq(PCV.util.telLinks('+44 20 7946 0958 or +44 7700 900123'), [{ text: '+44 20 7946 0958', link: 'tel:+442079460958' }, { text: '+44 7700 900123', link: 'tel:+447700900123' }]);
+  eq(PCV.util.telLinks('030 / 123456'), [{ text: '030 / 123456', link: 'tel:030123456' }], 'one number: the whole field');
+  eq(PCV.util.telLinks('+1 555 010 0199, ext. 42'), [{ text: '+1 555 010 0199, ext. 42', link: 'tel:+15550100199;ext=42' }]);
+  eq(PCV.util.telLinks('+1-555-010-0199;ext=1'), [{ text: '+1-555-010-0199;ext=1', link: 'tel:+15550100199;ext=1' }]);
   // bidi marks, full-width and other digits
   eq(t('‎+972 3-123-4567‎'), 'tel:+97231234567');
   eq(t('‪+966 11 123 4567‬'), 'tel:+966111234567');
@@ -2623,6 +2638,20 @@ test('Markdown and hResume link the phone number as a tel: URI; the text stays a
   const alt = PCV.model.sample('ja');
   alt.basics.contactAddress = Object.assign({}, alt.basics.contactAddress, { phone: '03-1234-5678' });
   assert(PCV.markdown.build(alt, { layout: 'jp-rirekisho', embed: false }).text.includes('[03-1234-5678](tel:0312345678)'), 'the 連絡先 phone too');
+  // only the phone field is linked: the same digits in free text, dates and web addresses stay as they are
+  const free = PCV.model.sample('en');
+  free.basics.phone = '2020-2023';
+  free.basics.summary = 'Worked 2020-2023; see https://x.example/2020-2023 and call 2020-2023.';
+  free.work[0].highlights = ['2020-2023'];
+  free.basics.url = 'https://x.example/2020-2023';
+  for (const layout of ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard']) {
+    const md = PCV.markdown.build(free, { layout, embed: false }).text;
+    eq(md.split('(tel:').length - 1, 1, layout + ': one tel: link, the phone field’s: ' + md.split('\n').filter((l) => /tel:/.test(l)).join(' / '));
+    assert(!/x\.example\/\[|example\/2020-2023\]/.test(md) && (!md.includes('x.example') || md.includes('<https://x.example/2020-2023>')), layout + ': web addresses untouched');
+  }
+  const two = PCV.model.sample('en');
+  two.basics.phone = '+44 20 7946 0958 / +44 7700 900123';
+  assert(PCV.markdown.build(two, { layout: 'default', embed: false }).text.includes('[+44 20 7946 0958](tel:+442079460958) / [+44 7700 900123](tel:+447700900123)'), 'two numbers: two links');
   // hResume
   const h = PCV.model.sample('en');
   h.basics.phone = '＋１ ５５５ ０１０ ０１９９';

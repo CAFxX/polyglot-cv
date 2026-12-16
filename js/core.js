@@ -133,28 +133,30 @@
   // an extension at the end: "ext. 12", "x12", "#12", 内線 12 (Japanese), 내선 12 (Korean), Durchwahl / DW (German),
   // poste (French), int. / interno (Italian), доб. (Russian)
   const EXT_MARK = '(?:ext(?:ension)?\\.?|x|#|内線|내선|durchwahl|dw\\.?|poste|interno|int\\.?|доб\\.?)';
-  const EXT_END = new RegExp('^(.*?\\d.*?)[\\s,;]*' + EXT_MARK + '\\s*[:.]?\\s*(\\d{1,10})\\s*$', 'iu');
-  const EXT_COMMA = new RegExp('[,;]\\s*(?=' + EXT_MARK + '\\s*[:.]?\\s*\\d)', 'giu');
+  const EXT_END = new RegExp('^(.*?\\d.*?)[\\s,;]*' + EXT_MARK + '\\s*[:.=]?\\s*(\\d{1,10})[\\s;,.]*$', 'iu'); // (also RFC 3966's own ";ext=12")
+  const EXT_COMMA = new RegExp('[,;]\\s*(?=' + EXT_MARK + '\\s*[:.=]?\\s*\\d)', 'giu');
+  // what may stand between two numbers in one field: , ; | 、 ， ； (not before an extension), a slash, "or" (also
+  // oder, ou, o, или, または, 或) — a split only where a whole number stands on each side (see telLinks)
+  const MULTI = new RegExp('\\s*(?:[,;|、，；](?!\\s*' + EXT_MARK + '\\s*[:.=]?\\s*\\d)|/|\\s(?:or|oder|ou|o|или|または|或)\\s)\\s*', 'giu');
   // marks of layout only: spaces, dashes and hyphens (also − U+2212 and the katakana ー some write for one), dots,
-  // brackets, slashes, middle dots
+  // brackets, slashes (German "030 / 123456"), middle dots
   const VISUAL = /[\s\p{Pd}−ー.()[\]/·・]/gu;
-  /** A phone number as written → its tel: URI (RFC 3966), or null when it holds nothing dialable.
-   *  - Only the first number of several ("…, …", "… / …", "… | …").
+  /** One phone number as written → its tel: URI (RFC 3966), or null when it holds nothing dialable.
    *  - Words before the number ("Tel.", "Mobil:", 電話) and notes after it ("(mobile)", "WhatsApp") are left out.
    *  - Digits of any script become ASCII; bidi and other format marks are dropped; separators are dropped.
    *  - International ("+…", "(+…)"): "+" and the digits (a "(0)" trunk prefix after the country code is not dialled):
    *    a global number, 4 to 15 digits (E.164).
-   *  - National: its digits as written (3 to 17). RFC 3966 asks a local number for a ;phone-context, but the dialers of
-   *    iOS, Android, macOS, Windows and PDF viewers read "tel:0301234567" as the number to dial where the phone is, while a
-   *    phone-context is shown or dropped inconsistently; no country code is guessed (an address says where someone lives,
-   *    not where their phone is registered).
-   *  - An extension → ";ext=N".
+   *  - National: its digits as written (3 to 17), "tel:0301234567". A deliberate deviation from RFC 3966, whose
+   *    local-number must carry a ;phone-context: the dialers of iOS, Android, macOS, Windows and PDF viewers dial the bare
+   *    digits as a number of the country the phone is in, while a phone-context is shown or dropped inconsistently; and
+   *    no country code is guessed (an address says where someone lives, not where their phone is registered: a wrong
+   *    guess rings a stranger). "00…" / "011…" stay as written for the same reason.
+   *  - An extension ("ext. 12", "x12", ";ext=12" …) → ";ext=N".
    *  - Letters: vanity numbers map to digits by ITU-T E.161 — letters in capitals (three or more), or letters joined to
    *    the digits without a space (1-800-flowers); any other letters left inside the number mean it is not one: null. */
-  function telHref(phone) {
+  function telOne(phone) {
     let s = asciiDigits(String(phone == null ? '' : phone).normalize('NFKC')).replace(/\p{Cf}/gu, '');
-    s = s.replace(EXT_COMMA, ' ');
-    s = s.split(/[,;|、，；]|\s\/\s|\/\s*(?=\+)/)[0].trim();
+    s = s.replace(EXT_COMMA, ' ').trim();
     let ext = '';
     const em = EXT_END.exec(s);
     if (em) { s = em[1].trim(); ext = em[2]; }
@@ -175,8 +177,31 @@
     if (intl ? digits < 4 || digits > 15 : digits < 3 || digits > 17) return null;
     return 'tel:' + n + (ext ? ';ext=' + ext : '');
   }
-  /** links for the phone numbers given (as written) → [{ text, link }], those with a tel: URI. */
-  const telLinks = (...phones) => phones.filter((p) => p != null && String(p).trim()).map((p) => ({ text: String(p).trim(), link: telHref(p) })).filter((l) => l.link);
+  /** A whole number: a tel: URI with at least 6 digits (not an area code alone). */
+  const whole = (link) => !!link && link.replace(/;.*/, '').replace(/\D/g, '').length >= 6;
+  /** A phone field as written → [{ text, link }], one per number it holds: the field is cut at a separator (MULTI) only
+   *  where a whole number stands on each side ("+39 06 1234 5678 / +39 333 123 4567"), never inside one ("030 / 123456");
+   *  `text` is the number's part of the field (the whole field when it holds one number), `link` its tel: URI or null. */
+  function telParts(phone) {
+    const raw = String(phone == null ? '' : phone);
+    const cuts = [...raw.matchAll(MULTI)].map((m) => [m.index, m.index + m[0].length]);
+    const groups = []; let from = 0, cur = null;
+    const piece = (a, b) => ({ a, b, link: telOne(raw.slice(a, b)) });
+    for (const [a, b] of cuts.concat([[raw.length, raw.length]])) {
+      const next = piece(from, a);
+      if (!cur) cur = next;
+      else if (whole(cur.link) && whole(next.link)) { groups.push(cur); cur = next; }
+      else cur = piece(cur.a, a);
+      from = b;
+    }
+    if (cur) groups.push(cur);
+    if (groups.length === 1) return raw.trim() ? [{ text: raw.trim(), link: telOne(raw) }] : [];
+    return groups.map((g) => ({ text: raw.slice(g.a, g.b).trim(), link: g.link }));
+  }
+  /** A phone field as written → the tel: URI of its (first) number, or null when nothing in it is dialable. */
+  const telHref = (phone) => { const p = telParts(phone)[0]; return p ? p.link : null; };
+  /** Links for the phone fields given (as written) → [{ text, link }], one per number with a tel: URI. */
+  const telLinks = (...phones) => phones.filter((p) => p != null && String(p).trim()).flatMap(telParts).filter((l) => l.link);
   /** A copy of a text style whose `links` make each of these phone numbers a tel: link wherever the text holds it
    *  (the PDF's T.layout and the DOCX runs cut styled text with linkSpans). */
   const telStyle = (style, ...phones) => Object.assign({}, style, { links: telLinks(...phones) });
