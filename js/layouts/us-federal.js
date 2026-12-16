@@ -74,7 +74,7 @@
     const app = b.application || {};
     const status = [app.citizenship && `${T_.citizenship}: ${app.citizenship}`, app.veteransPreference && `${T_.veterans}: ${app.veteransPreference}`, app.federalStatus && `${T_.federalStatus}: ${app.federalStatus}`].filter(Boolean);
     const job = [app.position && `${T_.position}: ${app.position}`, app.announcementNumber && `${T_.announcement}: ${app.announcementNumber}`].filter(Boolean);
-    f.rows([...textRows(M.displayName(b), NAME, { x0, x1 }, 1.25, 'H1'), ...textRows(contact.join('  |  '), BODY), ...textRows(status.join('  |  '), BODY), ...textRows(job.join('  |  '), BODY)]);
+    f.rows([...textRows(M.displayName(b), NAME, { x0, x1 }, 1.25, 'H1'), ...textRows(contact.join('  |  '), U.telStyle(BODY, b.phone)), ...textRows(status.join('  |  '), BODY), ...textRows(job.join('  |  '), BODY)]);
 
     /* Work experience, newest first */
     const cmp = (a, c) => { const p = U.parseDate(a), q = U.parseDate(c); if (!p || !q) return p ? -1 : q ? 1 : 0; return p.y - q.y || (p.m || 0) - (q.m || 0); };
@@ -87,7 +87,7 @@
       const sup = w.supervisor || {};
       const meta = [w.employmentType, w.salary && `${T_.salary}: ${w.salary}`,
         (sup.name || sup.phone) && `${T_.supervisor}: ${[sup.name, sup.phone].filter(Boolean).join(', ')}${sup.mayContact != null && sup.mayContact !== '' ? `; ${T_.mayContact}: ${sup.mayContact === true || sup.mayContact === 'yes' ? T_.yes : T_.no}` : ''}`].filter(Boolean).join('  |  ');
-      return [split(title, range(w.startDate, w.endDate), BOLD, META, 'H3'), ...(org || hours ? [split(org, hours, BODY, META, 'P', EN)] : []), ...textRows(meta, BODY).map((r) => Object.assign(r, { keepNext: true })),
+      return [split(title, range(w.startDate, w.endDate), BOLD, META, 'H3'), ...(org || hours ? [split(org, hours, BODY, META, 'P', EN)] : []), ...textRows(meta, U.telStyle(BODY, sup.phone)).map((r) => Object.assign(r, { keepNext: true })),
         space(2), ...textRows(w.summary, BODY), ...bullets(w.highlights)];
     }));
 

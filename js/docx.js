@@ -290,12 +290,12 @@
       this.rels.push({ id, type, target, external: !!external });
       return id;
     }
-    /** Runs of styled spans (as the PDF layouts write them): { text, face, size, color, tracking, upper, link, lang } or
+    /** Runs of styled spans (as the PDF layouts write them): { text, face, size, color, tracking, upper, link, links, lang } or
      *  { tab: true } / { br: true }. Each character gets the font the PDF would use; runs split where font or direction
      *  changes. */
     runs(spans, o = {}) {
       const out = [];
-      for (const sp of spans) {
+      for (const sp of spans.flatMap(PCV.util.linkSpans)) { // a style's `links` (U.telStyle): phone numbers become hyperlinks
         if (!sp) continue;
         if (sp.tab) { out.push('<w:r>' + this.rPr(sp, null, false) + '<w:tab/></w:r>'); continue; }
         if (sp.br) { out.push('<w:r><w:br/></w:r>'); continue; }

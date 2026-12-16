@@ -40,7 +40,7 @@
     }
     const contact = [], LRM = '‎';
     if (b.email) contact.push({ text: LRM + b.email + LRM, link: 'mailto:' + b.email });
-    if (b.phone) contact.push({ text: LRM + b.phone + LRM, link: 'tel:' + b.phone.replace(/[^\d+]/g, '') });
+    if (b.phone) contact.push({ text: LRM + b.phone + LRM, link: U.telHref(b.phone) });
     const loc = M.locationText(b.location, locale);
     if (loc) contact.push({ text: loc });
     if (b.url) contact.push({ text: LRM + bare(b.url) + LRM, link: href(b.url) });

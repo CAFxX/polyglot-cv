@@ -112,7 +112,7 @@
     const contactSep = SEP;
     const contact = [
       b.email && `<li><a dir="ltr" class="u-email email" href="mailto:${e(b.email)}">${e(b.email)}</a></li>`,
-      b.phone && `<li><a dir="ltr" class="p-tel tel" href="tel:${e(b.phone.replace(/[^\d+]/g, ''))}">${e(b.phone)}</a></li>`,
+      b.phone && (U.telHref(b.phone) ? `<li><a dir="ltr" class="p-tel tel" href="${e(U.telHref(b.phone))}">${e(b.phone)}</a></li>` : `<li><span dir="ltr" class="p-tel tel">${e(b.phone)}</span></li>`),
       adrParts.length && `<li><span class="p-adr h-adr adr">${adrParts.join(contactSep)}</span></li>`,
       b.url && `<li dir="ltr">${link(b.url, 'u-url url')}</li>`,
       ...(b.profiles || []).filter((p) => p.url || p.username).map((p) => `<li>${p.url ? `<a class="u-url url" rel="me" href="${e(safeHref(p.url))}">` : '<span>'}${e([p.network, p.username].filter(Boolean).join(': ') || bare(p.url))}${p.url ? '</a>' : '</span>'}</li>`),

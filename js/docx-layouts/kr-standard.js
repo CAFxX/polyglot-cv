@@ -39,11 +39,12 @@
       let k = 1; while (widest * k > w && k > 0.76) k -= 0.05;
       return k < 1 && widest * k <= w ? Object.assign({}, style, { size: style.size * k }) : style;
     };
-    /** cells: [{ w (HWP units), text, label (bold, shaded, centred), head (centred), align, small, top }]; min height in HWP units. */
+    /** cells: [{ w (HWP units), text, label (bold, shaded, centred), head (centred), align, small, top, tel (a phone number in the
+     *  text: a tel: link) }]; min height in HWP units. */
     const row = (cells, min = 2040) => ({ cells, min: min * K });
     const head = (cols, labels, min = 2040) => Object.assign(row(cols.map((w, i) => ({ w, text: labels[i], head: true })), min), { header: true });
     const cellParas = (c, w, o = {}) => {
-      const style = cellStyle(c.text, c.label ? LBL : c.small ? SMALL : VAL, w - 2 * PX);
+      const style0 = cellStyle(c.text, c.label ? LBL : c.small ? SMALL : VAL, w - 2 * PX), style = c.tel ? U.telStyle(style0, c.tel) : style0;
       const al = c.align || (c.label || c.head ? 'center' : d.textDir(c.text) === 'rtl' ? 'end' : 'start');
       const lang = c.label || c.head || o.form ? KO : undefined;
       if (c.text == null || c.text === '') return null;
@@ -116,7 +117,7 @@
     ]));
     out.push(block(null, 0, [], [row([{ w: 6018, text: T_.kind, label: true }, { w: 8759, text: kindText, align: 'center' }, { w: 7530, text: T_.job, head: true }, { w: 6964, text: app.position, align: 'center' }, { w: 6399, text: T_.receipt, head: true }, { w: 6683, text: '' }], 2373)]));
     out.push(block(T_.contact, 6018, [], [
-      row([{ w: 9591, text: T_.phoneLabel, head: true }, { w: 10990, text: `${T_.tel} ${isMobile ? '' : '‎' + phone}` }, { w: 15754, text: `${T_.mobile} ${isMobile ? '‎' + phone : ''}` }]),
+      row([{ w: 9591, text: T_.phoneLabel, head: true }, { w: 10990, text: `${T_.tel} ${isMobile ? '' : '‎' + phone}`, tel: isMobile ? '' : phone }, { w: 15754, text: `${T_.mobile} ${isMobile ? '‎' + phone : ''}`, tel: isMobile ? phone : '' }]),
       row([{ w: 9591, text: T_.email, head: true }, { w: 26744, text: b.email ? '‎' + b.email : '' }]),
     ]));
     out.push(gap(807));

@@ -2539,6 +2539,103 @@ test('hResume: Japanese shokumu layout joins plain skills with 、 (lossless re-
   assert(Array.from(doc.querySelectorAll('section')).every((sec) => !sec.nextSibling || /^\s/.test(sec.nextSibling.textContent || ' ')), 'sections separated');
 });
 
+test('telHref: a phone number as written → an RFC 3966 tel: URI the dialers take, or null (never a broken link)', () => {
+  const t = PCV.util.telHref;
+  // international: "+" and digits, visual separators dropped, a "(0)" trunk prefix left out
+  eq(t('+39 06 1234 5678'), 'tel:+390612345678');
+  eq(t('+1 (555) 010-0199'), 'tel:+15550100199');
+  eq(t('+44 (0)20 7946 0958'), 'tel:+442079460958', '(0) after a country code is not dialled');
+  eq(t('+49 30/123 456-78'), 'tel:+493012345678');
+  eq(t('+33.1.23.45.67.89'), 'tel:+33123456789');
+  eq(t('(+82) 10-1234-5678'), 'tel:+821012345678');
+  eq(t('+1 555‑010–0199'), 'tel:+15550100199', 'no-break space, non-breaking hyphen, en dash');
+  // national: digits only (no country code is guessed)
+  eq(t('030 1234567'), 'tel:0301234567');
+  eq(t('(020) 7946 0958'), 'tel:02079460958');
+  eq(t('090-1234-5678'), 'tel:09012345678');
+  eq(t('0039 06 1234 5678'), 'tel:00390612345678', 'an international prefix is kept as written');
+  // extensions
+  eq(t('+1 555 010 0199 ext. 42'), 'tel:+15550100199;ext=42');
+  eq(t('+1 555 010 0199 x42'), 'tel:+15550100199;ext=42');
+  eq(t('+1 555 010 0199, ext 42'), 'tel:+15550100199;ext=42');
+  eq(t('+1 555 010 0199 #42'), 'tel:+15550100199;ext=42');
+  eq(t('03-1234-5678 内線 123'), 'tel:0312345678;ext=123');
+  eq(t('02-123-4567 내선 89'), 'tel:021234567;ext=89');
+  eq(t('+49 30 123456 Durchwahl 12'), 'tel:+4930123456;ext=12');
+  eq(t('+39 06 1234 5678 int. 7'), 'tel:+390612345678;ext=7');
+  // labels and notes around the number
+  eq(t('Tel. +39 06 1234 5678'), 'tel:+390612345678');
+  eq(t('Mobil: 0151 2345678'), 'tel:01512345678');
+  eq(t('電話 090-1234-5678'), 'tel:09012345678');
+  eq(t('+44 7700 900123 (mobile)'), 'tel:+447700900123');
+  eq(t('+1 555 010 0199 WhatsApp'), 'tel:+15550100199');
+  eq(t('+1 555 010 0199 US'), 'tel:+15550100199', 'two capitals after a space: a note, not a vanity number');
+  // several numbers: the first
+  eq(t('+39 06 1234 5678 / +39 333 123 4567'), 'tel:+390612345678');
+  eq(t('+39 06 1234 5678, +39 333 123 4567'), 'tel:+390612345678');
+  // bidi marks, full-width and other digits
+  eq(t('‎+972 3-123-4567‎'), 'tel:+97231234567');
+  eq(t('‪+966 11 123 4567‬'), 'tel:+966111234567');
+  eq(t('‏؜+20 2 1234 5678'), 'tel:+20212345678');
+  eq(t('＋８１ ９０−１２３４−５６７８'), 'tel:+819012345678', 'full-width');
+  eq(t('٠٩٠١٢٣٤٥٦٧٨'), 'tel:09012345678', 'Arabic-Indic digits');
+  eq(t('+۹۸ ۲۱ ۱۲۳۴ ۵۶۷۸'), 'tel:+982112345678', 'Extended Arabic-Indic digits');
+  eq(t('+९१ ९८७६५ ४३२१०'), 'tel:+919876543210', 'Devanagari digits');
+  // vanity numbers: letters → digits by ITU E.161
+  eq(t('1-800-FLOWERS'), 'tel:18003569377');
+  eq(t('+1 800 FLOWERS'), 'tel:+18003569377');
+  eq(t('1-800-GO-FEDEX'), 'tel:18004633339');
+  eq(t('1-800-flowers'), 'tel:18003569377', 'joined to the number: vanity letters whatever their case');
+  // nothing dialable: no link
+  [undefined, null, '', '   ', 'n/a', 'on request', 'auf Anfrage', '—', '+', '12', '+1', 'call me', 'ext. 12', '+1 555 0100 1234 5678 90', 'abc 123 def 456'].forEach((x) => eq(t(x), null, JSON.stringify(x)));
+  eq(t(4930123456), 'tel:4930123456', 'a number value');
+});
+
+test('linkSpans: a style carrying links cuts its text where each link text stands whole', () => {
+  const U = PCV.util;
+  const st = { face: 'sans', size: 9 };
+  const sty = U.telStyle(st, '+1 555 0100');
+  eq(sty.links, [{ text: '+1 555 0100', link: 'tel:+15550100' }]);
+  eq(st.links, undefined, 'the style itself is not changed');
+  eq(U.telStyle(st, 'n/a', '').links, [], 'no dialable number: no links');
+  eq(U.linkSpans(Object.assign({ text: 'Street 1  |  +1 555 0100  |  a@b.example' }, sty)).map((s) => [s.text, s.link || null, s.face, 'links' in s]),
+    [['Street 1  |  ', null, 'sans', false], ['+1 555 0100', 'tel:+15550100', 'sans', false], ['  |  a@b.example', null, 'sans', false]]);
+  eq(U.linkSpans(Object.assign({ text: '‎+1 555 0100' }, sty)).map((s) => [s.text, s.link || null]), [['‎', null], ['+1 555 0100', 'tel:+15550100']]);
+  eq(U.linkSpans(Object.assign({ text: '0+1 555 01001' }, sty)).map((s) => s.text), ['0+1 555 01001'], 'not inside a longer number');
+  eq(U.linkSpans(Object.assign({ text: 'x' }, st)), [Object.assign({ text: 'x' }, st)], 'no links: the span as it is');
+  const two = U.telStyle(st, '+1 555 0100', '+44 20 7946 0958');
+  eq(U.linkSpans(Object.assign({ text: '+44 20 7946 0958 · +1 555 0100' }, two)).map((s) => s.link || null), ['tel:+442079460958', null, 'tel:+15550100'], 'in the order they stand');
+});
+
+test('Markdown and hResume link the phone number as a tel: URI; the text stays as written', () => {
+  const m = PCV.model.sample('en');
+  m.basics.phone = '+1 (555) 010-0199 ext. 7';
+  for (const layout of ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard']) {
+    const md = PCV.markdown.build(m, { layout, embed: false }).text;
+    assert(md.includes('[+1 (555) 010-0199 ext. 7](tel:+15550100199;ext=7)'), layout + ': ' + md.split('\n').filter((l) => /555/.test(l)).join(' / '));
+  }
+  m.basics.phone = 'on request';
+  const md = PCV.markdown.build(m, { layout: 'default', embed: false }).text;
+  assert(md.includes('on request') && !/\(tel:/.test(md), 'no dialable number: plain text');
+  const sup = PCV.model.sample('en');
+  sup.work[0].supervisor = { name: 'Pat Example', phone: '+1 555 010 0123' };
+  assert(PCV.markdown.build(sup, { layout: 'us-federal', embed: false }).text.includes('Pat Example, [+1 555 010 0123](tel:+15550100123)'), 'a supervisor’s phone too');
+  const alt = PCV.model.sample('ja');
+  alt.basics.contactAddress = Object.assign({}, alt.basics.contactAddress, { phone: '03-1234-5678' });
+  assert(PCV.markdown.build(alt, { layout: 'jp-rirekisho', embed: false }).text.includes('[03-1234-5678](tel:0312345678)'), 'the 連絡先 phone too');
+  // hResume
+  const h = PCV.model.sample('en');
+  h.basics.phone = '＋１ ５５５ ０１０ ０１９９';
+  const doc = new DOMParser().parseFromString(PCV.formats.hresume.export(h), 'text/html');
+  const a = doc.querySelector('.p-tel');
+  eq([a.localName, a.getAttribute('href'), a.textContent], ['a', 'tel:+15550100199', '＋１ ５５５ ０１０ ０１９９']);
+  eq(PCV.formats.hresume.import(doc.documentElement.outerHTML).basics.phone, h.basics.phone, 'round trip');
+  h.basics.phone = 'on request';
+  const d2 = new DOMParser().parseFromString(PCV.formats.hresume.export(h), 'text/html');
+  eq([d2.querySelector('.p-tel').localName, d2.querySelector('.p-tel').textContent], ['span', 'on request'], 'no dialable number: no link');
+  eq(PCV.formats.hresume.import(d2.documentElement.outerHTML).basics.phone, 'on request');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {

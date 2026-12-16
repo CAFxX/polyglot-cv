@@ -346,6 +346,7 @@
 
     /** spans: [{ text, face, size, color, tracking, link, upper }] → { lines, height } */
     layout(spans, width, opt = {}) {
+      spans = spans.flatMap(U.linkSpans); // a style's `links` (U.telStyle): the phone numbers in the text become links
       const lead = opt.lead || 1.38, docDir = opt.dir === 'rtl' ? 1 : 0;
       const cps = [], meta = [];
       spans.forEach((sp, si) => {
@@ -1023,6 +1024,7 @@
       },
       /** Lay out text (a string styled by o.style, or spans) in box { x0, x1, top, bottom? } and draw it. In a string,
        *  each "\n" starts a new line (an empty line leaves a blank line).
+       *  A style may carry `links` ([{ text, link }], U.telStyle): where the text holds one, that part is a link.
        *  o: { style, align: 'start' | 'end' | 'center' | 'auto' (the text's own direction; default), valign: 'top' | 'middle' | 'bottom',
        *       lead, pageDir ('ltr'), maxLines, fit (shrink down to o.minScale, default 0.7, until it fits), draw (false = measure only) }.
        *  Lines that do not fit above box.bottom are not drawn but returned in `rest`, so the layout can continue them elsewhere. */

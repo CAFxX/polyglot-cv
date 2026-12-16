@@ -36,9 +36,9 @@
 
     /* 標題 (top centre), 日付, 氏名 and contact (right) */
     out.push(d.p([Object.assign({ text: T_.title, lang: JA }, st('serifSemi', 18, INK), { tracking: 6 })], { heading: 1, align: 'center', exact: 34 }));
-    const right = (text) => d.p([Object.assign({ text }, BODY)], { align: 'end', exact: 15, bidi: false });
+    const right = (text, style = BODY) => d.p([Object.assign({ text }, style)], { align: 'end', exact: 15, bidi: false });
     out.push(right(JP.dateText(date, cal)), right(M.displayName(b)));
-    if ([b.phone, b.email].some(Boolean)) out.push(right([b.phone, b.email].filter(Boolean).join('　')));
+    if ([b.phone, b.email].some(Boolean)) out.push(right([b.phone, b.email].filter(Boolean).join('　'), U.telStyle(BODY, b.phone)));
 
     const app = b.application || {};
     if (app.position) section(T_.position, textRows(app.position, BODY));

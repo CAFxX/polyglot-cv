@@ -115,6 +115,96 @@
     return out;
   }
 
+  /* ---------- Telephone links ----------
+   * One rule for every document that prints a phone number (PDF, DOCX, Markdown, hResume): the number as written stays the
+   * text; the link is an RFC 3966 tel: URI made from it, or none when nothing in it can be dialled (never a broken link). */
+  /** Any Unicode decimal digit (full-width ０-９, Arabic-Indic ٠-٩, Devanagari …) → ASCII. Unicode gives every decimal digit
+   *  set a run of ten code points, 0 to 9, so a digit's value is its distance from the start of its run, modulo 10. */
+  const ND = /\p{Nd}/u;
+  const asciiDigits = (s) => s.replace(/\p{Nd}/gu, (c) => {
+    const cp = c.codePointAt(0);
+    if (cp < 0x80) return c;
+    let z = cp;
+    while (z > 0 && ND.test(String.fromCodePoint(z - 1))) z--;
+    return String((cp - z) % 10);
+  });
+  /** ITU-T E.161 keypad letters (vanity numbers: 1-800-FLOWERS). */
+  const E161 = '22233344455566677778889999';
+  // an extension at the end: "ext. 12", "x12", "#12", 内線 12 (Japanese), 내선 12 (Korean), Durchwahl / DW (German),
+  // poste (French), int. / interno (Italian), доб. (Russian)
+  const EXT_MARK = '(?:ext(?:ension)?\\.?|x|#|内線|내선|durchwahl|dw\\.?|poste|interno|int\\.?|доб\\.?)';
+  const EXT_END = new RegExp('^(.*?\\d.*?)[\\s,;]*' + EXT_MARK + '\\s*[:.]?\\s*(\\d{1,10})\\s*$', 'iu');
+  const EXT_COMMA = new RegExp('[,;]\\s*(?=' + EXT_MARK + '\\s*[:.]?\\s*\\d)', 'giu');
+  // marks of layout only: spaces, dashes and hyphens (also − U+2212 and the katakana ー some write for one), dots,
+  // brackets, slashes, middle dots
+  const VISUAL = /[\s\p{Pd}−ー.()[\]/·・]/gu;
+  /** A phone number as written → its tel: URI (RFC 3966), or null when it holds nothing dialable.
+   *  - Only the first number of several ("…, …", "… / …", "… | …").
+   *  - Words before the number ("Tel.", "Mobil:", 電話) and notes after it ("(mobile)", "WhatsApp") are left out.
+   *  - Digits of any script become ASCII; bidi and other format marks are dropped; separators are dropped.
+   *  - International ("+…", "(+…)"): "+" and the digits (a "(0)" trunk prefix after the country code is not dialled):
+   *    a global number, 4 to 15 digits (E.164).
+   *  - National: its digits as written (3 to 17). RFC 3966 asks a local number for a ;phone-context, but the dialers of
+   *    iOS, Android, macOS, Windows and PDF viewers read "tel:0301234567" as the number to dial where the phone is, while a
+   *    phone-context is shown or dropped inconsistently; no country code is guessed (an address says where someone lives,
+   *    not where their phone is registered).
+   *  - An extension → ";ext=N".
+   *  - Letters: vanity numbers map to digits by ITU-T E.161 — letters in capitals (three or more), or letters joined to
+   *    the digits without a space (1-800-flowers); any other letters left inside the number mean it is not one: null. */
+  function telHref(phone) {
+    let s = asciiDigits(String(phone == null ? '' : phone).normalize('NFKC')).replace(/\p{Cf}/gu, '');
+    s = s.replace(EXT_COMMA, ' ');
+    s = s.split(/[,;|、，；]|\s\/\s|\/\s*(?=\+)/)[0].trim();
+    let ext = '';
+    const em = EXT_END.exec(s);
+    if (em) { s = em[1].trim(); ext = em[2]; }
+    const at = s.search(/[+\d]/);
+    if (at < 0) return null;
+    if (/\p{L}/u.test(s.slice(0, at))) s = s.slice(at); // a label before the number
+    s = s.replace(/\s*\([^)]*\p{L}[^)]*\)\s*$/u, ''); // a note in brackets after it
+    const tail = /^(.*\d[^\p{L}]*?)\s+(\p{L}[\p{L}\s\p{P}]*)$/u.exec(s); // words after it, set off by a space
+    if (tail && !/^[A-Z]{3,}(?:[\s.-]+[A-Z]+)*$/.test(tail[2])) s = tail[1];
+    const intl = /^[([]?\s*\+/.test(s);
+    if (intl) s = s.replace(/\(\s*0\s*\)/, '');
+    if (/[^\x00-\x7f]/.test(s.replace(VISUAL, ''))) return null; // letters of another script
+    const letters = (s.match(/[A-Za-z]/g) || []);
+    if (letters.length && !(/^[A-Z]+$/.test(letters.join('')) && letters.length >= 3) && /\s[A-Za-z]/.test(s)) return null;
+    let n = s.replace(VISUAL, '').replace(/[A-Za-z]/g, (c) => E161[c.toUpperCase().charCodeAt(0) - 65]);
+    if (!/^\+?\d+$/.test(n)) return null;
+    const digits = n.replace('+', '').length;
+    if (intl ? digits < 4 || digits > 15 : digits < 3 || digits > 17) return null;
+    return 'tel:' + n + (ext ? ';ext=' + ext : '');
+  }
+  /** links for the phone numbers given (as written) → [{ text, link }], those with a tel: URI. */
+  const telLinks = (...phones) => phones.filter((p) => p != null && String(p).trim()).map((p) => ({ text: String(p).trim(), link: telHref(p) })).filter((l) => l.link);
+  /** A copy of a text style whose `links` make each of these phone numbers a tel: link wherever the text holds it
+   *  (the PDF's T.layout and the DOCX runs cut styled text with linkSpans). */
+  const telStyle = (style, ...phones) => Object.assign({}, style, { links: telLinks(...phones) });
+  /** A styled span whose style carries `links` ([{ text, link }]) → spans cut where each link's text stands whole (not
+   *  inside a longer word or number), that part carrying `link`; the spans have no `links`. */
+  function linkSpans(sp) {
+    if (!sp || !sp.links) return [sp];
+    const base = Object.assign({}, sp); delete base.links;
+    const text = String(sp.text == null ? '' : sp.text), hits = [];
+    const word = (c) => !!c && /[\p{L}\p{N}]/u.test(c);
+    for (const l of sp.links) {
+      if (!l || !l.text || !l.link) continue;
+      for (let i = text.indexOf(l.text); i >= 0; i = text.indexOf(l.text, i + 1)) {
+        if (!word(text[i - 1]) && !word(text[i + l.text.length])) { hits.push({ i, end: i + l.text.length, link: l.link }); break; }
+      }
+    }
+    hits.sort((a, c) => a.i - c.i);
+    const out = []; let at = 0;
+    for (const h of hits) {
+      if (h.i < at) continue;
+      if (h.i > at) out.push(Object.assign({}, base, { text: text.slice(at, h.i) }));
+      out.push(Object.assign({}, base, { text: text.slice(h.i, h.end), link: h.link }));
+      at = h.end;
+    }
+    if (at < text.length || !out.length) out.push(Object.assign({}, base, { text: text.slice(at) }));
+    return out;
+  }
+
   /* ---------- Paths into the model ---------- */
   function getPath(obj, path) {
     return path.reduce((o, k) => (o == null ? undefined : o[k]), obj);
@@ -240,7 +330,7 @@
   Object.assign(PCV, {
     util: {
       isObj, isBlank, clean, esc, xmlText, lines, paragraphs, parseDate, normDate, fmtDate, fmtRange,
-      displayName, dirOf, listSep, skillRuns, getPath, setPath, download, b64ToBytes, zip, unzip, crc32,
+      displayName, dirOf, listSep, skillRuns, telHref, telLinks, telStyle, linkSpans, getPath, setPath, download, b64ToBytes, zip, unzip, crc32,
       parseXML, kids, kid, q, qa, txt, x, serializeXML,
       enc: (s) => enc.encode(s), dec: (b) => dec.decode(b),
       deepCopy: (o) => JSON.parse(JSON.stringify(o)),
