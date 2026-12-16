@@ -359,7 +359,11 @@
       }
       // no extra space between Chinese, Japanese or Korean and Latin text or digits (the PDF adds none); on the paragraph
       // itself, as LibreOffice ignores it in the defaults
-      if (RE_CJK.test(spans.map((x) => (x && x.text) || '').join(''))) pp.push('<w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/>');
+      // East Asian line breaking (kinsoku): off by default outside Chinese, Japanese and Korean documents (see stylesXml),
+      // on again for a paragraph with such text
+      const cjkText = RE_CJK.test(spans.map((x) => (x && x.text) || '').join(''));
+      if (cjkText && !this.cjkDoc) pp.push('<w:kinsoku/>');
+      if (cjkText) pp.push('<w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/>');
       if (bidi) pp.push('<w:bidi/>');
       const sp = [];
       if (o.before) sp.push(`w:before="${tw(o.before)}"`);
@@ -534,14 +538,21 @@
     const lang = d.langs;
     const langAttr = `<w:lang w:val="${X(lang.val)}" w:eastAsia="${X(lang.eastAsia)}" w:bidi="${X(lang.bidi)}"/>`;
     const base = d.fonts.base[d.defaultFace].family; // (embedded: build() marks it used)
+    // Kinsoku off outside Chinese, Japanese and Korean documents (ECMA-376 Part 1 §17.3.1.16): with it, Word applies the
+    // East Asian language's line-breaking rules to all text, and Chinese forbids a break on either side of "·" (U+00B7),
+    // so a "  ·  "-separated list (skills, the contact line) could break only inside its multi-word items.
+    // The Footer style has the footer's look: Google Docs draws field results (the page numbers) in the style's look.
+    // Normal repeats the defaults' single spacing: Google Docs ignores the document defaults and sets 1.15 lines.
+    const fs = d.footerStyle;
+    const footerRPr = fs ? `<w:rPr>${d.fontsAttr(fs.family)}<w:color w:val="${hexOf(fs.color)}"/><w:sz w:val="${fs.sz}"/><w:szCs w:val="${fs.sz}"/></w:rPr>` : '';
     const heading = (n) => `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="${n - 1}"/></w:pPr></w:style>`;
-    return HEAD + `<w:styles xmlns:w="${NS.w}" xmlns:r="${NS.r}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${X(base)}" w:hAnsi="${X(base)}" w:eastAsia="${X(base)}" w:cs="${X(base)}"/><w:kern w:val="2"/><w:sz w:val="20"/><w:szCs w:val="20"/>${langAttr}</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl/><w:kinsoku/><w:wordWrap/><w:overflowPunct w:val="0"/><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/><w:snapToGrid w:val="0"/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>`
-      + `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/></w:pPr></w:style>`
+    return HEAD + `<w:styles xmlns:w="${NS.w}" xmlns:r="${NS.r}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${X(base)}" w:hAnsi="${X(base)}" w:eastAsia="${X(base)}" w:cs="${X(base)}"/><w:kern w:val="2"/><w:sz w:val="20"/><w:szCs w:val="20"/>${langAttr}</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl/><w:kinsoku${d.cjkDoc ? '' : ' w:val="0"'}/><w:wordWrap/><w:overflowPunct w:val="0"/><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/><w:snapToGrid w:val="0"/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>`
+      + `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:style>`
       + `<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/><w:unhideWhenUsed/></w:style>`
       + `<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>`
       + `<w:style w:type="numbering" w:default="1" w:styleId="NoList"><w:name w:val="No List"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/></w:style>`
       + heading(1) + heading(2) + heading(3) + heading(4)
-      + `<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/></w:style>`
+      + `<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/>${footerRPr}</w:style>`
       + `</w:styles>`;
   }
   function numberingXml(d) {
@@ -558,12 +569,13 @@
   }
   function footerXml(d, f) {
     // the page number only (fields with their result as of page 1): nothing that repeats the document's own text
-    const ff = d.fonts.base[f.style.face || d.defaultFace].family;
+    const ff = d.fonts.base[f.style.face || d.defaultFace].family, sz = Math.round((f.style.size || 8) * 2), color = hexOf(f.style.color || d.INK);
+    d.footerStyle = { family: ff, sz, color }; // (the Footer style's look: see stylesXml)
     const field = (instr, val) => `<w:fldSimple w:instr=" ${instr} \\* MERGEFORMAT ">${d.runs([Object.assign({ text: val }, f.style)])}</w:fldSimple>`;
     const parts = f.parts.map((x) => (x === 'PAGE' ? field('PAGE', '1') : x === 'NUMPAGES' ? field('NUMPAGES', '1') : d.runs([Object.assign({ text: x }, f.style)], { bidi: d.dir === 'rtl' }))).join('');
     const bd = f.rule ? `<w:pBdr><w:top w:val="single" w:sz="${Math.max(2, Math.round(f.rule.width * 8))}" w:space="${Math.round(f.rule.space || 4)}" w:color="${hexOf(f.rule.color)}"/></w:pBdr>` : '';
     const jc = f.align === 'center' ? 'center' : f.align === 'start' ? 'left' : 'right';
-    return HEAD + `<w:ftr xmlns:w="${NS.w}" xmlns:r="${NS.r}"><w:p><w:pPr><w:pStyle w:val="Footer"/>${bd}${d.dir === 'rtl' ? '<w:bidi/>' : ''}<w:jc w:val="${jc}"/><w:rPr>${d.fontsAttr(ff)}<w:sz w:val="${Math.round((f.style.size || 8) * 2)}"/><w:szCs w:val="${Math.round((f.style.size || 8) * 2)}"/></w:rPr></w:pPr>${parts}</w:p></w:ftr>`;
+    return HEAD + `<w:ftr xmlns:w="${NS.w}" xmlns:r="${NS.r}"><w:p><w:pPr><w:pStyle w:val="Footer"/>${bd}${d.dir === 'rtl' ? '<w:bidi/>' : ''}<w:jc w:val="${jc}"/><w:rPr>${d.fontsAttr(ff)}<w:color w:val="${color}"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr></w:pPr>${parts}</w:p></w:ftr>`;
   }
   /** Family attributes of a font for the font table (generic family, pitch). */
   /** The font's Windows character set (what Word uses to match a font to a script when it is not installed). */
@@ -620,7 +632,7 @@
     const hex = (h) => { const x = /^#?([0-9a-f]{6})$/i.exec(h || '') || [0, '1f5f6b']; const n = parseInt(x[1], 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
     // the document's default face (docDefaults, empty paragraphs): the layout's text face, always embedded
     const defaultFace = layout.face || 'serif';
-    const d = new Docx({ fonts, locale, dir, INK, MUTED, RULE, langs, defaultFace });
+    const d = new Docx({ fonts, locale, dir, INK, MUTED, RULE, langs, defaultFace, cjkDoc: isCJK });
     fonts.use(Object.assign({}, fonts.base[defaultFace], { style: fonts.base[defaultFace].style }), ' 0123456789');
     const ctx = Object.assign(d, {
       PCV, U, M, m, model, b: m.basics || {}, s, L, warnings, files, hex, INK, MUTED, RULE,

@@ -2281,6 +2281,64 @@ test('characters XML cannot hold (\v, \f, other C0 controls, lone surrogates) ar
   assert(back.find((f) => f.name === 'resume.json').data.includes('Linebreak andform feed and  lone'), 'the text without them');
 });
 
+test('docx: Latin line breaking outside Chinese, Japanese and Korean text (no East Asian kinsoku around "·" separators)', async () => {
+  const parts = async (m, layout) => { const f = await PCV.util.unzip((await PCV.docx.build(m, { layout })).bytes), t = (n) => PCV.util.dec(f.find((x) => x.name === n).data); return { styles: t('word/styles.xml'), doc: t('word/document.xml') }; };
+  const paras = (doc) => doc.match(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g) || [];
+  const text = (p) => (p.match(/<w:t[^>]*>[^<]*/g) || []).map((t) => t.replace(/<w:t[^>]*>/, '')).join('');
+  const kinsokuOff = (pPr) => /<w:kinsoku w:val="(0|false|off)"\/>/.test(pPr);
+  // Word's East Asian line breaking (on by default; the document's East Asian language is Chinese) forbids a break on
+  // either side of U+00B7: a "  ·  "-separated list could break only inside its multi-word items
+  const en = PCV.model.sample('en');
+  en.basics.summary = 'Engineer.\n\n日本語の要約もあります。';
+  const e = await parts(en, 'default'), def = /<w:pPrDefault>([\s\S]*?)<\/w:pPrDefault>/.exec(e.styles)[1];
+  assert(kinsokuOff(def), 'English: East Asian line breaking is off by default: ' + def);
+  const dotted = paras(e.doc).filter((p) => text(p).includes('  ·  ') && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text(p)));
+  assert(dotted.length >= 2 && dotted.every((p) => !/<w:kinsoku\/>/.test(p)), `English: ${dotted.length} "·" lists without kinsoku`);
+  const cjk = paras(e.doc).filter((p) => /日本語/.test(text(p)));
+  assert(cjk.length === 1 && /<w:kinsoku\/>/.test(cjk[0]), 'English: a paragraph with Japanese text keeps East Asian line breaking');
+  for (const [s, layout] of [['ja', 'jp-rirekisho'], ['ja', 'jp-shokumu'], ['ko', 'kr-standard']]) {
+    const j = await parts(PCV.model.sample(s), layout);
+    assert(!kinsokuOff(/<w:pPrDefault>([\s\S]*?)<\/w:pPrDefault>/.exec(j.styles)[1]), `${s} ${layout}: East Asian line breaking stays on`);
+  }
+});
+
+test('docx: every bullet of a list has the same marker colour, and page-number fields the footer\'s look in every engine', async () => {
+  const f = await PCV.util.unzip((await PCV.docx.build(PCV.model.sample('en'), { layout: 'default' })).bytes), t = (n) => PCV.util.dec(f.find((x) => x.name === n).data);
+  const num = t('word/numbering.xml'), doc = t('word/document.xml'), styles = t('word/styles.xml'), ftr = t('word/footer1.xml');
+  const colours = [...num.matchAll(/<w:lvl [\s\S]*?<\/w:lvl>/g)].map((x) => (/<w:color w:val="([0-9A-F]{6})"/.exec(x[0]) || [])[1]);
+  assert(colours.length >= 1 && new Set(colours).size === 1 && colours[0], 'one marker colour: ' + colours.join(' '));
+  const items = (doc.match(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g) || []).filter((p) => /<w:numPr>/.test(p));
+  assert(items.length > 2 && items.every((p) => !/<w:pPr>[\s\S]*<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<w:color /.test(p.slice(0, p.indexOf('</w:pPr>')))), `${items.length} list items: no paragraph-mark colour that could reach the marker`);
+  // Google Docs draws field results (PAGE, NUMPAGES) in the paragraph style's look, not their runs': the Footer style
+  // carries the footer's font, size and colour, as the runs and the paragraph mark do
+  const run = /<w:fldSimple [^>]*>[\s\S]*?<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(ftr)[1];
+  const sz = /<w:sz w:val="(\d+)"/.exec(run)[1], color = /<w:color w:val="([0-9A-F]{6})"/.exec(run)[1], font = /w:ascii="([^"]+)"/.exec(run)[1];
+  const fstyle = /<w:style w:type="paragraph" w:styleId="Footer">([\s\S]*?)<\/w:style>/.exec(styles)[1];
+  assert(fstyle.includes(`<w:sz w:val="${sz}"/>`) && fstyle.includes(`<w:color w:val="${color}"/>`) && fstyle.includes(`w:ascii="${font}"`), 'Footer style: ' + fstyle);
+  // Google Docs ignores the document defaults' single line spacing and sets its own 1.15 (a CV a page longer): the Normal
+  // style says single spacing and no space after itself
+  const normal = /<w:style w:type="paragraph" w:default="1" w:styleId="Normal">([\s\S]*?)<\/w:style>/.exec(styles)[1];
+  assert(/<w:spacing w:after="0" w:line="240" w:lineRule="auto"\/>/.test(normal), 'Normal style: single spacing: ' + normal);
+  const mark = /<w:pPr>[\s\S]*?<w:rPr>([\s\S]*?)<\/w:rPr>[\s\S]*?<\/w:pPr>/.exec(ftr)[1];
+  assert(mark.includes(`<w:color w:val="${color}"/>`) && mark.includes(`<w:sz w:val="${sz}"/>`), 'footer paragraph mark: ' + mark);
+});
+
+test('docx default layout: a section rule sits as far from the text above as from its heading below (the PDF: 8 pt / 11 pt)', async () => {
+  const f = await PCV.util.unzip((await PCV.docx.build(PCV.model.sample('en'), { layout: 'default' })).bytes);
+  const doc = PCV.util.dec(f.find((x) => x.name === 'word/document.xml').data);
+  const paras = doc.match(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g) || [];
+  const pt = (p, a) => +((new RegExp(`<w:spacing [^>]*w:${a}="(\\d+)"`).exec(p.slice(0, p.indexOf('</w:pPr>'))) || [])[1] || 0) / 20;
+  const heads = paras.map((p, i) => [p, i]).filter(([p]) => /<w:pStyle w:val="Heading2"\/>/.test(p)).slice(1);
+  assert(heads.length >= 4, heads.length + ' section headings after the first');
+  for (const [p, i] of heads) {
+    // above the rule: the heading's space before and the previous paragraph's space after (the line above ends at its
+    // descender); below: the border's distance and the top of the heading's capitals in its line (~3 pt for 7.6 pt Source Sans)
+    const above = pt(p, 'before') + pt(paras[i - 1], 'after'), below = +/<w:top [^>]*w:space="(\d+)"/.exec(p)[1] + 3;
+    const line = pt(p, 'line');
+    assert(Math.abs(above - below) <= 1.5 && above >= 7 && below <= 11 && line <= 7.6 * 1.3 + 0.05, `rule: ${above} pt above, ${below} pt below; heading line ${line} pt`);
+  }
+});
+
 /* ---------- Markdown (js/markdown.js) ---------- */
 test('markdown: escaping keeps every Markdown-significant character literal, and only where it would mean something', () => {
   const md = PCV.markdown, one = (t, o) => { const d = md.build({ basics: { name: t }, meta: { polyglotcv: { locale: 'en' } } }, { embed: false }).text; return d.split('\n')[0]; };
