@@ -67,6 +67,18 @@
     return `<dl class="pcv-cefr">${ks.map((k) => `<div><dt>${e(L[k])}</dt><dd>${e(c[k])}</dd></div>`).join('')}</dl>`;
   }
 
+  /** Skills / interests as the PDF and Markdown print them (U.skillRuns): consecutive names alone are ONE line, "A · B · C"
+   *  (each name still its own mf2 property, so parsers and re-import see them one by one); a name with a level or
+   *  keywords keeps its own row. Keywords are individual spans for the same reason. */
+  function skillList(arr, cls) {
+    const runs = U.skillRuns(arr);
+    const name = (k) => `<span class="${cls}">${e(k.name)}</span>`;
+    const kws = (k) => (k.keywords && k.keywords.length ? ` <span class="pcv-kws">${k.keywords.map((w) => `<span class="pcv-kw">${e(w)}</span>`).join(' · ')}</span>` : '');
+    return runs.length ? `<ul class="pcv-rows">${runs.map((r) => (r.plain
+      ? `<li class="pcv-run">${r.items.map(name).join(' · ')}</li>`
+      : r.items.map((k) => `<li>${name(k)}${k.level ? ` <span class="pcv-level">${e(k.level)}</span>` : ''}${kws(k)}</li>`).join(''))).join('')}</ul>` : '';
+  }
+
   function section(key, m, L, locale) {
     const b = m.basics || {};
     const h = (L[key] || key);
@@ -76,9 +88,9 @@
       case 'summary': return wrap(b.summary ? `<div class="p-summary summary">${rich(b.summary)}</div>` : '');
       case 'work': case 'volunteer': case 'education': case 'projects': return wrap(arr.map((it) => entry(key, it, locale, L)).join(''));
       case 'certificates': case 'awards': case 'publications': return wrap(arr.map((it) => simple(key, it, locale, L)).join(''));
-      case 'skills': return wrap(arr.length ? `<ul class="pcv-rows">${arr.map((s) => `<li><span class="p-skill skill">${e(s.name || '')}</span>${s.level ? ` <span class="pcv-level">${e(s.level)}</span>` : ''}${s.keywords && s.keywords.length ? `<span class="pcv-kws">${s.keywords.map(e).join(' · ')}</span>` : ''}</li>`).join('')}</ul>` : '');
+      case 'skills': return wrap(skillList(arr, 'p-skill skill'));
       case 'languages': return wrap(arr.length ? `<ul class="pcv-rows">${arr.map((l) => `<li class="pcv-lang"${l.code ? ` lang="${e(l.code)}"` : ''}><span class="pcv-langname">${e(l.language || '')}</span>${l.native ? ` <span class="pcv-level">${e(L.native)}</span>` : l.fluency ? ` <span class="pcv-level">${e(l.fluency)}</span>` : ''}${cefrLine(l.cefr, L)}</li>`).join('')}</ul>` : '');
-      case 'interests': return wrap(arr.length ? `<ul class="pcv-rows">${arr.map((i) => `<li><span class="pcv-langname">${e(i.name || '')}</span>${i.keywords && i.keywords.length ? `<span class="pcv-kws">${i.keywords.map(e).join(' · ')}</span>` : ''}</li>`).join('')}</ul>` : '');
+      case 'interests': return wrap(skillList(arr, 'pcv-interest'));
       case 'references': return wrap(arr.map((r) => `<blockquote class="pcv-ref">${rich(r.reference)}<footer>— ${e(r.name || '')}</footer></blockquote>`).join(''));
       default: return '';
     }
@@ -197,10 +209,12 @@ ${render(model)}
       const orgEl = $(ev, '.p-org, .org, .p-location .p-name');
       m.education.push({ institution: orgEl ? orgEl.textContent.trim() : '', studyType: tx(ev, 'h3.p-name, h3.summary') || '', startDate: tx(ev, '.dt-start, .dtstart'), endDate: tx(ev, '.dt-end, .dtend'), url: orgEl && orgEl.getAttribute('href') || '' });
     });
+    const kwsOf = (li) => { const k = li && $(li, '.pcv-kws'); if (!k) return []; const parts = k.querySelectorAll('.pcv-kw'); return (parts.length ? Array.from(parts).map((n) => n.textContent) : k.textContent.split(' · ')).map((x) => x.trim()).filter(Boolean); };
     root.querySelectorAll('.p-skill, .skill').forEach((sk) => {
       const li = sk.closest('li');
-      m.skills.push({ name: sk.textContent.trim(), level: li ? tx(li, '.pcv-level') : '', keywords: li && $(li, '.pcv-kws') ? $(li, '.pcv-kws').textContent.split(' · ').map((s) => s.trim()).filter(Boolean) : [] });
+      m.skills.push({ name: sk.textContent.trim(), level: li ? tx(li, '.pcv-level') : '', keywords: kwsOf(li) });
     });
+    root.querySelectorAll('.pcv-interest').forEach((n) => m.interests.push({ name: n.textContent.trim(), keywords: kwsOf(n.closest('li')) }));
     root.querySelectorAll('.pcv-lang').forEach((li) => m.languages.push({ language: tx(li, '.pcv-langname'), code: li.getAttribute('lang') || '', fluency: tx(li, '.pcv-level') }));
     const lang = root.getAttribute('lang') || doc.documentElement.getAttribute('lang');
     return M.imported(m, lang);

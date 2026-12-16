@@ -1104,6 +1104,20 @@ const mf = await page.evaluate(() => {
 console.log('\n== microformats-only import', mf);
 check(mf.name === 'Minh Khai Nguyễn' && mf.work === 3 && mf.edu === 2 && mf.email && mf.city === 'Bristol', 'h-resume microformats parsed without embedded JSON');
 
+// hResume skills follow the PDF/Markdown grouping, and the official mf2 parser still returns each skill name on its own
+const sk = await page.evaluate(() => {
+  const { PCV, PCVVendor } = window;
+  const mm = PCV.model.sample('en');
+  mm.skills = [{ name: 'Alpha' }, { name: 'Beta · Gamma' }, { name: 'Delta', level: 'Expert', keywords: ['k1', 'k · 2'] }, { name: 'Zeta' }];
+  const html = PCV.formats.hresume.export(mm);
+  const doc = PCVVendor.mf2(html, { baseUrl: 'https://example.invalid/' });
+  const r = doc.items.find((i) => (i.type || []).includes('h-resume'));
+  const back = PCV.formats.hresume.import(html.replace(/<script[\s\S]*?<\/script>/g, ''));
+  return { skill: r.properties.skill, runs: (html.match(/<li class="pcv-run">/g) || []).length, back: back.skills, v: null };
+});
+check(JSON.stringify(sk.skill) === JSON.stringify(['Alpha', 'Beta · Gamma', 'Delta', 'Zeta']) && sk.runs === 2, 'hResume skills grouped like the PDF; mf2 parser returns each p-skill');
+check(JSON.stringify(sk.back) === JSON.stringify([{ name: 'Alpha', level: '', keywords: [] }, { name: 'Beta · Gamma', level: '', keywords: [] }, { name: 'Delta', level: 'Expert', keywords: ['k1', 'k · 2'] }, { name: 'Zeta', level: '', keywords: [] }]), 'hResume grouped skills re-import losslessly (microformats only)');
+
 // Validation of every generated file. In the browser (js/validate.js) always; with the reference validators when
 // configured (each optional, like PDFA_CHECK):
 //   JSONRESUME_VALIDATOR=<node_modules/resume-schema>   official JSON Resume validator (z-schema), schema v1.0.0

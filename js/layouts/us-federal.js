@@ -66,7 +66,6 @@
     };
 
     /** Consecutive skills split into runs: names alone (no level, no keywords) and the others; order kept. */
-    const skillRuns = (items) => (items || []).filter((k) => k && k.name).reduce((out, k) => { const p = !k.level && !(k.keywords || []).length; if (!out.length || out[out.length - 1].plain !== p) out.push({ plain: p, items: [] }); out[out.length - 1].items.push(k); return out; }, []);
     /* Name and contact block */
     f.newPage();
     const loc = b.location || {};
@@ -108,7 +107,7 @@
       return [l.language || l.code, l.native ? T_.native : l.fluency, dims.length ? 'CEFR ' + [...new Set(dims)].join('/') : ''].filter(Boolean).join(' — ');
     }).join('\n'), BODY) : []]);
     // skills with a level or keywords one per line; consecutive names alone in one wrapping line
-    section('skills', [(m.skills || []).length ? textRows(skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
+    section('skills', [(m.skills || []).length ? textRows(U.skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
       : r.items.map((k) => [k.name, k.level].filter(Boolean).join(' (') + (k.level ? ')' : '') + ((k.keywords || []).length ? ': ' + k.keywords.join(', ') : '')))).join('\n'), BODY) : []]);
     section('awards', newest(m.awards, 'date', 'date').map((a) => [split([a.title, a.awarder].filter(Boolean).join(' — '), a.date ? mmyyyy(a.date) : '', BOLD, META, 'H3'), ...textRows(a.summary, BODY)]));
     section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => [split([v.position, v.organization].filter(Boolean).join(' — '), range(v.startDate, v.endDate), BOLD, META, 'H3'), ...(v.hoursPerWeek ? textRows(`${v.hoursPerWeek} ${T_.hours}`, BODY, undefined, undefined, 'P', EN) : []), ...textRows(v.summary, BODY), ...bullets(v.highlights)]));

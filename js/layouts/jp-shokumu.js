@@ -17,7 +17,7 @@
   const texts = () => Object.values(T_).concat(PCV.layouts['jp-rirekisho'].texts());
 
   async function render(ctx) {
-    const { m, b, s, INK, MUTED, mm, st, M, tag } = ctx;
+    const { m, b, s, INK, MUTED, mm, st, M, U, tag } = ctx;
     // Structure: H1 標題, P date / name / contact; a Sect per ■ item (H2); per employer a Div: H3 (H4 under a キャリア式
     // group's H3) with the company, then a Table (TH 期間 | TH 業務内容, TD period | TD duties); bullets are L/LI; page
     // numbers are artifacts. The form's own words are Japanese (Lang ja when the CV's language differs).
@@ -140,9 +140,8 @@
 
     /* ■活かせる能力, ■語学力, ■資格・免許, ■プロジェクト経験, ■受賞, ■自己PR */
     /** Consecutive skills split into runs: names alone (no level, no keywords) and the others; order kept. */
-    const skillRuns = (items) => (items || []).filter((k) => k && k.name).reduce((out, k) => { const p = !k.level && !(k.keywords || []).length; if (!out.length || out[out.length - 1].plain !== p) out.push({ plain: p, items: [] }); out[out.length - 1].items.push(k); return out; }, []);
     const li = (text) => textRows(text, BODY, ib, undefined, 'LBody');
-    section(T_.skills, items(skillRuns(m.skills).flatMap((r) => (r.plain ? [li('・' + r.items.map((k) => k.name).join('、'))] // names alone: one wrapping row
+    section(T_.skills, items(U.skillRuns(m.skills).flatMap((r) => (r.plain ? [li('・' + r.items.map((k) => k.name).join('、'))] // names alone: one wrapping row
       : r.items.map((k) => li('・' + [k.name, k.level && `（${k.level}）`].filter(Boolean).join('') + ((k.keywords || []).length ? '：' + k.keywords.join('、') : '')))))));
     section(T_.languages, items((m.languages || []).map((l) => {
       const dims = PCV.codes.CEFR_DIMS.filter(([k]) => l.cefr && l.cefr[k]).map(([k]) => l.cefr[k]);
