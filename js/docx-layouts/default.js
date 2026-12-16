@@ -56,7 +56,7 @@
       out.push(d.table({ cols: [headW, PHOTO_W + 16], bidi: dir === 'rtl', rows: [{ cells: [text, pic] }] }));
     } else out.push(...headParas);
     // the rule under the header: the first section's top border
-    let ruleBefore = 11, rule = { width: 0.8, color: accent, space: 12 };
+    let ruleBefore = 9, rule = { width: 0.8, color: accent, space: 11 };
 
     /* Sections */
     const rich = (text, style) => {
@@ -118,9 +118,13 @@
         default: break;
       }
       // The heading: a Heading 2 paragraph of its own, at the heading column's place (its rule spans the page) (the PDF sets it beside the first line; a
-      // paragraph of its own is what navigation panes, converters and résumé parsers recognise as a section title)
-      out.push(d.p([hs], { heading: 2, keepNext: true, line: lead(7.6, 1.5), bidi: dir === 'rtl', before: ruleBefore, border: { top: rule } }));
-      ruleBefore = 4; rule = { width: 0.4, color: RULE, space: 10 };
+      // paragraph of its own is what navigation panes, converters and résumé parsers recognise as a section title). Its rule
+      // sits as far from the text above as from the heading's capitals below (about 8 pt each, the PDF's gap above the
+      // rule), its line no taller than the font's own, so the heading stays close to the content it names. (A frame beside
+      // the first line, as the PDF sets it, is lost in LibreOffice's text export and drawn after the page's text in its
+      // PDFs; Google Docs has no frames.)
+      out.push(d.p([hs], { heading: 2, keepNext: true, line: lead(7.6, 1.3), bidi: dir === 'rtl', before: ruleBefore, border: { top: rule } }));
+      ruleBefore = 6.5; rule = { width: 0.4, color: RULE, space: 6 };
       entries.forEach((e, ei) => {
         const paras = [];
         const dateSpans = e.dates ? [{ tab: true }, Object.assign({ text: e.dates }, META)] : [];
