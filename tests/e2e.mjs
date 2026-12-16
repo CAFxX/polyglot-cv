@@ -1960,11 +1960,13 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
   await pp.click('#export-btn');
   check(await pp.locator('#export-panel .pkg-share').count() === 0, 'where nothing can be shared, there is no Share');
   // the data choice survives a reload (kept with the document in this browser)
-  await pp.click('#export-embed'); await pp.keyboard.press('Escape');
-  await pp.waitForTimeout(300);
+  await pp.locator('#export-embed').uncheck(); await pp.keyboard.press('Escape');
+  const storedOff = () => { try { return JSON.parse(localStorage.getItem(window.PCV.cvs.STORAGE_KEY)).meta.polyglotcv.embedData === false; } catch (e) { return false; } };
+  const saved = await pp.waitForFunction(storedOff, null, { timeout: 5000 }).then(() => true, () => false);
   await pp.reload(); await pp.waitForFunction(() => window.PCV && window.PCV.app);
+  const after = await pp.evaluate((f) => ({ embed: window.PCV.app.embed, stored: new Function('return (' + f + ')()')() }), storedOff.toString());
   await pp.click('#export-btn');
-  check(!await pp.locator('#export-embed').isChecked() && await pp.evaluate(() => window.PCV.app.embed === false), 'the data choice is remembered after a reload');
+  check(saved && !await pp.locator('#export-embed').isChecked() && after.embed === false, 'the data choice is remembered after a reload: ' + JSON.stringify({ saved, after }));
   await plain.close();
 }
 // The single file inlines everything: a lone copy, offline, still draws the Preview (PDF.js inlined)
