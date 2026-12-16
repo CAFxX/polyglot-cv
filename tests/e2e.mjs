@@ -1145,8 +1145,10 @@ const rhythm = await page.evaluate(async () => {
     if (last) n.after(mk); else n.before(mk);
     const base = mk.getBoundingClientRect().bottom; mk.remove();
     const cs = getComputedStyle(n.parentElement), fs = parseFloat(cs.fontSize);
-    cv.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-    return { base, fs, cap: cv.measureText('H').actualBoundingBoxAscent };
+    // cap height measured at 100 px and scaled: canvas glyph bounds at small sizes come in whole pixels, rounded
+    // differently from one machine to the next
+    cv.font = `${cs.fontStyle} ${cs.fontWeight} 100px ${cs.fontFamily}`;
+    return { base, fs, cap: (cv.measureText('H').actualBoundingBoxAscent / 100) * fs };
   };
   const gap = (a, b) => { const x = line(a, true), y = line(b, false); return ((y.base - y.cap) - (x.base + 0.22 * x.fs)) * PT; };
   const sec = (k) => host.querySelector(`[data-section="${k}"]`);
@@ -1179,9 +1181,9 @@ const rhythm = await page.evaluate(async () => {
 const spread = (o) => { const v = Object.values(o); return Math.max(...v) - Math.min(...v); };
 const fmt = (o) => Object.entries(o).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ');
 console.log('\n== hResume optical rhythm (pt)\n  paragraphs: ' + fmt(rhythm.para) + '\n  entries: ' + fmt(rhythm.entry) + '\n  above rules: ' + fmt(rhythm.rule.above) + '\n  below rules: ' + fmt(rhythm.rule.below));
-check(Object.values(rhythm.para).every((v) => v > 6) && spread(rhythm.para) < 0.75, 'hResume: paragraph gaps (between paragraphs, before an attribution or a meta line) are real and the same everywhere: ' + fmt(rhythm.para));
-check(Object.values(rhythm.entry).every((v) => v > Math.max(...Object.values(rhythm.para)) + 2) && spread(rhythm.entry) < 1, 'hResume: the gap between entries (jobs, references, skill / language / interest rows) is the same everywhere, larger than a paragraph gap: ' + fmt(rhythm.entry));
-check(spread(rhythm.rule.above) < 0.75 && spread(rhythm.rule.below) < 0.75 && Object.keys(rhythm.rule.above).length > 8, 'hResume: every section rule has the same space above (from the last text, list or attribution) and below');
+check(Object.values(rhythm.para).every((v) => v > 6) && spread(rhythm.para) < 0.5, 'hResume: paragraph gaps (between paragraphs, before an attribution or a meta line) are real and the same everywhere: ' + fmt(rhythm.para));
+check(Object.values(rhythm.entry).every((v) => v > Math.max(...Object.values(rhythm.para)) + 2) && spread(rhythm.entry) < 0.75, 'hResume: the gap between entries (jobs, references, skill / language / interest rows) is the same everywhere, larger than a paragraph gap: ' + fmt(rhythm.entry));
+check(spread(rhythm.rule.above) < 0.5 && spread(rhythm.rule.below) < 0.5 && Object.keys(rhythm.rule.above).length > 8, 'hResume: every section rule has the same space above (from the last text, list or attribution) and below');
 
 // Validation of every generated file. In the browser (js/validate.js) always; with the reference validators when
 // configured (each optional, like PDFA_CHECK):
