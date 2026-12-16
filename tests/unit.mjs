@@ -2319,7 +2319,7 @@ test('characters XML cannot hold (\v, \f, other C0 controls, lone surrogates) ar
 });
 
 test('docx: Latin line breaking outside Chinese, Japanese and Korean text (no East Asian kinsoku around "·" separators)', async () => {
-  const parts = async (m, layout) => { const f = await PCV.util.unzip((await PCV.docx.build(m, { layout })).bytes), t = (n) => PCV.util.dec(f.find((x) => x.name === n).data); return { styles: t('word/styles.xml'), doc: t('word/document.xml') }; };
+  const parts = async (m, layout) => { const f = await PCV.util.unzip((await PCV.docx.build(m, { layout })).bytes), t = (n) => PCV.util.dec(f.find((x) => x.name === n).data); return { styles: t('word/styles.xml'), doc: t('word/document.xml'), settings: t('word/settings.xml') }; };
   const paras = (doc) => doc.match(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g) || [];
   const text = (p) => (p.match(/<w:t[^>]*>[^<]*/g) || []).map((t) => t.replace(/<w:t[^>]*>/, '')).join('');
   const kinsokuOff = (pPr) => /<w:kinsoku w:val="(0|false|off)"\/>/.test(pPr);
@@ -2327,15 +2327,26 @@ test('docx: Latin line breaking outside Chinese, Japanese and Korean text (no Ea
   // either side of U+00B7: a "  ·  "-separated list could break only inside its multi-word items
   const en = PCV.model.sample('en');
   en.basics.summary = 'Engineer.\n\n日本語の要約もあります。';
+  // a "·" list with one Japanese item: mostly Latin, so Latin breaking (a break after every separator)
+  en.skills = [{ name: 'Structural Analysis' }, { name: 'Timber Engineering' }, { name: '溶接' }, { name: 'Bridge Inspection' }];
   const e = await parts(en, 'default'), def = /<w:pPrDefault>([\s\S]*?)<\/w:pPrDefault>/.exec(e.styles)[1];
   assert(kinsokuOff(def), 'English: East Asian line breaking is off by default: ' + def);
   const dotted = paras(e.doc).filter((p) => text(p).includes('  ·  ') && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text(p)));
   assert(dotted.length >= 2 && dotted.every((p) => !/<w:kinsoku\/>/.test(p)), `English: ${dotted.length} "·" lists without kinsoku`);
   const cjk = paras(e.doc).filter((p) => /日本語/.test(text(p)));
-  assert(cjk.length === 1 && /<w:kinsoku\/>/.test(cjk[0]), 'English: a paragraph with Japanese text keeps East Asian line breaking');
+  assert(cjk.length === 1 && /<w:kinsoku\/>/.test(cjk[0]), 'English: a paragraph of Japanese text keeps East Asian line breaking');
+  const mixed = paras(e.doc).filter((p) => /溶接/.test(text(p)));
+  assert(mixed.length === 1 && text(mixed[0]).includes('  ·  ') && !/<w:kinsoku/.test(mixed[0]), 'English: a mostly Latin "·" list with a Japanese item keeps Latin breaking');
+  assert(!/strictFirstAndLastChars/.test(e.settings), 'English: no strict East Asian line-break rules');
+  // a form of Japan or Korea keeps East Asian line breaking whatever the CV's language (its own words are Japanese or
+  // Korean): kinsoku on by default, as before, no paragraph overrides, strict first and last characters as in a CJK CV
+  for (const layout of ['jp-rirekisho', 'jp-shokumu', 'kr-standard']) {
+    const j = await parts(PCV.model.sample('en'), layout);
+    assert(/<w:pPrDefault><w:pPr><w:widowControl\/><w:kinsoku\/>/.test(j.styles) && !/<w:kinsoku/.test(j.doc) && /<w:strictFirstAndLastChars\/>/.test(j.settings), `en ${layout}: East Asian line breaking stays on, no paragraph overrides`);
+  }
   for (const [s, layout] of [['ja', 'jp-rirekisho'], ['ja', 'jp-shokumu'], ['ko', 'kr-standard']]) {
     const j = await parts(PCV.model.sample(s), layout);
-    assert(!kinsokuOff(/<w:pPrDefault>([\s\S]*?)<\/w:pPrDefault>/.exec(j.styles)[1]), `${s} ${layout}: East Asian line breaking stays on`);
+    assert(!kinsokuOff(/<w:pPrDefault>([\s\S]*?)<\/w:pPrDefault>/.exec(j.styles)[1]) && !/<w:kinsoku/.test(j.doc) && /<w:strictFirstAndLastChars\/>/.test(j.settings), `${s} ${layout}: East Asian line breaking stays on`);
   }
 });
 
@@ -2350,10 +2361,14 @@ test('docx: every bullet of a list has the same marker colour, and page-number f
   // carries the footer's font, size and colour, as the runs and the paragraph mark do
   const run = /<w:fldSimple [^>]*>[\s\S]*?<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(ftr)[1];
   const sz = /<w:sz w:val="(\d+)"/.exec(run)[1], color = /<w:color w:val="([0-9A-F]{6})"/.exec(run)[1], font = /w:ascii="([^"]+)"/.exec(run)[1];
+  // the field result is a run with the footer's run properties, the same as the text around it ("Page", "/")
+  const fields = [...ftr.matchAll(/<w:fldSimple [^>]*>([\s\S]*?)<\/w:fldSimple>/g)].map((x) => x[1]);
+  const outside = ftr.replace(/<w:fldSimple [\s\S]*?<\/w:fldSimple>/g, ''), pageRun = /<w:r><w:rPr>([\s\S]*?)<\/w:rPr><w:t[^>]*>[^<]*\S/.exec(outside.slice(outside.indexOf('</w:pPr>')))[1];
+  assert(fields.length === 2 && fields.every((x) => new RegExp(`^<w:r><w:rPr>${pageRun.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</w:rPr><w:t[^>]*>1</w:t></w:r>$`).test(x)), 'PAGE and NUMPAGES results: one run each, with the rPr of "Page": ' + fields.join(' | '));
   const fstyle = /<w:style w:type="paragraph" w:styleId="Footer">([\s\S]*?)<\/w:style>/.exec(styles)[1];
   assert(fstyle.includes(`<w:sz w:val="${sz}"/>`) && fstyle.includes(`<w:color w:val="${color}"/>`) && fstyle.includes(`w:ascii="${font}"`), 'Footer style: ' + fstyle);
-  // Google Docs ignores the document defaults' single line spacing and sets its own 1.15 (a CV a page longer): the Normal
-  // style says single spacing and no space after itself
+  // the Normal style says single spacing and no space after itself, as the document defaults do (for an engine that reads
+  // styles but not the defaults)
   const normal = /<w:style w:type="paragraph" w:default="1" w:styleId="Normal">([\s\S]*?)<\/w:style>/.exec(styles)[1];
   assert(/<w:spacing w:after="0" w:line="240" w:lineRule="auto"\/>/.test(normal), 'Normal style: single spacing: ' + normal);
   const mark = /<w:pPr>[\s\S]*?<w:rPr>([\s\S]*?)<\/w:rPr>[\s\S]*?<\/w:pPr>/.exec(ftr)[1];

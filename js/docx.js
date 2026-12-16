@@ -360,9 +360,12 @@
       // no extra space between Chinese, Japanese or Korean and Latin text or digits (the PDF adds none); on the paragraph
       // itself, as LibreOffice ignores it in the defaults
       // East Asian line breaking (kinsoku): off by default outside Chinese, Japanese and Korean documents (see stylesXml),
-      // on again for a paragraph with such text
-      const cjkText = RE_CJK.test(spans.map((x) => (x && x.text) || '').join(''));
-      if (cjkText && !this.cjkDoc) pp.push('<w:kinsoku/>');
+      // on again for a paragraph mostly in those scripts (a Latin "·" list with one Japanese item keeps Latin breaking)
+      const allText = spans.map((x) => (x && x.text) || '').join(''), cjkText = RE_CJK.test(allText);
+      if (cjkText && !this.cjkDoc) {
+        const letters = [...allText].filter((ch) => /[\p{L}\p{N}]/u.test(ch));
+        if (letters.filter((ch) => RE_CJK.test(ch)).length * 2 >= letters.length) pp.push('<w:kinsoku/>');
+      }
       if (cjkText) pp.push('<w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/>');
       if (bidi) pp.push('<w:bidi/>');
       const sp = [];
@@ -542,8 +545,9 @@
     // East Asian language's line-breaking rules to all text, and Chinese forbids a break on either side of "·" (U+00B7),
     // so a "  ·  "-separated list (skills, the contact line) could break only inside its multi-word items.
     // The Footer style has the footer's look: Google Docs draws field results (the page numbers) in the style's look.
-    // Normal repeats the defaults' single spacing: Google Docs ignores the document defaults and sets 1.15 lines.
-    const fs = d.footerStyle;
+    // Normal repeats the defaults' single spacing (the same in Word and LibreOffice; for an engine that reads styles but
+    // not the document defaults).
+    const fs = d.footerStyle; // (set by footerXml, which build() calls first)
     const footerRPr = fs ? `<w:rPr>${d.fontsAttr(fs.family)}<w:color w:val="${hexOf(fs.color)}"/><w:sz w:val="${fs.sz}"/><w:szCs w:val="${fs.sz}"/></w:rPr>` : '';
     const heading = (n) => `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="${n - 1}"/></w:pPr></w:style>`;
     return HEAD + `<w:styles xmlns:w="${NS.w}" xmlns:r="${NS.r}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${X(base)}" w:hAnsi="${X(base)}" w:eastAsia="${X(base)}" w:cs="${X(base)}"/><w:kern w:val="2"/><w:sz w:val="20"/><w:szCs w:val="20"/>${langAttr}</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl/><w:kinsoku${d.cjkDoc ? '' : ' w:val="0"'}/><w:wordWrap/><w:overflowPunct w:val="0"/><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/><w:snapToGrid w:val="0"/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>`
@@ -564,7 +568,7 @@
     return HEAD + `<w:numbering xmlns:w="${NS.w}">${abs}${nums}</w:numbering>`;
   }
   function settingsXml(d) {
-    const cjk = /^(ja|zh|ko)\b/i.test(d.locale || '');
+    const cjk = d.cjkDoc;
     return HEAD + `<w:settings xmlns:w="${NS.w}" xmlns:r="${NS.r}"><w:embedTrueTypeFonts/><w:saveSubsetFonts/><w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/>${cjk ? '<w:strictFirstAndLastChars/>' : ''}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><w:themeFontLang w:val="${X(d.langs.val)}" w:eastAsia="${X(d.langs.eastAsia)}" w:bidi="${X(d.langs.bidi)}"/><w:decimalSymbol w:val="."/><w:listSeparator w:val=","/></w:settings>`;
   }
   function footerXml(d, f) {
@@ -632,7 +636,10 @@
     const hex = (h) => { const x = /^#?([0-9a-f]{6})$/i.exec(h || '') || [0, '1f5f6b']; const n = parseInt(x[1], 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
     // the document's default face (docDefaults, empty paragraphs): the layout's text face, always embedded
     const defaultFace = layout.face || 'serif';
-    const d = new Docx({ fonts, locale, dir, INK, MUTED, RULE, langs, defaultFace, cjkDoc: isCJK });
+    // East Asian line breaking for Chinese, Japanese and Korean documents and the forms of Japan and Korea (their own
+    // words are Japanese or Korean, whatever the CV's language)
+    const cjkDoc = isCJK || /^(ja|ko)$/.test(pdfLayout.lang || '');
+    const d = new Docx({ fonts, locale, dir, INK, MUTED, RULE, langs, defaultFace, cjkDoc });
     fonts.use(Object.assign({}, fonts.base[defaultFace], { style: fonts.base[defaultFace].style }), ' 0123456789');
     const ctx = Object.assign(d, {
       PCV, U, M, m, model, b: m.basics || {}, s, L, warnings, files, hex, INK, MUTED, RULE,
