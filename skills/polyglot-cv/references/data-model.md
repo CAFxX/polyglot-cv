@@ -28,7 +28,7 @@ schema plus the extensions).
 | `meta.polyglotcv.i18n` | Master text in other languages: `{ "ja-jpan": { path: { text, from } } }`; `from` is the master text it was translated from (a changed original marks the translation for review). |
 | `meta.polyglotcv.embedData` | The person's export choice (master document only): `false` = the PDF, DOCX and Markdown files carry no machine-readable data. Absent = they do. Never in a CV's export. |
 | `meta.polyglotcv.nameSplit` | The master's choice of family-name split per name (`name`, `altName`); never guessed. |
-| `meta.polyglotcv.stored` | The save stamp `{ rev, by, at }` of the document as stored in the browser (`localStorage`, key `polyglotcv:v2`): revision, the tab that saved it, when. Storage only: removed on load, never in the document an agent reads, in backups or in exports. Tabs compare it so that none overwrites another's newer save. |
+| `meta.polyglotcv.stored` | The save stamp `{ rev, by, at }` of the document as stored in the browser (`localStorage`, key `polyglotcv:v2`): revision, the tab that saved it, when. Storage only: removed on load and on import (`migrate`), never in the document an agent reads, in backups or in exports. Tabs compare it so that none overwrites another's newer save. |
 
 A *document* (the master with its CVs, ids and translations; what "Back up everything" and the stored data hold) and a
 *CV export* (one materialised CV: the master text in the CV's language, its overrides, selection and order, its

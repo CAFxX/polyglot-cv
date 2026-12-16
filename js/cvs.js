@@ -604,6 +604,7 @@
     let x = anything;
     if (typeof x === 'string') { try { x = JSON.parse(x); } catch (e) { x = null; } }
     x = U.isObj(x) ? U.deepCopy(x) : {};
+    if (U.isObj(x.meta) && U.isObj(x.meta.polyglotcv)) delete x.meta.polyglotcv.stored; // the save stamp: storage only
     const xs = U.isObj(x.meta) && U.isObj(x.meta.polyglotcv) ? x.meta.polyglotcv : {};
     const stated = typeof xs.locale === 'string' ? xs.locale.trim() : ''; // the file's language, when it names one
     (Array.isArray(x.certificates) ? x.certificates : []).forEach((c) => { if (U.isObj(c) && c.partialDate && !c.date) renameKey(c, 'partialDate', 'date'); });
@@ -1037,12 +1038,18 @@
    *  document in memory, backups and exports never carry it): { rev: the revision, counted up by every save; by: the tab
    *  that wrote it; at: when }. Two tabs compare it to tell whether another tab saved since they last read or wrote. */
   const parseStored = (raw) => { try { return JSON.parse(raw); } catch (e) { return null; } };
+  let memo = { raw: null, stamp: null }; // the stamp of the stored text last read or written: parsed once per text
   function stampOf(storage) {
     const raw = store(storage) && store(storage).getItem(STORAGE_KEY);
     if (!raw) return null;
+    if (raw === memo.raw) return Object.assign({}, memo.stamp);
     const x = parseStored(raw), st = x && U.isObj(x.meta) && U.isObj(x.meta.polyglotcv) ? x.meta.polyglotcv.stored : null;
-    return U.isObj(st) && Number.isInteger(st.rev) ? { rev: st.rev, by: String(st.by || ''), at: String(st.at || '') } : { rev: 0, by: '', at: '' };
+    const stamp = U.isObj(st) && Number.isInteger(st.rev) ? { rev: st.rev, by: String(st.by || ''), at: String(st.at || '') } : { rev: 0, by: '', at: '' };
+    memo = { raw, stamp };
+    return Object.assign({}, stamp);
   }
+  /** Can the stored text be read as JSON? (Nothing stored counts as readable.) */
+  const readable = (raw) => raw == null || parseStored(raw) !== null;
   /** Is a document stored at all? */
   const hasStored = (storage) => !!(store(storage) && store(storage).getItem(STORAGE_KEY));
   /** The same save: the same revision written by the same tab (or nothing stored for both). */
@@ -1051,11 +1058,7 @@
   function load(storage) {
     try {
       const raw = store(storage) && store(storage).getItem(STORAGE_KEY);
-      if (raw) {
-        const x = JSON.parse(raw);
-        if (U.isObj(x) && U.isObj(x.meta) && U.isObj(x.meta.polyglotcv)) delete x.meta.polyglotcv.stored;
-        return migrate(x);
-      }
+      if (raw) return migrate(JSON.parse(raw)); // (migrate drops the save stamp)
     } catch (e) { /* unreadable: start from the sample */ }
     return migrate(M.sample('en'));
   }
@@ -1064,12 +1067,14 @@
     if (!stamp) { store(storage).setItem(STORAGE_KEY, JSON.stringify(doc)); return null; }
     const st = { rev: stamp.rev, by: String(stamp.by || ''), at: new Date().toISOString() };
     const meta = Object.assign({}, doc.meta, { polyglotcv: Object.assign({}, doc.meta && doc.meta.polyglotcv, { stored: st }) });
-    store(storage).setItem(STORAGE_KEY, JSON.stringify(Object.assign({}, doc, { meta })));
+    const raw = JSON.stringify(Object.assign({}, doc, { meta }));
+    store(storage).setItem(STORAGE_KEY, raw);
+    memo = { raw, stamp: Object.assign({}, st) };
     return st;
   }
 
   PCV.cvs = { SCHEMA_VERSION, STORAGE_KEY, SENSITIVE, APPLICATION_KEYS, ensureIds, migrate, createCV, duplicateCV, renameCV, deleteCV,
     readPath, setText, getText, translatable, cvLanguage, tailorable, untranslated, staleTranslations, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, orderIn, moveInCV, pendingNew, reviewCount,
-    materialize, backup, isBackup, useAsMaster, addAsCV, setMasterContent, editMaster, masterAsStored, defaultTitle, load, save, stampOf, hasStored, sameStamp,
+    materialize, backup, isBackup, useAsMaster, addAsCV, setMasterContent, editMaster, masterAsStored, defaultTitle, load, save, stampOf, hasStored, sameStamp, readable,
     addEntry, removeEntry, moveEntry, addItem, removeItem, moveItem, setItemText, setItems };
 })();

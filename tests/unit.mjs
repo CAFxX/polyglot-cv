@@ -301,6 +301,14 @@ test('the stored document carries a save stamp (revision, tab, time) that load l
   assert(!C.sameStamp({ rev: 3, by: 'a' }, { rev: 3, by: 'b' }), 'two tabs that both wrote revision 3 differ');
   assert(!C.sameStamp({ rev: 3, by: 'a' }, { rev: 4, by: 'a' }), 'a later revision differs');
   assert(C.sameStamp(null, null) && !C.sameStamp(null, { rev: 0, by: '' }), 'nothing stored vs. something stored');
+  // a document that carries a stamp (an imported raw dump, a crafted file) loses it in migrate, so it never reaches backups
+  const dumped = JSON.parse(store['polyglotcv:v2']);
+  assert(!('stored' in C.migrate(dumped).meta.polyglotcv), 'migrate drops meta.polyglotcv.stored');
+  assert(!/"stored"/.test(C.backup(C.migrate(store['polyglotcv:v2']))), 'a backup of it has none');
+  // the stamp is read again whenever the stored text changes (it is cached per stored text)
+  store['polyglotcv:v2'] = store['polyglotcv:v2'].replace('"rev":7', '"rev":8');
+  eq(C.stampOf(mem(store)).rev, 8, 'a changed stored text gives its own stamp');
+  eq(C.readable('{broken'), false); eq(C.readable(store['polyglotcv:v2']), true); eq(C.readable(null), true, 'nothing stored is not unreadable');
 });
 
 /* ---------- Task 3: overrides, staleness, selection, new items ---------- */

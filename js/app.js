@@ -123,6 +123,7 @@
     cur = null; C.ensureIds(doc);
     if (structural) renderEditor();
     clearTimeout(saveT); saveT = setTimeout(save, 400);
+    dropUndo();
     clearTimeout(previewT); previewT = setTimeout(() => { renderPreview(); renderBar(); }, 120);
     schedulePDF(900);
     if (activeTab === 'formats') { clearTimeout(formatT); formatT = setTimeout(renderFormat, 300); }
@@ -139,28 +140,51 @@
 
   /* ---------- saving: in this browser (localStorage), never over another tab's newer save ---------- */
   const HAD = 'polyglotcv:had'; // sessionStorage: this tab has read or written a saved document (see the file:// notices)
-  let conflict = false; // another tab saved while this one had unsaved edits, and the person has not chosen yet
-  /** Edits in this tab that are not saved yet. */
-  const dirty = () => saveT != null || JSON.stringify(doc) !== base;
+  /** The other tab's save stamp that the open conflict notice offers a choice against (null: no notice). */
+  let conflict = null;
+  /** A load known to have an empty, throwaway storage area (file://, below): nothing is saved, and the status says so. */
+  let blankLoad = false;
+  let leaving = false; // the person chose to reload and lose their edits: no "Leave site?" question
+  let unreadable = !!rawStored && !C.readable(rawStored); // kept aside (…:unreadable) before the first save replaces it
+  /** Edits in this tab that are not saved yet (json: the document as JSON, when the caller has it). */
+  const dirty = (json) => saveT != null || (json || JSON.stringify(doc)) !== base;
+  const setSaved = (t) => { const n = $('#saved'); if (n.textContent !== t) n.textContent = t; }; // (a live region)
+  const NOT_KEPT = 'Not saved: edits in this load are not kept — reload the page first';
   /** Saves the document, unless another tab saved since this one last read or wrote (its stamp differs): then the
-   *  other tab's version is shown when this tab has nothing unsaved, else the person chooses (showConflict). `force`
-   *  ("Keep mine") writes this tab's version over it. */
-  function save(force) {
+   *  other tab's version is shown when this tab has nothing unsaved, else the person chooses (showConflict).
+   *  `keep` ("Keep mine"): the other save the notice offered; this tab's version is written over that one only, never
+   *  over a save newer than it (then the notice asks again). */
+  function save(keep) {
     clearTimeout(saveT); saveT = null;
+    if (blankLoad) { setSaved(NOT_KEPT); return; }
     try {
       const json = JSON.stringify(doc), now = C.stampOf();
-      if (!force && now && !C.sameStamp(now, stamp)) {
-        if (json === base && !conflict) adoptStored(); else showConflict();
+      if (now && !C.sameStamp(now, stamp) && !(keep && C.sameStamp(now, keep))) {
+        if (keep) showConflict(now, true);
+        else if (json === base && !conflict) adoptStored();
+        else showConflict(now);
         return;
       }
-      if (force || !now || json !== base) {
+      if (keep || !now || json !== base) {
+        if (unreadable) { tryStore(() => localStorage.setItem(C.STORAGE_KEY + ':unreadable', rawStored)); unreadable = false; }
         stamp = C.save(doc, undefined, { rev: (now ? now.rev : 0) + 1, by: TAB }); base = json;
         tryStore(() => sessionStorage.setItem(HAD, '1'));
       }
       localStorage.setItem(ACTIVE, activeCv || '');
       if (conflict) hideConflict();
-      $('#saved').textContent = 'Saved in this browser';
-    } catch (e) { $('#saved').textContent = 'Not saved locally (storage full — a large photo?)'; }
+      setSaved('Saved in this browser');
+    } catch (e) { setSaved('Not saved locally (storage full — a large photo?)'); }
+  }
+  /** Reads the stored stamp again: another tab's newer save is shown when this tab has nothing unsaved, else the
+   *  notice asks. Runs on storage events and whenever the tab comes back (focus, shown, restored from the cache), since
+   *  storage events can be missed. */
+  function recheck() {
+    if (blankLoad) return;
+    const now = tryStore(() => C.stampOf(), null);
+    if (!now || C.sameStamp(now, stamp) || (conflict && C.sameStamp(now, conflict))) return;
+    // the same revision as this tab's own save, by another tab: both saved at once and this tab's save was replaced
+    const race = stamp && stamp.by === TAB && now.rev === stamp.rev;
+    if (race || conflict || dirty()) showConflict(now); else adoptStored();
   }
   /** Shows the stored document (another tab's save) in place of this tab's. */
   function adoptStored() {
@@ -171,35 +195,59 @@
     if (!cvs().some((c) => c.id === activeCv)) activeCv = null;
     hideConflict();
     refreshViews();
-    $('#saved').textContent = 'Updated from another tab';
+    setSaved('Updated from another tab');
   }
-  /** A non-modal notice: another tab saved while this one has unsaved edits. Nothing is saved here until the person
-   *  chooses (edits go on meanwhile). */
-  function showConflict() {
-    conflict = true;
-    $('#saved').textContent = 'Not saved: changed in another tab';
-    if ($('#storage-conflict')) return;
+  const timeOf = (at) => { const d = new Date(at); return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+  /** A non-modal notice: another tab saved (`now`: its stamp) while this one has unsaved edits. Nothing is saved here
+   *  until the person chooses (edits go on meanwhile). `again`: it saved again since the notice was shown. */
+  function showConflict(now, again) {
+    conflict = now;
+    setSaved('Not saved: changed in another tab');
+    const when = timeOf(now.at);
+    const text = [h('b', null, again ? 'Your CVs were changed again in another tab' : 'Your CVs were changed in another tab'), when ? ` (saved at ${when}).` : '.',
+      ' This tab saves nothing until you choose which version to keep.'];
+    const old = $('#storage-conflict');
+    if (old) { old.querySelector('p').replaceChildren(...text); return; }
     $('#notices').append(h('div', { class: 'notice', id: 'storage-conflict' },
-      h('p', { role: 'alert' }, h('b', null, 'Your CVs were changed in another tab.'), ' This tab saves nothing until you choose which version to keep.'),
+      h('p', { role: 'alert' }, text),
       h('div', { class: 'notice-actions' },
-        h('button', { type: 'button', class: 'btn', onclick: () => adoptStored() }, 'Load the other tab’s version'),
-        h('button', { type: 'button', class: 'btn', onclick: () => save(true) }, 'Keep mine'))));
+        h('button', { type: 'button', class: 'btn', onclick: loadTheirs }, 'Load the other tab’s version'),
+        h('button', { type: 'button', class: 'btn', onclick: () => save(conflict) }, 'Keep mine'))));
   }
   function hideConflict() {
-    conflict = false;
+    conflict = null;
     const n = $('#storage-conflict');
     if (n) { const back = n.contains(document.activeElement); n.remove(); if (back) $('#switcher-btn').focus({ preventScroll: true }); }
   }
+  /** "Load the other tab's version": this tab's version is kept for one Undo, until the next edit. */
+  function loadTheirs() {
+    const mine = doc, mineCv = activeCv;
+    adoptStored();
+    dropUndo();
+    const undo = h('button', { type: 'button', class: 'btn', onclick: () => { dropUndo(); doc = mine; activeCv = mineCv; refreshAll(); } }, 'Undo');
+    $('#notices').append(h('div', { class: 'notice', id: 'storage-undo' },
+      h('p', { role: 'status' }, 'Loaded the other tab’s version. Undo brings yours back, until you edit again.'),
+      h('div', { class: 'notice-actions' }, undo, h('button', { type: 'button', class: 'btn ghost', onclick: () => dropUndo(true) }, 'Dismiss'))));
+    undo.focus({ preventScroll: true });
+  }
+  function dropUndo(refocus) {
+    const n = $('#storage-undo');
+    if (n) { n.remove(); if (refocus) $('#switcher-btn').focus({ preventScroll: true }); }
+  }
   window.addEventListener('storage', (e) => {
-    if (e.storageArea !== localStorage || (e.key !== null && e.key !== C.STORAGE_KEY)) return;
-    const now = tryStore(() => C.stampOf(), null);
-    if (!now || C.sameStamp(now, stamp)) return; // removed, or this tab's own save
-    if (conflict || dirty()) showConflict(); else adoptStored();
+    if (e.storageArea === localStorage && (e.key === null || e.key === C.STORAGE_KEY)) recheck();
   });
-  // a pending save is written at once when the page is hidden (another tab, another app, closing on phones) or left
+  window.addEventListener('focus', recheck);
+  window.addEventListener('pageshow', (e) => { if (e.persisted) recheck(); });
+  // a pending save is written at once when the page is hidden (another tab, another app, closing on phones) or left;
+  // during a conflict or in an empty-storage load nothing is written, so leaving with edits asks first
   const flush = () => { if (saveT != null) save(); };
   window.addEventListener('pagehide', flush);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); else recheck(); });
+  window.addEventListener('beforeunload', (e) => {
+    if (leaving || !(conflict || blankLoad) || !dirty()) return;
+    e.preventDefault(); e.returnValue = '';
+  });
   /** Shows the master (null) or a CV. */
   function switchTo(cvId) {
     activeCv = cvId != null && cvs().some((c) => c.id === cvId) ? cvId : null;
@@ -817,15 +865,27 @@
    * plainly, and a quiet hint offers a backup. A load is known to be empty when this tab read or wrote a saved
    * document before (sessionStorage keeps that across these loads) or another open tab answers that it has one
    * (BroadcastChannel); in tests both caught every such load. */
-  let blankLoad = false;
   function blankNotice() {
     if (blankLoad) return;
     blankLoad = true;
+    setSaved(NOT_KEPT);
+    const reload = h('button', { type: 'button', class: 'btn primary', onclick: reloadBlank }, 'Reload page');
     $('#notices').append(h('div', { class: 'notice', id: 'storage-blank' },
       h('p', { role: 'alert' }, h('b', null, 'Your saved CV didn’t load this time.'), ' Chrome, Edge and similar browsers sometimes open a local file with empty storage. Reload the page to get your CV back, before you edit.'),
-      h('div', { class: 'notice-actions' }, h('button', { type: 'button', class: 'btn primary', onclick: () => location.reload() }, 'Reload page'))));
+      h('div', { class: 'notice-actions' }, reload)));
     const w = $('#welcome');
-    if (w && w.open) w.close();
+    if (w && w.open) { w.close(); reload.focus(); }
+  }
+  /** Reload from an empty-storage load: edits made in it are lost, so with edits it asks first. */
+  async function reloadBlank() {
+    if (dirty()) {
+      const a = await ask({ id: 'reload-ask', title: 'Reload and lose your edits?', text: 'Edits made in this tab will be lost: this load didn’t use your saved storage. To keep them, back up everything (or export) first, then reload and import the backup.',
+        buttons: [['backup', 'Back up everything first', 'primary'], ['reload', 'Reload and lose my edits', 'danger']] });
+      if (!a) return;
+      if (a.value === 'backup') { backupAll(); return; }
+    }
+    leaving = true;
+    location.reload();
   }
   if (FILE) {
     if (hadStored) tryStore(() => sessionStorage.setItem(HAD, '1'));

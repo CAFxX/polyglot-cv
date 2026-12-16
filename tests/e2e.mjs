@@ -2087,6 +2087,16 @@ if (process.env.PCV_PAGE) {
   const open = async (ctx, url) => { const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push('storage pageerror: ' + e.message)); await serveFonts(p); await p.goto(url); await p.waitForFunction(() => window.PCV && window.PCV.app); return p; };
   const storedName = (p) => p.evaluate(() => { const r = localStorage.getItem(window.PCV.cvs.STORAGE_KEY); return r ? JSON.parse(r).basics.name : null; });
   const hide = (p) => p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  /** Writes a newer stored document from page p itself (a page gets no storage event for its own writes: as if another
+   *  tab's event were missed). by: the tab named in the stamp; rev: the revision (default: the stored one + 5). */
+  const writeElsewhere = (p, name, by = 'elsewhere', rev = null) => p.evaluate(({ name, by, rev }) => {
+    const K = window.PCV.cvs.STORAGE_KEY, x = JSON.parse(localStorage.getItem(K));
+    x.basics.name = name; x.meta.polyglotcv.stored = { rev: rev == null ? ((x.meta.polyglotcv.stored || {}).rev || 0) + 5 : rev, by, at: new Date().toISOString() };
+    localStorage.setItem(K, JSON.stringify(x));
+  }, { name, by, rev });
+  const visible = (p) => p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  /** Closes p as a person would (beforeunload runs); the type of the dialog it raised, or null. */
+  const closeAsked = async (p) => { let t = null; p.on('dialog', (d) => { t = d.type(); d.accept().catch(() => {}); }); await p.close({ runBeforeUnload: true }); await new Promise((r) => setTimeout(r, 500)); return t; };
   const tap = (p, sel) => p.click(sel, { timeout: 5000 }).catch((e) => console.log('  (could not click ' + sel + ')'));
   const shot = async (p, name, sel) => { try { await (sel ? p.locator(sel) : p).screenshot({ path: join(process.env.STORAGE_SHOTS || out, name) }); } catch (e) { console.log('  (screenshot failed: ' + e.message + ')'); } };
 
@@ -2121,6 +2131,8 @@ if (process.env.PCV_PAGE) {
     const notice = asked ? await a.evaluate(() => { const n = document.querySelector('#storage-conflict'); return { text: n.textContent, buttons: [...n.querySelectorAll('button')].map((x) => [x.textContent, Math.round(x.getBoundingClientRect().height)]), dialog: !!document.querySelector('dialog[open]'), alert: !!n.querySelector('[role=alert]') }; }) : null;
     check(notice && notice.buttons.map((x) => x[0]).join('|') === 'Load the other tab’s version|Keep mine' && !notice.dialog && notice.alert, 'the notice is not modal, is announced and offers both choices: ' + JSON.stringify(notice));
     check(notice && notice.buttons.every((x) => x[1] >= 44), 'its buttons are at least 44 px high: ' + JSON.stringify(notice && notice.buttons));
+    await a.waitForFunction(() => window.PCV.app.master.basics.name === 'Typed In A').catch(() => {});
+    { const n0 = await a.evaluate(() => window.PCV.app.previewPDF.n); await a.waitForFunction((n) => window.PCV.app.previewPDF.n > n, n0, { timeout: 15000 }).catch(() => {}); await a.waitForTimeout(800); }
     await shot(a, 'storage-conflict.png');
     await a.fill('#f-basics-summary', 'More typing in A'); await a.waitForTimeout(700);
     check(await storedName(a) === 'Newer In B', 'edits made while the notice is open are not saved over the other tab’s');
@@ -2138,6 +2150,52 @@ if (process.env.PCV_PAGE) {
     await a.fill('#f-basics-name', 'Stale Save'); await hide(a);
     check(await storedName(a) === 'Written Elsewhere' && await a.locator('#storage-conflict').count() === 1, 'a save checks the stored revision first: no stale overwrite, the notice instead');
     await ctx.close();
+  }
+
+  // 2b. missed storage events, stale "Keep mine", leaving during a conflict, the save race, undo, unreadable data
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true }); await ctx.addInitScript(welcomed);
+    const a = await open(ctx, HTTP);
+    await a.evaluate(() => { window.PCV.app.doc.basics.name = 'Start'; window.PCV.app.refresh(); });
+    await writeElsewhere(a, 'Seen On Visible'); await visible(a);
+    check(await a.evaluate(() => window.PCV.app.master.basics.name) === 'Seen On Visible' && !await a.locator('#storage-conflict').count(), 'a tab shown again reads storage: a newer save is shown at once (no edits here)');
+    await writeElsewhere(a, 'Seen On Focus'); await a.evaluate(() => window.dispatchEvent(new Event('focus')));
+    check(await a.evaluate(() => window.PCV.app.master.basics.name) === 'Seen On Focus', 'so does a tab that gets the focus');
+    const live = await a.evaluate(() => { const n = document.querySelector('#saved'); return [n.getAttribute('role'), n.textContent]; });
+    check(live[0] === 'status' && /another tab/.test(live[1]), 'the status line (a live region) says it was updated from another tab: ' + live.join(' · '));
+    // unsaved edits + a newer save found on focus: asked, with the other save's time
+    await a.fill('#f-basics-name', 'Mine Unsaved');
+    await writeElsewhere(a, 'Theirs One'); await a.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const txt = await a.locator('#storage-conflict').textContent().catch(() => '');
+    check(/saved at \d/.test(txt), 'with unsaved edits the notice appears, and says when the other tab saved: ' + txt);
+    // "Keep mine" re-reads storage: a save newer than the one offered asks again instead of overwriting
+    await writeElsewhere(a, 'Theirs Two');
+    await tap(a, '#storage-conflict button:has-text("Keep mine")');
+    const again = await a.locator('#storage-conflict').textContent().catch(() => '');
+    check(await storedName(a) === 'Theirs Two' && /again/.test(again), '“Keep mine” never overwrites a save newer than the one it was offered against; the notice asks again: ' + again);
+    // leaving during a conflict: asked first, and nothing is written over the newer save
+    check(await closeAsked(a) === 'beforeunload', 'leaving a tab with unsaved edits during a conflict asks first (beforeunload)');
+    const b = await open(ctx, HTTP);
+    check(await b.evaluate(() => window.PCV.app.master.basics.name) === 'Theirs Two', 'and leaving writes nothing over the newer save (pagehide)');
+    // the save race: another tab wrote the same revision this tab just wrote (both saved at once): asked, not replaced
+    await b.evaluate(() => { window.PCV.app.doc.basics.name = 'B Just Saved'; window.PCV.app.refresh(); });
+    const c = await open(ctx, HTTP);
+    const rev = await b.evaluate(() => JSON.parse(localStorage.getItem(window.PCV.cvs.STORAGE_KEY)).meta.polyglotcv.stored.rev);
+    await writeElsewhere(c, 'Racer Same Rev', 'racer', rev);
+    const raced = await b.waitForSelector('#storage-conflict', { timeout: 5000 }).then(() => true, () => false);
+    check(raced && await b.evaluate(() => window.PCV.app.master.basics.name) === 'B Just Saved', 'a save of the same revision by another tab (a race) is not adopted silently over this tab’s save: the notice asks');
+    // "Load the other tab's version" can be undone
+    await tap(b, '#storage-conflict button:has-text("Load the other tab")');
+    check(await b.evaluate(() => window.PCV.app.master.basics.name) === 'Racer Same Rev' && await b.locator('#storage-undo').count() === 1, 'after loading the other tab’s version an Undo is offered');
+    await tap(b, '#storage-undo button:has-text("Undo")');
+    check(await b.evaluate(() => window.PCV.app.master.basics.name) === 'B Just Saved' && await storedName(b) === 'B Just Saved' && !await b.locator('#storage-undo').count(), 'Undo brings this tab’s version back and saves it');
+    await ctx.close();
+    // unreadable stored data is kept aside before the first save replaces it
+    const u = await browser.newContext(); await u.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.setItem('polyglotcv:v2', '{broken'); } } catch (e) { /* */ } });
+    const up = await open(u, HTTP);
+    await up.evaluate(() => { window.PCV.app.doc.basics.name = 'After Broken'; window.PCV.app.refresh(); });
+    check(await up.evaluate(() => localStorage.getItem('polyglotcv:v2:unreadable')) === '{broken' && await storedName(up) === 'After Broken', 'unreadable stored data is copied to polyglotcv:v2:unreadable before it is replaced');
+    await u.close();
   }
 
   // 3. file://: empty storage
@@ -2174,7 +2232,7 @@ if (process.env.PCV_PAGE) {
     }
     // a load that got an empty storage area though this tab had a saved CV (sessionStorage remembers it): say so plainly
     for (const scheme of ['light', 'dark']) {
-      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: scheme });
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: scheme, acceptDownloads: true });
       await ctx.addInitScript(() => { try { sessionStorage.setItem('polyglotcv:had', '1'); } catch (e) { /* */ } });
       const p = await open(ctx, FILE);
       const r = await p.evaluate(() => { const n = document.querySelector('#storage-blank'), b = n && n.querySelector('button'), cs = n && getComputedStyle(n);
@@ -2184,6 +2242,19 @@ if (process.env.PCV_PAGE) {
       check(r && /didn’t load/.test(r.text) && /reload/i.test(r.text) && r.alert && !r.welcome && r.btn && r.btn[1] >= 44, `file://, ${scheme}: a load with empty storage in a tab that had a saved CV says to reload before editing (no welcome over it): ` + JSON.stringify(r));
       check(ratio >= 4.5, `${scheme}: the notice’s text has ${ratio.toFixed(2)}:1 contrast (≥ 4.5)`);
       await shot(p, `storage-blank-${scheme}.png`);
+      if (scheme === 'light') {
+        await p.fill('#f-basics-name', 'Typed In Blank'); await hide(p);
+        const st = await p.evaluate(() => [document.querySelector('#saved').textContent, localStorage.getItem('polyglotcv:v2')]);
+        check(!/Saved in this browser/.test(st[0]) && /not (saved|kept)/i.test(st[0]) && /reload/i.test(st[0]) && st[1] === null, 'in such a load, edits are not saved and the status says so (never “Saved in this browser”): ' + st[0]);
+        await tap(p, '#storage-blank button:has-text("Reload")');
+        const q = await p.evaluate(() => { const d = document.querySelector('dialog[open]'); return d && { text: d.textContent, buttons: [...d.querySelectorAll('button')].map((x) => x.textContent) }; });
+        check(q && /lost/.test(q.text) && q.buttons.some((x) => /Back up everything/.test(x)), 'Reload with edits asks first, says they will be lost and offers Back up everything: ' + JSON.stringify(q));
+        await shot(p, 'storage-blank-reload-ask.png');
+        const dl = p.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+        await tap(p, 'dialog[open] button:has-text("Back up everything")');
+        check(!!await dl && await p.evaluate(() => window.PCV.app.master.basics.name) === 'Typed In Blank', '“Back up everything first” saves a backup and stays');
+        check(await closeAsked(p) === 'beforeunload', 'leaving such a load with edits asks first (beforeunload)');
+      }
       await ctx.close();
     }
     {
@@ -2199,6 +2270,7 @@ if (process.env.PCV_PAGE) {
       const k = await open(ctx, FILE);
       await k.evaluate(() => { window.PCV.app.doc.basics.name = 'Kept Elsewhere'; window.PCV.app.refresh(); });
       const p = await ctx.newPage();
+      await p.addInitScript(() => { try { localStorage.removeItem('polyglotcv:welcomed'); } catch (e) { /* */ } }); // the welcome opens
       await p.addInitScript(() => { // this tab's storage looks empty, as in a blank load
         const get = Storage.prototype.getItem;
         Storage.prototype.getItem = function (key) { return this === window.localStorage && key === 'polyglotcv:v2' ? null : get.call(this, key); };
@@ -2206,9 +2278,13 @@ if (process.env.PCV_PAGE) {
       await p.goto(FILE); await p.waitForFunction(() => window.PCV && window.PCV.app);
       const seen = await p.waitForSelector('#storage-blank', { timeout: 5000 }).then(() => true, () => false);
       check(seen, 'file://: a tab with empty storage learns from another open tab that a CV is saved, and says to reload');
+      const f = await p.evaluate(() => [document.querySelector('#welcome').open, document.activeElement && (document.activeElement.tagName === 'BUTTON' ? document.activeElement.textContent : document.activeElement.tagName)]);
+      check(!f[0] && f[1] === 'Reload page', 'it closes the welcome and moves the focus to Reload page: ' + JSON.stringify(f));
       const fresh = await open(ctx, FILE);
       await fresh.waitForTimeout(1000);
-      check(!await fresh.locator('#storage-blank').count(), 'a tab that reads the saved CV shows no notice');
+      // (Chromium may give this load an empty area too, for real: then the notice is right)
+      const [has, noticed] = [await fresh.evaluate(() => !!localStorage.getItem('polyglotcv:v2')), await fresh.locator('#storage-blank').count() > 0];
+      check(has !== noticed, `a tab that reads the saved CV shows no notice (stored CV seen: ${has}, notice: ${noticed})`);
       await ctx.close();
     }
   }
