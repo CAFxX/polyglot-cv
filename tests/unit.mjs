@@ -2517,6 +2517,28 @@ test('hResume skills and interests group like the PDF/Markdown: plain runs inlin
   eq(back.interests.map((i) => ({ name: i.name, keywords: i.keywords || [] })), m.interests.map((i) => ({ name: i.name, keywords: i.keywords || [] })), 'interests round-trip');
 });
 
+test('hResume: Japanese shokumu layout joins plain skills with 、 (lossless re-import); rows and sections never glue in textContent', () => {
+  const F = PCV.formats;
+  const m = PCV.model.empty();
+  m.meta.polyglotcv.layout = 'jp-shokumu';
+  m.skills = [{ name: 'Alpha' }, { name: 'Be · ta' }, { name: 'Delta', level: 'Expert', keywords: ['k1'] }, { name: 'Zeta' }];
+  m.languages = [{ language: 'English', fluency: 'C1' }, { language: 'French', fluency: 'B1' }];
+  m.work = [{ name: 'Org', position: 'Dev', startDate: '2020-01' }, { name: 'Org2', position: 'Lead', startDate: '2021-01' }];
+  const html = F.hresume.export(m).replace(/<script[\s\S]*?<\/script>/g, '');
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const lis = Array.from(doc.querySelector('[data-section="skills"]').querySelectorAll('li')).map((li) => li.textContent.replace(/\s+/g, ' ').trim());
+  eq(lis, ['Alpha、Be · ta', 'Delta Expert k1', 'Zeta']);
+  eq(F.hresume.import(html).skills.map((k) => k.name), ['Alpha', 'Be · ta', 'Delta', 'Zeta'], 'round-trip with 、');
+  m.meta.polyglotcv.layout = 'default';
+  const d2 = new DOMParser().parseFromString(F.hresume.export(m), 'text/html');
+  eq(d2.querySelector('[data-section="skills"] li').textContent.trim(), 'Alpha · Be · ta', 'other layouts keep the middle dot');
+  // adjacent rows / sections are separated by whitespace in the source
+  const tc = doc.querySelector('.h-resume').textContent;
+  assert(!/Expertk1|k1Zeta|ExpertZeta/.test(tc) && /Zeta\s/.test(tc) === true, 'skill rows not glued');
+  assert(!/English\s*C1French|C1French/.test(tc), 'language rows not glued: ' + tc.slice(0, 0));
+  assert(Array.from(doc.querySelectorAll('section')).every((sec) => !sec.nextSibling || /^\s/.test(sec.nextSibling.textContent || ' ')), 'sections separated');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {

@@ -70,27 +70,28 @@
   /** Skills / interests as the PDF and Markdown print them (U.skillRuns): consecutive names alone are ONE line, "A · B · C"
    *  (each name still its own mf2 property, so parsers and re-import see them one by one); a name with a level or
    *  keywords keeps its own row. Keywords are individual spans for the same reason. */
-  function skillList(arr, cls) {
+  function skillList(arr, cls, sep = ' · ') {
     const runs = U.skillRuns(arr);
     const name = (k) => `<span class="${cls}">${e(k.name)}</span>`;
     const kws = (k) => (k.keywords && k.keywords.length ? ` <span class="pcv-kws">${k.keywords.map((w) => `<span class="pcv-kw">${e(w)}</span>`).join(' · ')}</span>` : '');
     return runs.length ? `<ul class="pcv-rows">${runs.map((r) => (r.plain
-      ? `<li class="pcv-run">${r.items.map(name).join(' · ')}</li>`
-      : r.items.map((k) => `<li>${name(k)}${k.level ? ` <span class="pcv-level">${e(k.level)}</span>` : ''}${kws(k)}</li>`).join(''))).join('')}</ul>` : '';
+      ? `<li class="pcv-run">${r.items.map(name).join(sep)}</li>`
+      : r.items.map((k) => `<li>${name(k)}${k.level ? ` <span class="pcv-level">${e(k.level)}</span>` : ''}${kws(k)}</li>`).join('\n'))).join('\n')}</ul>` : '';
   }
 
-  function section(key, m, L, locale) {
+  function section(key, m, L, locale, s = {}) {
+    const sep = s.layout === 'jp-shokumu' ? '、' : ' · '; // as that layout's PDF/DOCX/Markdown print a plain skill run
     const b = m.basics || {};
     const h = (L[key] || key);
-    const wrap = (inner, cls = '') => (inner ? `<section class="pcv-section ${cls}" data-section="${key}"><h2>${e(h)}</h2>${inner}</section>` : '');
+    const wrap = (inner, cls = '') => (inner ? `<section class="pcv-section ${cls}" data-section="${key}"><h2>${e(h)}</h2>\n${inner}</section>` : '');
     const arr = m[key] || [];
     switch (key) {
       case 'summary': return wrap(b.summary ? `<div class="p-summary summary">${rich(b.summary)}</div>` : '');
-      case 'work': case 'volunteer': case 'education': case 'projects': return wrap(arr.map((it) => entry(key, it, locale, L)).join(''));
-      case 'certificates': case 'awards': case 'publications': return wrap(arr.map((it) => simple(key, it, locale, L)).join(''));
-      case 'skills': return wrap(skillList(arr, 'p-skill skill'));
-      case 'languages': return wrap(arr.length ? `<ul class="pcv-rows">${arr.map((l) => `<li class="pcv-lang"${l.code ? ` lang="${e(l.code)}"` : ''}><span class="pcv-langname">${e(l.language || '')}</span>${l.native ? ` <span class="pcv-level">${e(L.native)}</span>` : l.fluency ? ` <span class="pcv-level">${e(l.fluency)}</span>` : ''}${cefrLine(l.cefr, L)}</li>`).join('')}</ul>` : '');
-      case 'interests': return wrap(skillList(arr, 'pcv-interest'));
+      case 'work': case 'volunteer': case 'education': case 'projects': return wrap(arr.map((it) => entry(key, it, locale, L)).join('\n'));
+      case 'certificates': case 'awards': case 'publications': return wrap(arr.map((it) => simple(key, it, locale, L)).join('\n'));
+      case 'skills': return wrap(skillList(arr, 'p-skill skill', sep));
+      case 'languages': return wrap(arr.length ? `<ul class="pcv-rows">${arr.map((l) => `<li class="pcv-lang"${l.code ? ` lang="${e(l.code)}"` : ''}><span class="pcv-langname">${e(l.language || '')}</span>${l.native ? ` <span class="pcv-level">${e(L.native)}</span>` : l.fluency ? ` <span class="pcv-level">${e(l.fluency)}</span>` : ''}${cefrLine(l.cefr, L)}</li>`).join('\n')}</ul>` : '');
+      case 'interests': return wrap(skillList(arr, 'pcv-interest', sep));
       case 'references': return wrap(arr.map((r) => `<blockquote class="pcv-ref">${rich(r.reference)}<footer>— ${e(r.name || '')}</footer></blockquote>`).join(''));
       default: return '';
     }
@@ -123,7 +124,7 @@
       ${b.altName ? `<p class="pcv-alt">${e(b.altName)}</p>` : ''}
       ${b.label || b.pronouns ? `<p class="pcv-label">${b.label ? `<span class="p-job-title title">${e(b.label)}</span>` : ''}${b.pronouns ? ` <span class="pcv-pronouns">(${e(b.pronouns)})</span>` : ''}</p>` : ''}
       ${contact ? `<ul class="pcv-contact">${contact}</ul>` : ''}</div></header>`;
-    const body = s.order.filter((k) => !(s.hidden || []).includes(k)).map((k) => section(k, m, L, locale)).join('');
+    const body = s.order.filter((k) => !(s.hidden || []).includes(k)).map((k) => section(k, m, L, locale, s)).join('\n');
     return `<article class="h-resume hresume pcv-resume"${s.locale ? ` lang="${e(s.locale)}"` : ''} dir="${dir}" style="--accent:${e(s.accent || '#1f5f6b')}">
 <data class="p-name" value="${e(M.displayName(b) + (b.label ? ' — ' + b.label : ''))}"></data>
 ${header}${body}</article>`;
