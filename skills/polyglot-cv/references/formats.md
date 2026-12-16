@@ -21,6 +21,10 @@
 - The PDF is tagged (headings, sections, lists, form grids as tables, the photo as a figure with alternative text, links;
   decoration and page numbers are artifacts) and its text is drawn in reading order with real spaces, so résumé
   parsers read it whole with or without the tags.
+- A phone number is a link wherever a document prints it (PDF, Word document, Markdown, hResume; every layout, the
+  履歴書's and 이력서's boxes too): its text as written, the link its RFC 3966 `tel:` URI — "+44 20 7946 0000 ext. 12" →
+  `tel:+442079460000;ext=12`; a national number keeps its digits (`tel:02079460000`; no country code is guessed); labels
+  and notes around the number are left out, any script's digits are read; text with nothing dialable gets no link.
 - Every file names the app version: JSON Resume `meta.polyglotcv.generator`, HR Open `documentId.schemeVersionId`,
   Europass an XML comment, JSON-LD `jr:meta`, HTML `<meta name="generator">`, PDF Creator / `xmp:CreatorTool`,
   DOCX `docProps/app.xml` `Application` and the `Generator` custom property, Markdown its last line

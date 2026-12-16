@@ -68,7 +68,7 @@
       : [...(b.birthDate ? [sp(b.birthDate, VAL)] : []), { tab: true }, { tab: true }, ja(T_.born[0], LBL), { tab: true }, { tab: true }, ja(T_.born[1], LBL), { tab: true }, { tab: true }, ja(T_.born[2], LBL), { tab: true }, ja(T_.born[3], LBL), { tab: true }, { tab: true }, ja(T_.born[4], LBL)];
     const addrRows = (label, data, note, last) => {
       const phone = [para([ja(T_.phone, LBL)], { exact: 15, ind: { start: mm(158.2 - 155.55) } }),
-        data.phone ? para([sp(data.phone, fit(data.phone, VAL, mm(33), 1, 0.6))], { exact: 16, ind: { start: mm(157 - 155.55) } }) : para([], { exact: 16 }),
+        data.phone ? para([sp(data.phone, PCV.util.telStyle(fit(data.phone, VAL, mm(33), 1, 0.6), data.phone))], { exact: 16, ind: { start: mm(157 - 155.55) } }) : para([], { exact: 16 }),
         ...(data.email ? d.lines(data.email, fit(data.email, st('serif', 8.5, INK), mm(33), 2, 0.7), { bidi: false, exact: 10.2, ind: { start: mm(157 - 155.55) } }) : [])];
       const rd = data.addressReading ? fit(data.addressReading, st('serif', 9, INK), mm(154 - 38), 1, 0.6) : null;
       const addr = data.address ? fit(data.address.split('\n').sort((a, c) => c.length - a.length)[0], st('serif', 12, INK), mm(154 - 22), 1, 0.6) : null;

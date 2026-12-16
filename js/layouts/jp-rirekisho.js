@@ -159,7 +159,7 @@
       kv(() => { put(p1, label, 20.3, 90.3 + o, LBL); put(p1, T_.postal, 37.3, 90.3 + o, LBL); if (note) put(p1, note, 155.0, 90.0 + o, SMALL, 'end'); },
         (data.postalCode || data.address) && (() => { put(p1, data.postalCode, 41.8, 90.3 + o, LBL); box(p1, data.address, 22, 154, 91.8 + o, 103.3 + o, st('serif', 12, INK), { minScale: 0.6, lead: 1.25 }); }));
       kv(() => put(p1, T_.phone, 158.2, 85.1 + o, LBL), (data.phone || data.email) && (() => {
-        box(p1, data.phone, 157, 190, 86.8 + o, 92.6 + o, VAL, { valign: 'middle', maxLines: 1, minScale: 0.6 });
+        box(p1, data.phone, 157, 190, 86.8 + o, 92.6 + o, PCV.util.telStyle(VAL, data.phone), { valign: 'middle', maxLines: 1, minScale: 0.6 });
         box(p1, data.email, 157, 190, 93.0 + o, 103.2 + o, st('serif', 8.5, INK), { minScale: 0.7, lead: 1.2 });
       }));
     };

@@ -65,7 +65,7 @@
     const addr = [...U.lines(loc.address), [loc.postalCode, loc.city].filter((v) => v && !String(loc.address || '').includes(v)).join(' '), loc.countryCode && loc.countryCode !== 'DE' ? U.displayName('region', loc.countryCode, 'de') : ''].filter(Boolean).join('\n');
     const nat = (b.nationalities || []).map((c) => (/^[A-Za-z]{2}$/.test(c) ? U.displayName('region', c.toUpperCase(), 'de') || c : c)).join(', ');
     const pe = (label, text, style = BODY) => (text ? entry(label, [R(text, style)], { label: true }) : null);
-    section('personal', [pe(T_.name, M.displayName(b), BOLD), pe(T_.address, addr), pe(T_.phone, b.phone && '‎' + b.phone), pe(T_.email, b.email), pe(T_.web, b.url && d.bare(b.url)),
+    section('personal', [pe(T_.name, M.displayName(b), BOLD), pe(T_.address, addr), pe(T_.phone, b.phone && '‎' + b.phone, U.telStyle(BODY, b.phone)), pe(T_.email, b.email), pe(T_.web, b.url && d.bare(b.url)),
       pe(T_.born, b.birthDate && dmy(b.birthDate)), pe(T_.nationality, nat)]);
     if (photo) { // a borderless table: the title and the personal data, then the photo (an inline picture)
       const r = photo.h / photo.w, h = Math.min(mm(35) * r, mm(45)), w = h / r;

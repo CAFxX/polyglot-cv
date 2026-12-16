@@ -27,6 +27,8 @@
    * from the person's text), and Doc.text() decides per line. So "C++, R&D, 50 % – $90,000" stays as it is, and
    * "*a* _b_ `c` ~d~ $e$" is escaped. Everything that means something on its own is always escaped. */
   const PAIRS = '*_`~$', MARK = '\ufdd0\ufdd1\ufdd2\ufdd3\ufdd4', LB = '\ufdd5', RB = '\ufdd6';
+  /** The phone numbers of the CV being built ([{ text, link }], U.telLinks): esc() links them wherever they are printed. */
+  let PHONES = [];
   /** Inline text: one line (line breaks and tabs become spaces), every Markdown-significant character escaped. Leading
    *  and trailing spaces are dropped (4 spaces would start a code block, 2 at the end a hard break).
    *  o.start: also what means something at the start of a line (default true); o.cell: in a table cell ("|"). */
@@ -35,7 +37,7 @@
     const all = String(text == null ? '' : text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufdd0-\ufdef]/g, '').replace(/[\r\n\t]+/g, ' ').trim();
     // a web address in the text is written as an autolink (<https://…>): renderers read nothing inside one, so it needs no
     // escapes, which some (pandoc) would otherwise keep in the address or cut it at
-    const parts = urlSplit(all).map((x, i) => (i % 2 ? `<${x}>` : x.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\') // a backslash that would escape what follows, or break the line
+    const plain = (x) => x.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\') // a backslash that would escape what follows, or break the line
       .replace(/</g, '\\<') // HTML, autolinks
       .replace(/\[/g, LB).replace(/\]/g, RB) // links, images, footnotes, task lists: decided per line (resolve)
       .replace(cell ? /\|/g : /(?!)/g, '\\|') // table cells
@@ -43,7 +45,10 @@
       .replace(/(^|\s)#/g, '$1\\#') // headings, closing sequences, tags
       .replace(/==/g, '\\=\\=').replace(/%%/g, '\\%\\%') // highlights, comments (Obsidian)
       .replace(/(^|\s)(:)(?=[a-z0-9_+-]+:)/gi, '$1\\$2') // :shortcode: emoji
-      .replace(/[*_`~$]/g, (c) => MARK[PAIRS.indexOf(c)])));
+      .replace(/[*_`~$]/g, (c) => MARK[PAIRS.indexOf(c)]);
+    // a phone number of the CV (PHONES, set while a file is built) is a link to its tel: URI, its text as written
+    const parts = U.linkSpans({ text: all, links: PHONES }).map((sp) => (sp.link ? `[${plain(sp.text)}](${dest(sp.link)})`
+      : urlSplit(sp.text).map((x, i) => (i % 2 ? `<${x}>` : plain(x))).join('')));
     const s = parts.join('');
     return start ? lead(s) : s;
   }
@@ -497,8 +502,9 @@
     const m = U.clean(U.deepCopy(model)) || {};
     const s = M.settings(model), L = PCV.i18n.labels(model), locale = s.locale || 'en';
     const id = LAYOUTS[opts.layout || s.layout] ? (opts.layout || s.layout) : 'default';
-    const md = new Doc();
-    LAYOUTS[id](md, { m, b: m.basics || {}, s: Object.assign({ order: M.defaults().order }, s), L, locale });
+    const md = new Doc(), b = m.basics || {};
+    PHONES = U.telLinks(b.phone, (b.contactAddress || {}).phone, ...(m.work || []).map((w) => (w.supervisor || {}).phone));
+    try { LAYOUTS[id](md, { m, b, s: Object.assign({ order: M.defaults().order }, s), L, locale }); } finally { PHONES = []; }
     // The photo (a data URL, often 100 KB) travels in resume.json only, the block import reads: once, not five times
     const data = opts.data || model, photo = !!(data.basics && data.basics.image);
     const noPhoto = photo ? Object.assign(U.deepCopy(data), { basics: Object.assign(U.deepCopy(data.basics), { image: undefined }) }) : data;

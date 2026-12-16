@@ -107,9 +107,10 @@
       while (ls.some((l) => l.cut) && k > 0.76) { k -= 0.05; ls = lay(text, style, w, k, form); }
       return ls.some((l) => l.cut) ? lay(text, style, w, 1, form) : ls;
     };
-    /** cells: [{ w (HWP units), text, label (bold, shaded, centred), head (centred), align, small }]; min height in HWP units. */
+    /** cells: [{ w (HWP units), text, label (bold, shaded, centred), head (centred), align, small, tel (a phone number in the
+     *  text: a tel: link) }]; min height in HWP units. */
     const row = (cells, min = 2040) => {
-      const ls = cells.map((c) => cellLay(c.text, c.label ? LBL : c.small ? SMALL : VAL, c.w * K - 2 * PX, c.label || c.head));
+      const ls = cells.map((c) => { const sty = c.label ? LBL : c.small ? SMALL : VAL; return cellLay(c.text, c.tel ? U.telStyle(sty, c.tel) : sty, c.w * K - 2 * PX, c.label || c.head); });
       return { cells, ls, h: Math.max(min * K, ...ls.map((l) => sum(l.map((x) => ({ h: x.height }))) + 2 * PY)) };
     };
     const head = (cols, labels, min = 2040) => Object.assign(row(cols.map((w, i) => ({ w, text: labels[i], head: true })), min), { header: true });
@@ -220,7 +221,7 @@
     ]));
     drawBlock(kindPage, kindTop, kind, kind.body, kindH);
     place(block(T_.contact, 6018, [], [
-      row([{ w: 9591, text: T_.phoneLabel, head: true }, { w: 10990, text: `${T_.tel} ${isMobile ? '' : '‎' + phone}` }, { w: 15754, text: `${T_.mobile} ${isMobile ? '‎' + phone : ''}` }]),
+      row([{ w: 9591, text: T_.phoneLabel, head: true }, { w: 10990, text: `${T_.tel} ${isMobile ? '' : '‎' + phone}`, tel: isMobile ? '' : phone }, { w: 15754, text: `${T_.mobile} ${isMobile ? '‎' + phone : ''}`, tel: isMobile ? phone : '' }]),
       row([{ w: 9591, text: T_.email, head: true }, { w: 26744, text: b.email ? '‎' + b.email : '' }]),
     ]));
     gap(807);

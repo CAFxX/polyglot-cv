@@ -93,7 +93,7 @@
     const pbox = { x0: cbox.x0, x1: cbox.x1 - (photo ? photoW + mm(6) : 0) };
     if (photo) ruleEnd = pbox.x1;
     const pe = (label, text, style = BODY) => (text ? entry(label, rowsOf(text, style, pbox), { row: true }) : null);
-    section('personal', [pe(T_.name, M.displayName(b), BOLD), pe(T_.address, addr), pe(T_.phone, b.phone && '‎' + b.phone), pe(T_.email, b.email), pe(T_.web, b.url && ctx.bare(b.url)),
+    section('personal', [pe(T_.name, M.displayName(b), BOLD), pe(T_.address, addr), pe(T_.phone, b.phone && '‎' + b.phone, U.telStyle(BODY, b.phone)), pe(T_.email, b.email), pe(T_.web, b.url && ctx.bare(b.url)),
       pe(T_.born, b.birthDate && dmy(b.birthDate)), pe(T_.nationality, nat)], { table: true });
     if (photo) {
       const pg = ctx.pages[0], r = photo.height / photo.width, w = photoW, h = Math.min(w * r, mm(45));

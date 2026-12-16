@@ -56,7 +56,7 @@
     f.newPage();
     f.rows([{ h: 34, draw: (pg, top) => tag.el('H1', JA, () => ctx.textBox(pg, [Object.assign({ text: T_.title }, st('serifSemi', 18, INK), { tracking: 6 })], { x0, x1, top }, { align: 'center', lead: 1.3 })) }]);
     const right = (text, style) => ({ h: 15, draw: (pg, top) => tag.el('P', null, () => ctx.textBox(pg, text, { x0, x1, top }, { style, align: 'end', lead: 1.4 })) });
-    f.rows([right(JP.dateText(date, cal), BODY), right(M.displayName(b), BODY), ...([b.phone, b.email].some(Boolean) ? [right([b.phone, b.email].filter(Boolean).map((t) => '‎' + t).join('　'), BODY)] : [])]);
+    f.rows([right(JP.dateText(date, cal), BODY), right(M.displayName(b), BODY), ...([b.phone, b.email].some(Boolean) ? [right([b.phone, b.email].filter(Boolean).map((t) => '‎' + t).join('　'), U.telStyle(BODY, b.phone))] : [])]);
 
     const ib = { x0: x0 + 4, x1: x1 - 4 };
     const app = b.application || {};

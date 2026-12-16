@@ -39,7 +39,7 @@
     const status = [app.citizenship && `${T_.citizenship}: ${app.citizenship}`, app.veteransPreference && `${T_.veterans}: ${app.veteransPreference}`, app.federalStatus && `${T_.federalStatus}: ${app.federalStatus}`].filter(Boolean);
     const job = [app.position && `${T_.position}: ${app.position}`, app.announcementNumber && `${T_.announcement}: ${app.announcementNumber}`].filter(Boolean);
     if (M.displayName(b)) out.push(d.p([Object.assign({ text: M.displayName(b) }, NAME)], { heading: 1, line: line(14, 1.25) }));
-    out.push(...textRows(contact.join('  |  '), BODY), ...textRows(status.join('  |  '), BODY), ...textRows(job.join('  |  '), BODY));
+    out.push(...textRows(contact.join('  |  '), U.telStyle(BODY, b.phone)), ...textRows(status.join('  |  '), BODY), ...textRows(job.join('  |  '), BODY));
 
     const cmp = (a, c) => { const p = U.parseDate(a), q = U.parseDate(c); if (!p || !q) return p ? -1 : q ? 1 : 0; return p.y - q.y || (p.m || 0) - (q.m || 0); };
     const newest = (list, k1, k2) => (list || []).slice().sort((a, c) => cmp(c[k2] || '9999', a[k2] || '9999') || cmp(c[k1], a[k1]));
@@ -53,7 +53,7 @@
         (sup.name || sup.phone) && `${T_.supervisor}: ${[sup.name, sup.phone].filter(Boolean).join(', ')}${sup.mayContact != null && sup.mayContact !== '' ? `; ${T_.mayContact}: ${sup.mayContact === true || sup.mayContact === 'yes' ? T_.yes : T_.no}` : ''}`].filter(Boolean).join('  |  ');
       const sum = textRows(w.summary, BODY);
       if (sum.length) sum[0] = d.before(sum[0], 2);
-      return [split(title, range(w.startDate, w.endDate), BOLD, META, { p: { heading: 3 } }), ...(org || hours ? [split(org, hours, BODY, META, { rlang: EN })] : []), ...textRows(meta, BODY, { keepNext: true }), ...sum, ...bullets(w.highlights)];
+      return [split(title, range(w.startDate, w.endDate), BOLD, META, { p: { heading: 3 } }), ...(org || hours ? [split(org, hours, BODY, META, { rlang: EN })] : []), ...textRows(meta, U.telStyle(BODY, sup.phone), { keepNext: true }), ...sum, ...bullets(w.highlights)];
     }));
     section('education', newest(m.education, 'startDate', 'endDate').map((e) => {
       const first = U.paragraphs(e.summary)[0] || '';
