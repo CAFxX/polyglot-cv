@@ -2331,6 +2331,48 @@ test('markdown: every layout renders the same sections as its PDF, in its order,
   eq(heads(md.build(PCV.model.sample('de'), { layout: 'de-lebenslauf' }).text)[0], '# Lebenslauf');
   eq(heads(md.build(PCV.model.sample('ko'), { layout: 'kr-standard' }).text)[0], '# 응시원서[이력서 포함]', '이력서: the form’s title (brackets that make no link stay as they are)');
 });
+test('markdown: no line of the person’s text starts a block — thematic breaks, setext underlines, lists, quotes, fences, HTML', () => {
+  const md = PCV.markdown, BLOCK = ['---', '-- --', '----', '- - -', '-', '***', '* * *', '___', '_ _ _', '===', '=', '+', '*', '~~~', '```', '> q', '# h', '1. x', '1) x', '<div>x</div>', '- [ ] x'];
+  const mb = PCV.model.sample('en'); mb.work[0].highlights = BLOCK; mb.basics.summary = BLOCK.join('\n'); mb.meta.polyglotcv.layout = 'us-federal';
+  const lines = md.build(mb, { embed: false }).text.split('\n');
+  const ok = (l) => /^\\/.test(l) || /^1\\[.)]/.test(l);
+  for (const t of BLOCK) {
+    const item = lines.find((l) => l.startsWith('- ') && l.slice(2).replace(/\\/g, '') === t), para = lines.find((l) => l.replace(/\\/g, '') === t && !l.startsWith('- '));
+    assert(item && ok(item.slice(2)), 'list item escaped at its start: ' + JSON.stringify(t) + ' → ' + JSON.stringify(item));
+    assert(para && ok(para), 'paragraph escaped at its start: ' + JSON.stringify(t) + ' → ' + JSON.stringify(para));
+  }
+  const m = PCV.model.sample('en'); m.work[0].highlights = ['---', '-- --', '=']; m.meta.polyglotcv.layout = 'us-federal'; m.basics.summary = 'a\n---\n==\n=';
+  const text = md.build(m, { embed: false }).text;
+  assert(text.includes('\n- \\---\n') && text.includes('\n- \\-- --\n') && text.includes('\n- \\=\n'), 'list items: ' + text.split('\n').filter((l) => /^- \\/.test(l)).join(' | '));
+  assert(/\n\n\\---\n\n/.test(text) && /\n\n\\=\n\n/.test(text), 'paragraphs');
+});
+test('markdown: "[ // ]" (any spacing) cannot become a link to the generator line', () => {
+  const t = PCV.markdown.build({ basics: { name: 'a [ // ] b [//  ] c', summary: 'x' }, meta: { polyglotcv: { locale: 'en' } } }, { embed: false }).text.split('\n')[0];
+  eq(t, '# a \\[ // \\] b \\[//  \\] c');
+});
+test('markdown: a web address in the text is an autolink, written without escapes', () => {
+  const md = PCV.markdown;
+  eq(md.esc('see https://example.com/a_b_c_ (https://x.example/p?q=*1*).'), 'see <https://example.com/a_b_c_> (<https://x.example/p?q=*1*>).');
+  eq(md.esc('a_b https://e.example/_x_ c_d'), 'a\ufdd1b <https://e.example/_x_> c\ufdd1d', 'underscores outside it still count as pairs');
+});
+test('markdown: detect() knows the data block line without a heading or a file name', () => {
+  const md = PCV.markdown;
+  assert(md.detect('Some text\n\n```json resume.json\n{}\n```\n', ''), 'a data block line');
+  assert(md.detect('x', 'cv.markdown') && md.detect('x', 'CV.MD'), 'the file name');
+});
+test('markdown: the photo travels in resume.json only; the other blocks leave it out and the end note says so', () => {
+  const md = PCV.markdown, m = PCV.model.sample('en'), img = 'data:image/png;base64,' + 'QUJD'.repeat(5000);
+  m.basics.image = img;
+  const r = md.build(m), files = md.extract(r.text), count = r.text.split(img).length - 1;
+  eq(count, 1, 'the photo once');
+  assert(files.find((f) => f.name === 'resume.json').data.includes(img), 'in resume.json');
+  assert(files.filter((f) => f.name !== 'resume.json').every((f) => !f.data.includes('QUJDQUJD')), 'not in the others');
+  assert(/photo kept in resume\.json only/.test(r.text.split('```')[0]), 'the end note says so');
+  const attPdf = PCV.pdf.attachmentsFor(m);
+  assert(attPdf.filter((f) => f.data.includes('QUJDQUJD')).length >= 3, 'the PDF/DOCX attachments are unchanged');
+  m.basics.image = '';
+  assert(!/photo kept/.test(md.build(m).text), 'no photo, no remark');
+});
 test('embedData: the export choice is kept with the document (backups too) and never in a CV export', () => {
   const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en'));
   doc.meta.polyglotcv.embedData = false;

@@ -755,11 +755,39 @@ const nodataPdfs = [];
     if (pandoc) renders.push(['pandoc', pandocHtml(f)]);
     for (const [label, html] of renders) {
       const tags = tagsOf(html), all = norm(textOf(html));
-      const links = [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map((x) => unent(x[1])).filter((u) => !/example\.(org|com|net)|\.example/.test(u) || /a_b_c|x\.png/.test(u));
+      // (links of the sample's contact line aside, the only links are web addresses written as such: their text is the address)
+      const links = [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((x) => [unent(x[1]), unent(x[2].replace(/<[^>]+>/g, ''))])
+        .filter(([u, t]) => !/example\.(org|com|net)|\.example/.test(u) || /x\.png/.test(u) || (/a_b_c/.test(u) && t !== u)).map(([u]) => u);
       const missing = layout === 'default' ? ADV.map(norm).filter((a) => !all.includes(a)) : [ADV[0], ADV[2], ADV[3]].filter((a) => !['jp-rirekisho', 'kr-standard'].includes(layout) || a !== ADV[3]).map(norm).filter((a) => !all.includes(a));
       check(tags.every((t) => ALLOWED.has(t) || (label === 'pandoc' && t === 'span')) && !links.length && !missing.length, `adversarial text, ${layout} (${label}): prints as written, no emphasis, code, strikethrough, math, HTML or links of its own (${tags.join(' ')})` + (missing.length ? ' — missing: ' + missing.slice(0, 4).join(' ‖ ') : '') + (links.length ? ' — links: ' + links.join(' ') : ''));
     }
   }
+  // Block starts: a line of the person's text that CommonMark would read as a block of its own (thematic break, setext
+  // underline, list item, quote, heading, fence, HTML) gives the same structure as plain words in its place
+  const BLOCK = ['---', '-- --', '----', '- - -', '-', '***', '* * *', '___', '_ _ _', '===', '=', '+', '*', '~~~', '```', '> q', '# h', '1. x', '1) x', '<div>x</div>', '- [ ] x', '[x]: https://a.example', '[ // ]'];
+  const blocks = await page.evaluate((BLOCK) => {
+    const { PCV } = window, out = {};
+    for (const layout of ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard']) {
+      const make = (list) => { const m = PCV.model.sample('en'); m.work[0].highlights = list; m.basics.summary = list.join('\n'); m.basics.application = { motivation: list.join('\n'), selfPR: list.join('\n') }; m.meta.polyglotcv.layout = layout; return PCV.markdown.build(m, { layout }).text; };
+      out[layout] = [make(BLOCK), make(BLOCK.map((x, i) => 'w' + i))];
+    }
+    return out;
+  }, BLOCK);
+  const structure = (html) => [...html.matchAll(/<(\/?[a-z][a-z0-9]*)\b/g)].map((x) => x[1]).filter((t) => !/^\/?(span|a)$/.test(t)).join(' ');
+  for (const [layout, [adv, plain]] of Object.entries(blocks)) {
+    const fa = join(dir, 'blocks-' + layout + '.md'), fb = join(dir, 'blocks-plain-' + layout + '.md'); writeFileSync(fa, adv); writeFileSync(fb, plain);
+    const renders = [];
+    if (mdGfm) renders.push(['markdown-it', (t) => mdGfm.render(t)], ['CommonMark', (t) => mdCm.render(t)]);
+    if (pandoc) renders.push(['pandoc', (t, f) => pandocHtml(f)]);
+    for (const [label, render] of renders) {
+      const a = render(adv, fa), b = render(plain, fb), ta = norm(textOf(a));
+      const missing = BLOCK.filter((x) => !ta.includes(norm(x)));
+      check(structure(a) === structure(b) && !missing.length, `block starts in the person's text, ${layout} (${label}): the same structure as plain words, every line printed as written` + (structure(a) === structure(b) ? '' : ' — structure differs') + (missing.length ? ' — missing: ' + missing.join(' ‖ ') : ''));
+    }
+  }
+  const mf = JSON.parse(readFileSync(join(root, 'manifest.webmanifest'), 'utf8'));
+  check(JSON.stringify(mf.file_handlers[0].accept['text/markdown']) === '[".md",".markdown"]' && mf.share_target.params.files[0].accept.includes('.markdown'), 'the installed app opens .md and .markdown files (file handlers, share target)');
+
   // fences: a file with backtick runs of every length (and a line that looks like a fence) cannot close its block
   const fenced = await page.evaluate(() => { const t = 'a ` b `` c ``` d\n```\n````json x.json\n``````````\nend'; return { t, md: window.PCV.markdown.fence(t, 'text x.txt') }; });
   if (mdGfm) check(mdGfm.parse(fenced.md, {}).filter((x) => x.type === 'fence').map((x) => x.content).join('|') === fenced.t + '\n' && await page.evaluate((md) => window.PCV.markdown.extract(md)[0].data, fenced.md) === fenced.t, 'a code block is fenced with more backticks than any run inside: the file reads back exactly');
@@ -906,6 +934,11 @@ const mcp = await page.evaluate(async () => {
   const docx = await call('export_format', { format: 'docx', layout: 'de-lebenslauf' });
   const md = await call('export_format', { format: 'md', layout: 'de-lebenslauf' }), mdNo = await call('export_format', { format: 'md', embed: false });
   const pdfNo = await call('export_format', { format: 'pdf', embed: false }), docxNo = await call('export_format', { format: 'docx', embed: false });
+  const origBuild = PCV.pdf.build; PCV.pdf.build = async () => { throw new Error('typesetting failed (test)'); };
+  let dlErr = ''; try { await call('download', { format: 'pdf' }); } catch (e) { dlErr = e.message; } finally { PCV.pdf.build = origBuild; }
+  let embErr = ''; try { await call('export_format', { format: 'md', embed: 'false' }); } catch (e) { embErr = e.message; }
+  let embErr2 = ''; try { await call('download', { format: 'md', embed: 0 }); } catch (e) { embErr2 = e.message; }
+  const agentErrors = { dlErr, embErr, embErr2 };
   const noDataAt = async () => ({ md: PCV.markdown.extract(md.text).length, mdNo: PCV.markdown.extract(mdNo.text).length, mdHead: md.text.split('\n')[0], pdfNo: (await PCV.pdf.extract(PCV.util.b64ToBytes(pdfNo.base64))).length,
     docxNo: (await PCV.docx.extract(PCV.util.b64ToBytes(docxNo.base64))).length, flags: [md.embed, mdNo.embed, pdfNo.embed, docxNo.embed], mdListed: formats.export.some((x) => x.id === 'md'),
     schemaEmbed: T.get('export_format').inputSchema.properties.embed.type + '|' + T.get('download').inputSchema.properties.embed.type });
@@ -947,7 +980,7 @@ const mcp = await page.evaluate(async () => {
   await call('set_settings', { locale: 'fr' });
   const masterLocale = window.PCV.app.master.meta.polyglotcv.locale;
   window.PCV.app.doc = before;
-  return { cvTools: { numInText, nullVal, boolVal, summaryAfterRefusals, cleared: cleared.ok, afterClear, noCvTailor, created: /^cv-/.test(created.id), createdId: created.id, stillMaster, tailored: tailored.ok, wholeEntry, wholeList, unknownCv, inCvSummary: inCv.basics.summary, masterSummary, cvAccent: cvSettings.accent, cvLayout: cvSettings.layout, masterAccent, jrLocale: jrCv.meta.polyglotcv.locale, jrCvs: 'cvs' in jrCv.meta.polyglotcv, jrIds: JSON.stringify(jrCv).includes('"_ids"') || JSON.stringify(jrCv).includes('"id":'), warnShape: wl.length > 0 && wl.every((w) => typeof w.message === 'string' && (w.path === undefined || typeof w.path === 'string')), listed: list.cvs.filter((c) => c.id === created.id).map((c) => [c.title, c.applyingTo, c.layout, c.locale]), total: list.cvs.length, docTotal, listActive: list.active, masterLabel, cvLabel, noCvLayout, masterLocale }, names, guide: guide.includes('Never split or reorder a name'), schema: !!(schema.allOf && schema.$schema), label: m.basics.label, skills: m.skills.length, bad, jrValid: jr.validation && jr.validation.ok, pdf: pdf.base64.slice(0, 8), docx: docx.base64.slice(0, 4) + docx.mime, noData: await noDataAt(), docxListed: formats.export.some((x) => x.id === 'docx'), layouts: formats.layouts.length, annotated: [...T.values()].filter((t) => t.annotations && t.annotations.consequentialHint).length };
+  return { cvTools: { numInText, nullVal, boolVal, summaryAfterRefusals, cleared: cleared.ok, afterClear, noCvTailor, created: /^cv-/.test(created.id), createdId: created.id, stillMaster, tailored: tailored.ok, wholeEntry, wholeList, unknownCv, inCvSummary: inCv.basics.summary, masterSummary, cvAccent: cvSettings.accent, cvLayout: cvSettings.layout, masterAccent, jrLocale: jrCv.meta.polyglotcv.locale, jrCvs: 'cvs' in jrCv.meta.polyglotcv, jrIds: JSON.stringify(jrCv).includes('"_ids"') || JSON.stringify(jrCv).includes('"id":'), warnShape: wl.length > 0 && wl.every((w) => typeof w.message === 'string' && (w.path === undefined || typeof w.path === 'string')), listed: list.cvs.filter((c) => c.id === created.id).map((c) => [c.title, c.applyingTo, c.layout, c.locale]), total: list.cvs.length, docTotal, listActive: list.active, masterLabel, cvLabel, noCvLayout, masterLocale }, names, guide: guide.includes('Never split or reorder a name'), schema: !!(schema.allOf && schema.$schema), label: m.basics.label, skills: m.skills.length, bad, jrValid: jr.validation && jr.validation.ok, pdf: pdf.base64.slice(0, 8), docx: docx.base64.slice(0, 4) + docx.mime, noData: await noDataAt(), agentErrors, docxListed: formats.export.some((x) => x.id === 'docx'), layouts: formats.layouts.length, annotated: [...T.values()].filter((t) => t.annotations && t.annotations.consequentialHint).length };
 });
 console.log('\n== WebMCP tools', JSON.stringify(mcp));
 check(mcp.names.length === 15 && mcp.guide && mcp.schema && mcp.layouts === 6, 'WebMCP: 15 tools registered; guide, schema and layouts served');
@@ -969,6 +1002,8 @@ check(mcp.docx === 'UEsDapplication/vnd.openxmlformats-officedocument.wordproces
 { const n = mcp.noData;
   check(n.mdListed && n.md === 5 && /^# Lebenslauf$/.test(n.mdHead) && n.mdNo === 0 && n.pdfNo === 0 && n.docxNo === 0 && JSON.stringify(n.flags) === '[true,false,false,false]' && n.schemaEmbed === 'boolean|boolean',
     'WebMCP: list_formats lists "md"; export_format returns the Markdown file (in a layout), and with embed: false the PDF, Word and Markdown files carry no data: ' + JSON.stringify(n)); }
+{ const e = mcp.agentErrors;
+  check(/typesetting failed/.test(e.dlErr) && /embed must be true or false/.test(e.embErr) && /embed must be true or false/.test(e.embErr2), 'WebMCP: download reports a failed export as an error; an embed that is not a boolean is refused: ' + JSON.stringify(e)); }
 
 // Residuals: get_model { master: true } is the base for set_model / apply_patch (private data kept); indexed apply_patch
 // paths with a CV open need master: true; with no master language no export claims 'en' (Europass, which requires one: und).
@@ -1917,7 +1952,7 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
       try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ }
       Object.defineProperty(navigator, 'pdfViewerEnabled', { get: () => true });
       navigator.canShare = (d) => !!(d && (d.files ? d.files.every((f) => types.includes(f.type)) : text && typeof d.text === 'string'));
-      navigator.share = async (d) => { window.__shared = { title: d.title, text: d.text, files: d.files && await Promise.all(d.files.map(async (f) => ({ name: f.name, type: f.type, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) }))) }; };
+      navigator.share = async (d) => { if (window.__denyOnce) { window.__denyOnce = false; throw new DOMException('no user activation (test)', 'NotAllowedError'); } window.__shared = { title: d.title, text: d.text, files: d.files && await Promise.all(d.files.map(async (f) => ({ name: f.name, type: f.type, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) }))) }; };
     }, [types, text]);
     const sp = await ctx.newPage();
     await sp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await sp.waitForFunction(() => window.PCV && window.PCV.app);
@@ -1951,6 +1986,20 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
     await sp.click('#export-btn'); await sp.click('#export-share-docx');
     const sd = await sp.waitForFunction(() => window.__shared, null, { timeout: 60000 }).then((h) => h.jsonValue(), () => null);
     check(!!sd && sd.files && sd.files[0].type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' && /\.docx$/.test(sd.files[0].name), 'Share Word shares the .docx file: ' + (sd && sd.files ? sd.files[0].name : 'nothing'));
+    // a share the browser refuses (the making outlasted the tap): one more tap, worded for the package
+    await sp.evaluate(() => { window.__shared = null; window.__denyOnce = true; });
+    await sp.click('#export-btn'); await sp.click('#export-share-zip');
+    await sp.locator('#share-ready').waitFor({ timeout: 60000 });
+    const ready = [await sp.locator('#share-ready h2').innerText(), await sp.locator('#share-ready .btn.primary').innerText()];
+    await sp.click('#share-ready .btn.primary');
+    const sz = await sp.waitForFunction(() => window.__shared, null, { timeout: 30000 }).then((h) => h.jsonValue(), () => null);
+    check(ready.join('|') === 'Your ZIP is ready|Share ZIP' && !!sz && /\.zip$/.test(sz.files[0].name), 'a refused share asks once more, worded for the package: ' + ready.join(' · '));
+    // text over 64 KB (a large photo in resume.json) is not offered as text: too big for a share intent
+    await sp.evaluate(() => window.PCV.app.editMaster((m) => { m.basics.image = 'data:image/jpeg;base64,' + 'A'.repeat(90000); return m; }));
+    await sp.click('#export-btn'); if (await sp.locator('#export-data').isHidden()) await sp.click('#export-data-btn');
+    const big = await sp.evaluate(() => [...document.querySelectorAll('#export-panel .pkg')].map((r) => [r.dataset.pkg, (r.querySelector('.pkg-share') || { textContent: '' }).textContent]));
+    const shareOf = (id) => (big.find((x) => x[0] === id) || [])[1];
+    check(shareOf('md') === '' && shareOf('jsonresume') === '' && shareOf('pdf') === 'Share' && shareOf('zip') === 'Share', 'text over 64 KB gets no “Share text” (Markdown, JSON Resume); file Share stays: ' + big.map((x) => x.join(': ')).join(', '));
     await ctx.close();
   }
   const plain = await browser.newContext();
@@ -1963,11 +2012,41 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
   await pp.locator('#export-embed').uncheck(); await pp.keyboard.press('Escape');
   const storedOff = () => { try { return JSON.parse(localStorage.getItem(window.PCV.cvs.STORAGE_KEY)).meta.polyglotcv.embedData === false; } catch (e) { return false; } };
   const saved = await pp.waitForFunction(storedOff, null, { timeout: 5000 }).then(() => true, () => false);
+  await pp.waitForTimeout(2000); // (Chromium writes localStorage to disk in batches: a reload at once can still read the old state)
   await pp.reload(); await pp.waitForFunction(() => window.PCV && window.PCV.app);
   const after = await pp.evaluate((f) => ({ embed: window.PCV.app.embed, stored: new Function('return (' + f + ')()')() }), storedOff.toString());
   await pp.click('#export-btn');
   check(saved && !await pp.locator('#export-embed').isChecked() && after.embed === false, 'the data choice is remembered after a reload: ' + JSON.stringify({ saved, after }));
   await plain.close();
+}
+// The data switch: off is as visible as on (3:1 against its group in light and dark, WCAG 1.4.11), and in forced colours
+// (Windows High Contrast) on and off still differ; the Data files row is as wide as the rows it opens
+{
+  const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const opts of [{ colorScheme: 'light' }, { colorScheme: 'dark' }, { colorScheme: 'light', forcedColors: 'active' }]) {
+    const ctx = await browser.newContext(Object.assign({ viewport: { width: 1280, height: 900 } }, opts));
+    await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+    const xp = await ctx.newPage();
+    await xp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await xp.waitForFunction(() => window.PCV && window.PCV.app);
+    await xp.click('#export-btn');
+    const state = () => xp.evaluate(() => { const i = document.querySelector('#export-embed'), cs = getComputedStyle(i), k = getComputedStyle(i, '::before');
+      return { track: cs.backgroundColor, border: cs.borderTopWidth + ' ' + cs.borderTopStyle + ' ' + cs.borderTopColor, knob: k.backgroundColor, at: k.insetInlineStart || k.left, group: getComputedStyle(document.querySelector('.export-docs')).backgroundColor }; });
+    const on = await state();
+    await xp.locator('#export-embed').uncheck();
+    const off = await state();
+    const name = opts.forcedColors ? 'forced colours' : opts.colorScheme;
+    if (!opts.forcedColors) {
+      const r1 = ratio(off.track, off.group), r2 = ratio(off.knob, off.track), r3 = ratio(on.track, on.group);
+      check(r1 >= 3 && r2 >= 3 && r3 >= 3, `${name}: the data switch reads on and off: off track ${r1.toFixed(2)}:1 against its group, knob ${r2.toFixed(2)}:1, on track ${r3.toFixed(2)}:1 (≥ 3)`);
+    } else check(on.at !== off.at && (on.track !== off.track || on.knob !== off.knob) && !/^0px/.test(off.border), `forced colours: on and off differ (knob ${on.at} → ${off.at}, track ${on.track} → ${off.track}, border ${off.border})`);
+    if (opts.colorScheme === 'light' && !opts.forcedColors) {
+      await xp.click('#export-data-btn');
+      const w = await xp.evaluate(() => { const b = document.querySelector('#export-data-btn').getBoundingClientRect(), r = document.querySelector('#export-data .pkg').getBoundingClientRect(); return [b.left, b.right, r.left, r.right].map(Math.round); });
+      check(Math.abs(w[0] - w[2]) <= 1 && Math.abs(w[1] - w[3]) <= 1, 'the Data files row is as wide as the rows it opens: ' + w.join(', '));
+    }
+    await ctx.close();
+  }
 }
 // The single file inlines everything: a lone copy, offline, still draws the Preview (PDF.js inlined)
 if (process.env.PCV_PAGE) {

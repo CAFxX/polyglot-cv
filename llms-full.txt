@@ -161,7 +161,8 @@ application text and settings, without what it does not print) are both valid JS
   mean something. After the CV: a thematic break (`* * *`), the end note naming the standards, and per file a line naming it
   and a fenced code block with the info string `<language> <file name>` (```` ```json resume.json ````, `xml attachment.xml`,
   `json hr-open-candidate.json`, `jsonld schema-org-person.jsonld`, `html hresume.html`) holding the file byte for byte as
-  the PDF attaches it; the fence is longer than any run of backticks inside. No YAML front matter (renderers without
+  the PDF attaches it, except that the photo (`basics.image`) is kept in `resume.json` only (the end note then says
+  "photo kept in resume.json only"); the fence is longer than any run of backticks inside. No YAML front matter (renderers without
   front-matter support show it above the name). To read the data: take the fenced block whose info string ends in
   `resume.json` (its text exactly, without the final line break).
 - Machine-readable data is the person's choice (`meta.polyglotcv.embedData`, on unless `false`; in the master document

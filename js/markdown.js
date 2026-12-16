@@ -32,8 +32,10 @@
    *  o.start: also what means something at the start of a line (default true); o.cell: in a table cell ("|"). */
   function esc(text, o = true) {
     const { start = true, cell = false } = typeof o === 'object' ? o : { start: o };
-    let s = String(text == null ? '' : text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufdd0-\ufdef]/g, '').replace(/[\r\n\t]+/g, ' ').trim();
-    s = s.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\') // a backslash that would escape what follows, or break the line
+    const all = String(text == null ? '' : text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufdd0-\ufdef]/g, '').replace(/[\r\n\t]+/g, ' ').trim();
+    // a web address in the text is written as an autolink (<https://…>): renderers read nothing inside one, so it needs no
+    // escapes, which some (pandoc) would otherwise keep in the address or cut it at
+    const parts = all.split(URL_IN_TEXT).map((x, i) => (i % 2 ? `<${x}>` : x.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\') // a backslash that would escape what follows, or break the line
       .replace(/</g, '\\<') // HTML, autolinks
       .replace(/\[/g, LB).replace(/\]/g, RB) // links, images, footnotes, task lists: decided per line (resolve)
       .replace(cell ? /\|/g : /(?!)/g, '\\|') // table cells
@@ -41,11 +43,18 @@
       .replace(/(^|\s)#/g, '$1\\#') // headings, closing sequences, tags
       .replace(/==/g, '\\=\\=').replace(/%%/g, '\\%\\%') // highlights, comments (Obsidian)
       .replace(/(^|\s)(:)(?=[a-z0-9_+-]+:)/gi, '$1\\$2') // :shortcode: emoji
-      .replace(/[*_`~$]/g, (c) => MARK[PAIRS.indexOf(c)]);
+      .replace(/[*_`~$]/g, (c) => MARK[PAIRS.indexOf(c)])));
+    const s = parts.join('');
     return start ? lead(s) : s;
   }
-  /** What only means something at the start of a line: block quotes, list items, setext underlines, ordered lists, fences. */
-  const lead = (s) => s.replace(/^>/, '\\>').replace(/^([+-])(?=[ \t]|$)/, '\\$1').replace(/^\ufdd0(?=[ \t]|$)/, '\\*').replace(/^(=+\s*)$/, '\\$1').replace(/^(\d{1,9})([.)])(?=[ \t]|$)/, '$1\\$2');
+  /** An http(s) address in running text, without the sentence punctuation after it (captured: split keeps it). Characters
+   *  an autolink cannot hold, or that would end it in a table cell, end it. */
+  const URL_IN_TEXT = /(?<![\w@/])(https?:\/\/[^\s<>"`|\\[\]]*[^\s<>"`|\\[\].,;:!?'")])/gi;
+  /** What only means something at the start of a line (CommonMark's block starts): block quotes, list items, thematic
+   *  breaks and setext underlines of "-" (with or without spaces: "---", "-- --"; those of "*" and "_" are pairs, escaped
+   *  by resolve), "=" underlines, ordered lists. ATX headings ("#"), fences (``` ~~~: pairs), HTML blocks ("<"), link
+   *  reference definitions ("[x]:") and indented code (leading spaces dropped) are escaped by esc() and resolve(). */
+  const lead = (s) => s.replace(/^>/, '\\>').replace(/^-(?=[ \t-]*$)/, '\\-').replace(/^([+-])(?=[ \t]|$)/, '\\$1').replace(/^\ufdd0(?=[ \t]|$)/, '\\*').replace(/^(=+\s*)$/, '\\$1').replace(/^(\d{1,9})([.)])(?=[ \t]|$)/, '$1\\$2');
   /** A line of escaped text with its marks resolved: a pair character is escaped where the line holds two or more;
    *  brackets where they could make a link, an image, a reference, a footnote, a task box or a wiki link: "[" or "]"
    *  next to "(", "[", ":", "!" or "^", "[//]" (the generator line's label), or a "[" that starts the line or a list item. */
@@ -53,7 +62,7 @@
     let out = line;
     if (out.includes(LB) || out.includes(RB)) {
       const plain = out.replace(/\ufdd5/g, '[').replace(/\ufdd6/g, ']');
-      const risky = /\][([:]|\[\[|!\[|\[\^|\[\/\/\]/.test(plain) || /^(?:[-+*] |\d+[.)] )?\ufdd5/.test(out);
+      const risky = /\][([:]|\[\[|!\[|\[\^|\[\s*\/\/\s*\]/.test(plain) || /^(?:[-+*] |\d+[.)] )?\ufdd5/.test(out);
       out = out.replace(/\ufdd5/g, risky ? '\\[' : '[').replace(/\ufdd6/g, risky ? '\\]' : ']');
     }
     for (let i = 0; i < PAIRS.length; i++) {
@@ -474,10 +483,14 @@
     const id = LAYOUTS[opts.layout || s.layout] ? (opts.layout || s.layout) : 'default';
     const md = new Doc();
     LAYOUTS[id](md, { m, b: m.basics || {}, s: Object.assign({ order: M.defaults().order }, s), L, locale });
-    const files = opts.embed === false ? [] : PCV.pdf.attachmentsFor(opts.data || model);
+    // The photo (a data URL, often 100 KB) travels in resume.json only, the block import reads: once, not five times
+    const data = opts.data || model, photo = !!(data.basics && data.basics.image);
+    const noPhoto = photo ? Object.assign(U.deepCopy(data), { basics: Object.assign(U.deepCopy(data.basics), { image: undefined }) }) : data;
+    const without = opts.embed !== false && photo ? PCV.pdf.attachmentsFor(noPhoto) : null;
+    const files = opts.embed === false ? [] : PCV.pdf.attachmentsFor(data).map((f, i) => (without && f.id !== 'jsonresume' ? without[i] : f));
     if (files.length) {
       md.raw('* * *');
-      md.p(`${noteLabel(L)}: ${files.map((f) => f.standard).join(' · ')}`);
+      md.p(`${noteLabel(L)}: ${files.map((f) => f.standard).join(' · ')}${photo ? ' (photo kept in resume.json only)' : ''}`);
       files.forEach((f) => {
         md.p(`${f.name} (${f.description}, ${f.mime})`);
         md.code(fence(f.data, `${EXT[f.mime] || 'text'} ${f.name}`));
@@ -504,7 +517,7 @@
     return out;
   }
   /** Does this text look like a Markdown file (rather than JSON, XML or HTML)? */
-  const detect = (text, name) => /\.(md|markdown)$/i.test(name || '') || (/^\s*#{1,6} \S/m.test(text) && !/^\s*</.test(text));
+  const detect = (text, name) => /\.(md|markdown)$/i.test(name || '') || /^ {0,3}`{3,}[\w+-]+[ \t]+[\w.-]+\.\w+[ \t]*$/m.test(text) || (/^\s*#{1,6} \S/m.test(text) && !/^\s*</.test(text));
 
   PCV.markdown = { build, extract, detect, esc, fence, mime: MIME, layouts: Object.keys(LAYOUTS) };
 })();

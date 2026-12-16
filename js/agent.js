@@ -42,6 +42,7 @@
   const withIds = () => C.materialize(PCV.app.doc, PCV.app.activeCv, { ids: true });
   /** embed: do the pdf, docx and md files carry the machine-readable data (default: the person's choice in the app). */
   async function exportOne(id, layout, embed) {
+    if (embed !== undefined && typeof embed !== 'boolean') throw new Error('embed must be true or false');
     const app = PCV.app, model = app.model, attachments = typeof embed === 'boolean' ? embed : app.embed;
     if (id === 'pdf') {
       const { bytes, warnings, pages } = await app.makePDF({ layout, compress: 'max', attachments });

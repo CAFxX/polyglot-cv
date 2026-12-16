@@ -396,32 +396,37 @@
   /** Every package the Export panel offers: id, name, what it is, MIME type, extension; make(embed) → { data, name, texts? }
    *  (data: bytes or text). `embeds`: carries the machine-readable data unless left out. */
   const PACKAGES = [
-    { id: 'pdf', name: 'PDF', mime: 'application/pdf', ext: '.pdf', embeds: true, busy: 'Typesetting PDF…', make: async (e) => { const r = await exportedPDF(e); return { data: r.bytes, name: r.name }; } },
-    { id: 'docx', name: 'Word', mime: PCV.docx.mime, ext: '.docx', embeds: true, busy: 'Writing the Word document…', make: async (e) => { const r = await exportedDOCX(e); return { data: r.bytes, name: r.name }; } },
-    { id: 'md', name: 'Markdown', mime: PCV.markdown.mime, ext: '.md', embeds: true, text: true, make: async (e) => { const r = exportedMD(e); return { data: r.text, name: r.name }; } },
-    { id: 'zip', name: 'All files', mime: 'application/zip', ext: '.zip', busy: 'Preparing all files…', make: async (e) => { const r = await exportedZip(e); return { data: r.bytes, name: r.name, texts: r.texts }; } },
-    ...FORMAT_IDS.map((id) => ({ id, name: id === 'hresume' ? 'Web page (hResume)' : PCV.formats[id].label, mime: PCV.formats[id].mime, ext: '.' + PCV.formats[id].filename.split('.').pop(), text: true, data: true,
+    { id: 'pdf', name: 'PDF', noun: 'PDF', mime: 'application/pdf', ext: '.pdf', embeds: true, busy: 'Typesetting PDF…', make: async (e) => { const r = await exportedPDF(e); return { data: r.bytes, name: r.name }; } },
+    { id: 'docx', name: 'Word', noun: 'Word document', mime: PCV.docx.mime, ext: '.docx', embeds: true, busy: 'Writing the Word document…', make: async (e) => { const r = await exportedDOCX(e); return { data: r.bytes, name: r.name }; } },
+    { id: 'md', name: 'Markdown', noun: 'Markdown file', mime: PCV.markdown.mime, ext: '.md', embeds: true, text: true, make: async (e) => { const r = exportedMD(e); return { data: r.text, name: r.name }; } },
+    { id: 'zip', name: 'All files', noun: 'ZIP', mime: 'application/zip', ext: '.zip', busy: 'Preparing all files…', make: async (e) => { const r = await exportedZip(e); return { data: r.bytes, name: r.name, texts: r.texts }; } },
+    ...FORMAT_IDS.map((id) => ({ id, name: id === 'hresume' ? 'Web page (hResume)' : PCV.formats[id].label, noun: (id === 'hresume' ? 'web page' : PCV.formats[id].label + ' file'), mime: PCV.formats[id].mime, ext: '.' + PCV.formats[id].filename.split('.').pop(), text: true, data: true,
       make: async () => { const text = PCV.formats[id].export(current()); return { data: text, name: fileBase() + '-' + PCV.formats[id].filename, texts: { [id]: text } }; } })),
   ];
   const pkg = (id) => PACKAGES.find((p) => p.id === id);
   const mimeOf = (p) => (p.text ? p.mime + ';charset=utf-8' : p.mime);
+  /** The text of a text package as it would be shared, made now (no file name, no validation). */
+  const textOf = (p) => (p.id === 'md' ? exportedMD().text : PCV.formats[p.id].export(current()));
+  /** Text larger than this is not offered for sharing as text: an Android share intent carries at most about 1 MB, and
+   *  messaging apps cut long texts (a photo makes resume.json and the Markdown file 100 KB and more). */
+  const SHARE_TEXT_MAX = 64 * 1024;
   /** How a package can be shared on this device: 'file' (Web Share with files of its type), 'text' (its text, where
-   *  only text can be shared: phones that refuse .md or .json files), or null. */
+   *  only text can be shared: phones that refuse .md or .json files; up to SHARE_TEXT_MAX bytes), or null. */
   function shareMode(p) {
     if (!navigator.share) return null;
     try { if (navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'resume' + p.ext, { type: p.mime })] })) return 'file'; } catch (e) { /* no file sharing */ }
-    try { if (p.text && (!navigator.canShare || navigator.canShare({ text: 'resume', title: 'resume' }))) return 'text'; } catch (e) { /* no sharing */ }
+    try { if (p.text && (!navigator.canShare || navigator.canShare({ text: 'resume', title: 'resume' })) && U.enc(textOf(p)).length <= SHARE_TEXT_MAX) return 'text'; } catch (e) { /* no sharing */ }
     return null;
   }
   /** Downloads (how: 'download') or shares (how: 'share') a package of the CV being viewed; embed: whether the PDF, Word
    *  and Markdown files carry the machine-readable data (default: the person's choice). */
-  async function deliver(id, how = 'download', embed = embedOn()) {
+  async function deliver(id, how = 'download', embed = embedOn(), rethrow = false) {
     const p = pkg(id);
     if (!p) throw new Error('Unknown format: ' + id);
     if (p.busy) toast(p.busy);
     let file;
     try { file = await p.make(embed); }
-    catch (e) { console.error(e); toast(`${p.name} failed: ${e.message}`, 'error'); return; }
+    catch (e) { toast(`${p.name} failed: ${e.message}`, 'error'); if (rethrow) throw e; console.error(e); return; }
     if (how === 'share') await shareFile(p, file);
     else U.download(file.name, file.data, mimeOf(p));
     await checkFiles(file.texts || exportsOf(FORMAT_IDS), how === 'share');
@@ -431,7 +436,7 @@
     const data = shareMode(p) === 'file' ? { files: [new File([file.data], file.name, { type: p.mime })], title } : { text: file.data, title };
     const share = async () => { try { await navigator.share(data); return true; } catch (e) { if (e.name === 'NotAllowedError') return false; if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message, 'error'); return true; } };
     // Making the file can outlast the tap that allows sharing: then one more tap shares the ready file.
-    if (!await share() && await ask({ id: 'share-ready', title: `Your ${p.name} file is ready`, text: file.name, buttons: [['share', `Share ${p.name}`, 'primary']] })) await share();
+    if (!await share() && await ask({ id: 'share-ready', title: `Your ${p.noun} is ready`, text: file.name, buttons: [['share', `Share ${p.noun}`, 'primary']] })) await share();
   }
   const downloadFormat = (id) => deliver(id, 'download');
 
@@ -782,7 +787,11 @@
     makeMD: (opts = {}) => PCV.markdown.build(current(), Object.assign({ embed: embedOn() }, opts)),
     /** Saves a file of the CV being viewed: 'pdf', 'docx', 'md', 'zip' or a data format id; opts.embed: whether the PDF,
      *  Word and Markdown files carry the machine-readable data (default: the person's choice, `embed`). */
-    download: async (fmt, opts = {}) => (pkg(fmt) ? deliver(fmt, 'download', typeof opts.embed === 'boolean' ? opts.embed : embedOn()) : Promise.reject(new Error('Unknown format: ' + fmt))),
+    download: async (fmt, opts = {}) => {
+      if (!pkg(fmt)) throw new Error('Unknown format: ' + fmt);
+      if (opts.embed !== undefined && typeof opts.embed !== 'boolean') throw new Error('embed must be true or false');
+      return deliver(fmt, 'download', typeof opts.embed === 'boolean' ? opts.embed : embedOn(), true); // (a failed export is an error)
+    },
     /** The person's choice: do the PDF, Word and Markdown files carry the machine-readable data? */
     get embed() { return embedOn(); },
     set embed(on) { setEmbed(!!on); },
