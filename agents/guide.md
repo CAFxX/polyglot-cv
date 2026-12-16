@@ -16,7 +16,9 @@ its own application text (position, motivation, 自己PR, 자기소개서 answer
 fixes there reach every CV. A CV that is open is exported on its own: its files contain only its content (no other
 CVs, no hidden entries, no sensitive field it does not include, no internal ids); the master's own exports follow the
 same rules (never its sensitive disclosures, only what the Default layout prints). "Back up everything" (⋯ menu)
-is the only export that holds the master with all CVs and translations; importing it restores them.
+is the only export that holds the master with all CVs and translations; importing it restores them. The app saves in the
+browser (`localStorage`); opened from a local file (`file://`), Chromium-based browsers sometimes start a load with empty
+storage (the app then says to reload), so suggest a backup there.
 
 ## Two ways to help a person with their resume
 1. **In the page (WebMCP).** If your browser exposes `document.modelContext`, this page registers 15 tools:

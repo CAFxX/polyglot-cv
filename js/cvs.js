@@ -1033,20 +1033,43 @@
   }
 
   const store = (s) => s || (typeof localStorage !== 'undefined' ? localStorage : null);
+  /** The stored document's save stamp, kept in it as meta.polyglotcv.stored (storage only: load() removes it, so the
+   *  document in memory, backups and exports never carry it): { rev: the revision, counted up by every save; by: the tab
+   *  that wrote it; at: when }. Two tabs compare it to tell whether another tab saved since they last read or wrote. */
+  const parseStored = (raw) => { try { return JSON.parse(raw); } catch (e) { return null; } };
+  function stampOf(storage) {
+    const raw = store(storage) && store(storage).getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const x = parseStored(raw), st = x && U.isObj(x.meta) && U.isObj(x.meta.polyglotcv) ? x.meta.polyglotcv.stored : null;
+    return U.isObj(st) && Number.isInteger(st.rev) ? { rev: st.rev, by: String(st.by || ''), at: String(st.at || '') } : { rev: 0, by: '', at: '' };
+  }
+  /** Is a document stored at all? */
+  const hasStored = (storage) => !!(store(storage) && store(storage).getItem(STORAGE_KEY));
+  /** The same save: the same revision written by the same tab (or nothing stored for both). */
+  const sameStamp = (a, b) => (!a || !b ? !a && !b : a.rev === b.rev && a.by === b.by);
   /** Stored doc (polyglotcv:v2), else the English sample. Old polyglotcv:v1 data is ignored (owner decision). */
   function load(storage) {
     try {
       const raw = store(storage) && store(storage).getItem(STORAGE_KEY);
-      if (raw) return migrate(JSON.parse(raw));
+      if (raw) {
+        const x = JSON.parse(raw);
+        if (U.isObj(x) && U.isObj(x.meta) && U.isObj(x.meta.polyglotcv)) delete x.meta.polyglotcv.stored;
+        return migrate(x);
+      }
     } catch (e) { /* unreadable: start from the sample */ }
     return migrate(M.sample('en'));
   }
-  function save(doc, storage) {
-    store(storage).setItem(STORAGE_KEY, JSON.stringify(doc));
+  /** Writes the document; with `stamp` ({ rev, by }) it carries that stamp (and the time), which is returned. */
+  function save(doc, storage, stamp) {
+    if (!stamp) { store(storage).setItem(STORAGE_KEY, JSON.stringify(doc)); return null; }
+    const st = { rev: stamp.rev, by: String(stamp.by || ''), at: new Date().toISOString() };
+    const meta = Object.assign({}, doc.meta, { polyglotcv: Object.assign({}, doc.meta && doc.meta.polyglotcv, { stored: st }) });
+    store(storage).setItem(STORAGE_KEY, JSON.stringify(Object.assign({}, doc, { meta })));
+    return st;
   }
 
   PCV.cvs = { SCHEMA_VERSION, STORAGE_KEY, SENSITIVE, APPLICATION_KEYS, ensureIds, migrate, createCV, duplicateCV, renameCV, deleteCV,
     readPath, setText, getText, translatable, cvLanguage, tailorable, untranslated, staleTranslations, setOverride, clearOverride, staleOverrides, resolveStale, setShown, setOrder, orderIn, moveInCV, pendingNew, reviewCount,
-    materialize, backup, isBackup, useAsMaster, addAsCV, setMasterContent, editMaster, masterAsStored, defaultTitle, load, save,
+    materialize, backup, isBackup, useAsMaster, addAsCV, setMasterContent, editMaster, masterAsStored, defaultTitle, load, save, stampOf, hasStored, sameStamp,
     addEntry, removeEntry, moveEntry, addItem, removeItem, moveItem, setItemText, setItems };
 })();

@@ -2072,6 +2072,149 @@ if (process.env.PCV_PAGE) {
   await ctx.close();
 }
 
+// Storage: a pending save is written when the page is hidden or left; two tabs never overwrite each other silently;
+// from file://, an empty storage says how to get a saved CV back (Chromium now and then opens a local file with an
+// empty, throwaway storage area: a reload brings the saved CV back), and a quiet hint offers a backup.
+// Saving across loads is tested over http: Chromium keeps file:// storage unreliably across navigations.
+{
+  const http = await import('node:http'), { statSync } = await import('node:fs');
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+  const base = process.env.PCV_PAGE ? dirname(process.env.PCV_PAGE) : root, page0 = process.env.PCV_PAGE ? basename(process.env.PCV_PAGE) : 'index.html';
+  const srv = http.createServer((q, r) => { const f = join(base, decodeURIComponent(q.url.split('?')[0])); if (!f.startsWith(base) || !existsSync(f) || !statSync(f).isFile()) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': types[extname(f)] || 'application/octet-stream' }); r.end(readFileSync(f)); });
+  await new Promise((res) => srv.listen(0, '127.0.0.1', res));
+  const HTTP = `http://127.0.0.1:${srv.address().port}/${page0}`, FILE = 'file://' + (process.env.PCV_PAGE || join(root, 'index.html'));
+  const welcomed = () => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } };
+  const open = async (ctx, url) => { const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push('storage pageerror: ' + e.message)); await serveFonts(p); await p.goto(url); await p.waitForFunction(() => window.PCV && window.PCV.app); return p; };
+  const storedName = (p) => p.evaluate(() => { const r = localStorage.getItem(window.PCV.cvs.STORAGE_KEY); return r ? JSON.parse(r).basics.name : null; });
+  const hide = (p) => p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  const tap = (p, sel) => p.click(sel, { timeout: 5000 }).catch((e) => console.log('  (could not click ' + sel + ')'));
+  const shot = async (p, name, sel) => { try { await (sel ? p.locator(sel) : p).screenshot({ path: join(process.env.STORAGE_SHOTS || out, name) }); } catch (e) { console.log('  (screenshot failed: ' + e.message + ')'); } };
+
+  // 1. flush: an edit is saved at once when the page is left or hidden, not 400 ms later
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(welcomed);
+    const p = await open(ctx, HTTP);
+    await p.fill('#f-basics-name', 'Left At Once');
+    await p.goto('about:blank');
+    const q = await open(ctx, HTTP);
+    check(await q.evaluate(() => window.PCV.app.master.basics.name) === 'Left At Once', 'an edit made just before leaving the page is saved (pagehide)');
+    await q.fill('#f-basics-name', 'Hidden At Once');
+    await hide(q);
+    check(await storedName(q) === 'Hidden At Once', 'an edit is saved as soon as the page is hidden (visibilitychange)');
+    await ctx.close();
+  }
+
+  // 2. two tabs
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(welcomed);
+    const a = await open(ctx, HTTP), b = await open(ctx, HTTP);
+    await b.evaluate(() => { window.PCV.app.doc.basics.name = 'Saved In B'; window.PCV.app.refresh(); });
+    const took = await a.waitForFunction(() => window.PCV.app.master.basics.name === 'Saved In B', null, { timeout: 5000 }).then(() => true, () => false);
+    check(took && !await a.locator('#storage-conflict').count(), 'a tab without unsaved edits shows what another tab saved, without asking');
+    check(await a.inputValue('#f-basics-name') === 'Saved In B', 'and its form shows it');
+    // a tab with unsaved edits is asked, and saves nothing meanwhile
+    await a.fill('#f-basics-name', 'Typed In A');
+    await b.evaluate(() => { window.PCV.app.doc.basics.name = 'Newer In B'; window.PCV.app.refresh(); });
+    const asked = await a.waitForSelector('#storage-conflict', { timeout: 5000 }).then(() => true, () => false);
+    await a.waitForTimeout(700); // past the save delay
+    check(asked && await storedName(a) === 'Newer In B', 'a tab with unsaved edits does not overwrite what another tab saved; it shows a notice');
+    const notice = asked ? await a.evaluate(() => { const n = document.querySelector('#storage-conflict'); return { text: n.textContent, buttons: [...n.querySelectorAll('button')].map((x) => [x.textContent, Math.round(x.getBoundingClientRect().height)]), dialog: !!document.querySelector('dialog[open]'), alert: !!n.querySelector('[role=alert]') }; }) : null;
+    check(notice && notice.buttons.map((x) => x[0]).join('|') === 'Load the other tab’s version|Keep mine' && !notice.dialog && notice.alert, 'the notice is not modal, is announced and offers both choices: ' + JSON.stringify(notice));
+    check(notice && notice.buttons.every((x) => x[1] >= 44), 'its buttons are at least 44 px high: ' + JSON.stringify(notice && notice.buttons));
+    await shot(a, 'storage-conflict.png');
+    await a.fill('#f-basics-summary', 'More typing in A'); await a.waitForTimeout(700);
+    check(await storedName(a) === 'Newer In B', 'edits made while the notice is open are not saved over the other tab’s');
+    await tap(a, '#storage-conflict button:has-text("Keep mine")');
+    check(await storedName(a) === 'Typed In A' && !await a.locator('#storage-conflict').count(), '“Keep mine” saves this tab’s version and closes the notice');
+    const bTook = await b.waitForFunction(() => window.PCV.app.master.basics.name === 'Typed In A', null, { timeout: 5000 }).then(() => true, () => false);
+    check(bTook, 'the other tab (no unsaved edits) then shows the kept version');
+    await a.fill('#f-basics-name', 'Discard Me');
+    await b.evaluate(() => { window.PCV.app.doc.basics.name = 'Keep B'; window.PCV.app.refresh(); });
+    await a.waitForSelector('#storage-conflict', { timeout: 5000 }).catch(() => {});
+    await tap(a, '#storage-conflict button:has-text("Load the other tab")');
+    check(await a.evaluate(() => window.PCV.app.master.basics.name) === 'Keep B' && await a.inputValue('#f-basics-name') === 'Keep B' && await storedName(a) === 'Keep B' && !await a.locator('#storage-conflict').count(), '“Load the other tab’s version” shows it and closes the notice');
+    // even without a storage event (missed, or not delivered yet), a save never overwrites a newer stored document
+    await a.evaluate(() => { const K = window.PCV.cvs.STORAGE_KEY, x = JSON.parse(localStorage.getItem(K)); x.basics.name = 'Written Elsewhere'; x.meta.polyglotcv.stored = { rev: x.meta.polyglotcv.stored.rev + 5, by: 'elsewhere', at: new Date().toISOString() }; localStorage.setItem(K, JSON.stringify(x)); });
+    await a.fill('#f-basics-name', 'Stale Save'); await hide(a);
+    check(await storedName(a) === 'Written Elsewhere' && await a.locator('#storage-conflict').count() === 1, 'a save checks the stored revision first: no stale overwrite, the notice instead');
+    await ctx.close();
+  }
+
+  // 3. file://: empty storage
+  {
+    // a first visit (or an empty storage area): the welcome says how to get a saved CV back
+    for (const [url, fileish] of [[FILE, true], [HTTP, false]]) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const p = await open(ctx, url);
+      const w = await p.evaluate(() => { const n = document.querySelector('#welcome-reload'); return { open: document.querySelector('#welcome').open, shown: !!n && !n.hidden && !!n.getClientRects().length, text: n ? n.textContent : '', btn: n && n.querySelector('button') ? Math.round(n.querySelector('button').getBoundingClientRect().height) : 0 }; });
+      if (fileish) {
+        check(w.open && w.shown && /reload/i.test(w.text) && /local file/i.test(w.text) && w.btn >= 44, 'file://, nothing stored: the welcome says to reload if a CV was saved, with a Reload button (≥ 44 px): ' + JSON.stringify(w));
+        await shot(p, 'storage-welcome.png');
+        const nav = p.waitForEvent('framenavigated', { timeout: 5000 }).then(() => true, () => false);
+        await tap(p, '#welcome-reload button');
+        check(await nav, 'its Reload button reloads the page');
+      } else check(w.open && !w.shown, 'http: the welcome says nothing about local files');
+      check(!await p.locator('#storage-blank').count(), (fileish ? 'file://' : 'http') + ': a first visit is not taken for a lost CV');
+      await ctx.close();
+    }
+    // a saved CV: no notice; a quiet backup hint on file:// only
+    for (const [url, fileish] of [[FILE, true], [HTTP, false]]) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true }); await ctx.addInitScript(welcomed);
+      const p = await open(ctx, url);
+      const hint = await p.evaluate(() => { const n = document.querySelector('#backup-hint'); return !!n && !n.hidden && !!n.getClientRects().length; });
+      if (fileish) {
+        check(hint, 'file://: a quiet hint offers a backup');
+        const dl = p.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+        await tap(p, '#backup-hint button');
+        const d = await dl;
+        check(d && /^polyglot-cv-backup-.*\.json$/.test(d.suggestedFilename()), 'its button saves “Back up everything”: ' + (d && d.suggestedFilename()));
+        await shot(p, 'storage-backup-hint.png', '.editing-bar');
+      } else check(!hint, 'http: no backup hint');
+      await ctx.close();
+    }
+    // a load that got an empty storage area though this tab had a saved CV (sessionStorage remembers it): say so plainly
+    for (const scheme of ['light', 'dark']) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: scheme });
+      await ctx.addInitScript(() => { try { sessionStorage.setItem('polyglotcv:had', '1'); } catch (e) { /* */ } });
+      const p = await open(ctx, FILE);
+      const r = await p.evaluate(() => { const n = document.querySelector('#storage-blank'), b = n && n.querySelector('button'), cs = n && getComputedStyle(n);
+        return n && { text: n.textContent, alert: !!n.querySelector('[role=alert]'), welcome: document.querySelector('#welcome').open, btn: b ? [b.textContent, Math.round(b.getBoundingClientRect().height)] : null, fg: cs.color, bg: cs.backgroundColor }; });
+      const lum = (c) => { const [x, y, z] = c.match(/[\d.]+/g).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * x + 0.7152 * y + 0.0722 * z; };
+      const ratio = r ? (Math.max(lum(r.fg), lum(r.bg)) + 0.05) / (Math.min(lum(r.fg), lum(r.bg)) + 0.05) : 0;
+      check(r && /didn’t load/.test(r.text) && /reload/i.test(r.text) && r.alert && !r.welcome && r.btn && r.btn[1] >= 44, `file://, ${scheme}: a load with empty storage in a tab that had a saved CV says to reload before editing (no welcome over it): ` + JSON.stringify(r));
+      check(ratio >= 4.5, `${scheme}: the notice’s text has ${ratio.toFixed(2)}:1 contrast (≥ 4.5)`);
+      await shot(p, `storage-blank-${scheme}.png`);
+      await ctx.close();
+    }
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      await ctx.addInitScript(() => { try { sessionStorage.setItem('polyglotcv:had', '1'); } catch (e) { /* */ } });
+      const p = await open(ctx, HTTP);
+      check(!await p.locator('#storage-blank').count(), 'http: no such notice');
+      await ctx.close();
+    }
+    // another open tab has the saved CV (it answers over BroadcastChannel): a new tab that got empty storage says so
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(welcomed);
+      const k = await open(ctx, FILE);
+      await k.evaluate(() => { window.PCV.app.doc.basics.name = 'Kept Elsewhere'; window.PCV.app.refresh(); });
+      const p = await ctx.newPage();
+      await p.addInitScript(() => { // this tab's storage looks empty, as in a blank load
+        const get = Storage.prototype.getItem;
+        Storage.prototype.getItem = function (key) { return this === window.localStorage && key === 'polyglotcv:v2' ? null : get.call(this, key); };
+      });
+      await p.goto(FILE); await p.waitForFunction(() => window.PCV && window.PCV.app);
+      const seen = await p.waitForSelector('#storage-blank', { timeout: 5000 }).then(() => true, () => false);
+      check(seen, 'file://: a tab with empty storage learns from another open tab that a CV is saved, and says to reload');
+      const fresh = await open(ctx, FILE);
+      await fresh.waitForTimeout(1000);
+      check(!await fresh.locator('#storage-blank').count(), 'a tab that reads the saved CV shows no notice');
+      await ctx.close();
+    }
+  }
+  srv.close();
+}
+
 // Installable app (manifest, service worker, offline) — served over HTTP, as deployed
 {
   const http = await import('node:http');

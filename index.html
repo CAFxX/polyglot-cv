@@ -40,7 +40,9 @@
   <span id="editing-title" class="editing-title" role="status" aria-live="polite">Editing: Master CV</span>
   <button id="open-settings" class="btn small" type="button" aria-controls="g-thiscv" hidden>This CV</button>
   <span id="saved" class="saved"></span>
+  <span id="backup-hint" class="backup-hint" hidden><span class="backup-text">Opened from a file: keep a backup.</span> <button type="button" class="linkbtn">Back up everything</button></span>
 </div>
+<div id="notices" class="notices"></div>
 
 <main>
   <section class="side" aria-label="Editor">
@@ -84,6 +86,7 @@
       <li data-step="3" hidden><b>Export.</b> One PDF of the CV you are viewing that people read and software reads too — every standard format is embedded in it. Or download each format on its own.</li>
     </ol>
     <p class="private">Everything stays in your browser. Nothing is uploaded.</p>
+    <p id="welcome-reload" class="reload-note" hidden><span>Had a CV saved here? Chrome, Edge and similar browsers sometimes open a local file with empty storage. Reload the page to get it back, before you edit.</span> <button type="button" class="btn">Reload page</button></p>
     <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
     <div class="welcome-actions">
       <button value="skip" class="btn ghost" type="submit">Skip</button>

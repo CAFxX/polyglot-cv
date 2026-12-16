@@ -38,7 +38,9 @@ its own application text (position, motivation, 自己PR, 자기소개서 answer
 fixes there reach every CV. A CV that is open is exported on its own: its files contain only its content (no other
 CVs, no hidden entries, no sensitive field it does not include, no internal ids); the master's own exports follow the
 same rules (never its sensitive disclosures, only what the Default layout prints). "Back up everything" (⋯ menu)
-is the only export that holds the master with all CVs and translations; importing it restores them.
+is the only export that holds the master with all CVs and translations; importing it restores them. The app saves in the
+browser (`localStorage`); opened from a local file (`file://`), Chromium-based browsers sometimes start a load with empty
+storage (the app then says to reload), so suggest a backup there.
 
 ## Two ways to help a person with their resume
 1. **In the page (WebMCP).** If your browser exposes `document.modelContext`, this page registers 15 tools:
@@ -107,6 +109,7 @@ schema plus the extensions).
 | `meta.polyglotcv.i18n` | Master text in other languages: `{ "ja-jpan": { path: { text, from } } }`; `from` is the master text it was translated from (a changed original marks the translation for review). |
 | `meta.polyglotcv.embedData` | The person's export choice (master document only): `false` = the PDF, DOCX and Markdown files carry no machine-readable data. Absent = they do. Never in a CV's export. |
 | `meta.polyglotcv.nameSplit` | The master's choice of family-name split per name (`name`, `altName`); never guessed. |
+| `meta.polyglotcv.stored` | The save stamp `{ rev, by, at }` of the document as stored in the browser (`localStorage`, key `polyglotcv:v2`): revision, the tab that saved it, when. Storage only: removed on load, never in the document an agent reads, in backups or in exports. Tabs compare it so that none overwrites another's newer save. |
 
 A *document* (the master with its CVs, ids and translations; what "Back up everything" and the stored data hold) and a
 *CV export* (one materialised CV: the master text in the CV's language, its overrides, selection and order, its

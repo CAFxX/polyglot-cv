@@ -12,7 +12,15 @@
   const $ = (s) => document.querySelector(s);
 
   /* ---------- state ---------- */
-  let doc = C.load(), activeCv = null, cur = null;
+  const FILE = location.protocol === 'file:'; // opened from a local file (the downloaded single file)
+  const TAB = Math.random().toString(36).slice(2, 10); // this tab, in the stored document's save stamp
+  const tryStore = (fn, fallback) => { try { return fn(); } catch (e) { return fallback; } }; // (storage may be off)
+  const rawStored = tryStore(() => localStorage.getItem(C.STORAGE_KEY), null), fromRaw = { getItem: () => rawStored };
+  let doc = C.load(fromRaw), activeCv = null, cur = null;
+  /* What this tab last read from storage or wrote there: the save stamp (C.stampOf) and the document as JSON. Another
+   * tab's save shows as a different stamp; edits here not saved yet as a document that differs from `base`. */
+  let stamp = C.stampOf(fromRaw), base = JSON.stringify(doc);
+  const hadStored = !!rawStored;
   const cvs = () => doc.meta.polyglotcv.cvs || [];
   const activeRecord = () => cvs().find((c) => c.id === activeCv) || null;
   try { const a = localStorage.getItem(ACTIVE); if (a && cvs().some((c) => c.id === a)) activeCv = a; } catch (e) { /* no storage */ }
@@ -120,18 +128,78 @@
     if (activeTab === 'formats') { clearTimeout(formatT); formatT = setTimeout(renderFormat, 300); }
   }
   /** The doc was replaced or the active CV changed: refresh every view, including the open tab. */
-  function refreshAll() {
+  function refreshAll() { refreshViews(); save(); }
+  function refreshViews() {
     cur = null;
-    renderBar(); renderEditor(); renderPreview(); save();
+    renderBar(); renderEditor(); renderPreview();
     schedulePDF(50);
     clearTimeout(formatT);
     if (activeTab === 'formats') renderFormat();
   }
-  function save() {
-    clearTimeout(saveT);
-    try { C.save(doc); localStorage.setItem(ACTIVE, activeCv || ''); $('#saved').textContent = 'Saved in this browser'; }
-    catch (e) { $('#saved').textContent = 'Not saved locally (storage full — a large photo?)'; }
+
+  /* ---------- saving: in this browser (localStorage), never over another tab's newer save ---------- */
+  const HAD = 'polyglotcv:had'; // sessionStorage: this tab has read or written a saved document (see the file:// notices)
+  let conflict = false; // another tab saved while this one had unsaved edits, and the person has not chosen yet
+  /** Edits in this tab that are not saved yet. */
+  const dirty = () => saveT != null || JSON.stringify(doc) !== base;
+  /** Saves the document, unless another tab saved since this one last read or wrote (its stamp differs): then the
+   *  other tab's version is shown when this tab has nothing unsaved, else the person chooses (showConflict). `force`
+   *  ("Keep mine") writes this tab's version over it. */
+  function save(force) {
+    clearTimeout(saveT); saveT = null;
+    try {
+      const json = JSON.stringify(doc), now = C.stampOf();
+      if (!force && now && !C.sameStamp(now, stamp)) {
+        if (json === base && !conflict) adoptStored(); else showConflict();
+        return;
+      }
+      if (force || !now || json !== base) {
+        stamp = C.save(doc, undefined, { rev: (now ? now.rev : 0) + 1, by: TAB }); base = json;
+        tryStore(() => sessionStorage.setItem(HAD, '1'));
+      }
+      localStorage.setItem(ACTIVE, activeCv || '');
+      if (conflict) hideConflict();
+      $('#saved').textContent = 'Saved in this browser';
+    } catch (e) { $('#saved').textContent = 'Not saved locally (storage full — a large photo?)'; }
   }
+  /** Shows the stored document (another tab's save) in place of this tab's. */
+  function adoptStored() {
+    clearTimeout(saveT); saveT = null;
+    const raw = localStorage.getItem(C.STORAGE_KEY), one = { getItem: () => raw };
+    if (!raw) return;
+    doc = C.load(one); stamp = C.stampOf(one); base = JSON.stringify(doc);
+    if (!cvs().some((c) => c.id === activeCv)) activeCv = null;
+    hideConflict();
+    refreshViews();
+    $('#saved').textContent = 'Updated from another tab';
+  }
+  /** A non-modal notice: another tab saved while this one has unsaved edits. Nothing is saved here until the person
+   *  chooses (edits go on meanwhile). */
+  function showConflict() {
+    conflict = true;
+    $('#saved').textContent = 'Not saved: changed in another tab';
+    if ($('#storage-conflict')) return;
+    $('#notices').append(h('div', { class: 'notice', id: 'storage-conflict' },
+      h('p', { role: 'alert' }, h('b', null, 'Your CVs were changed in another tab.'), ' This tab saves nothing until you choose which version to keep.'),
+      h('div', { class: 'notice-actions' },
+        h('button', { type: 'button', class: 'btn', onclick: () => adoptStored() }, 'Load the other tab’s version'),
+        h('button', { type: 'button', class: 'btn', onclick: () => save(true) }, 'Keep mine'))));
+  }
+  function hideConflict() {
+    conflict = false;
+    const n = $('#storage-conflict');
+    if (n) { const back = n.contains(document.activeElement); n.remove(); if (back) $('#switcher-btn').focus({ preventScroll: true }); }
+  }
+  window.addEventListener('storage', (e) => {
+    if (e.storageArea !== localStorage || (e.key !== null && e.key !== C.STORAGE_KEY)) return;
+    const now = tryStore(() => C.stampOf(), null);
+    if (!now || C.sameStamp(now, stamp)) return; // removed, or this tab's own save
+    if (conflict || dirty()) showConflict(); else adoptStored();
+  });
+  // a pending save is written at once when the page is hidden (another tab, another app, closing on phones) or left
+  const flush = () => { if (saveT != null) save(); };
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   /** Shows the master (null) or a CV. */
   function switchTo(cvId) {
     activeCv = cvId != null && cvs().some((c) => c.id === cvId) ? cvId : null;
@@ -741,11 +809,48 @@
     } catch (err) { console.error(err); if (win) win.close(); toast('PDF failed: ' + err.message, 'error'); }
   });
 
+  /* ---------- opened from a local file (file://) ---------- */
+  /* Chromium-based browsers now and then open a local file with an empty storage area of its own (the page's origin is
+   * opaque): the app then starts from the sample, and whatever is saved goes into that throwaway area; a reload reads
+   * the saved document again. Nothing an app does makes that storage reliable, so from file:// the app says so: the
+   * welcome (shown when storage is empty) says to reload if a CV was saved, a load known to be such an empty one says it
+   * plainly, and a quiet hint offers a backup. A load is known to be empty when this tab read or wrote a saved
+   * document before (sessionStorage keeps that across these loads) or another open tab answers that it has one
+   * (BroadcastChannel); in tests both caught every such load. */
+  let blankLoad = false;
+  function blankNotice() {
+    if (blankLoad) return;
+    blankLoad = true;
+    $('#notices').append(h('div', { class: 'notice', id: 'storage-blank' },
+      h('p', { role: 'alert' }, h('b', null, 'Your saved CV didn’t load this time.'), ' Chrome, Edge and similar browsers sometimes open a local file with empty storage. Reload the page to get your CV back, before you edit.'),
+      h('div', { class: 'notice-actions' }, h('button', { type: 'button', class: 'btn primary', onclick: () => location.reload() }, 'Reload page'))));
+    const w = $('#welcome');
+    if (w && w.open) w.close();
+  }
+  if (FILE) {
+    if (hadStored) tryStore(() => sessionStorage.setItem(HAD, '1'));
+    else if (tryStore(() => sessionStorage.getItem(HAD), null) === '1') blankNotice();
+    const bc = tryStore(() => new BroadcastChannel('polyglotcv-storage'), null);
+    if (bc) {
+      const storedNow = () => tryStore(() => C.hasStored(), false);
+      bc.onmessage = (e) => {
+        const m = e.data || {};
+        if (m.type === 'ask' && !blankLoad && storedNow()) bc.postMessage({ type: 'have' }); // "I see a saved CV"
+        else if (m.type === 'have' && !hadStored && !storedNow()) blankNotice();
+      };
+      if (!hadStored && !blankLoad) bc.postMessage({ type: 'ask' });
+    }
+    const hint = $('#backup-hint');
+    if (hint) { hint.hidden = false; hint.querySelector('button').addEventListener('click', backupAll); }
+  }
+
   /* ---------- first visit: a short welcome ---------- */
   (function welcome() {
     const KEY = 'polyglotcv:welcomed', dlg = $('#welcome');
     let seen = false; try { seen = !!localStorage.getItem(KEY); } catch (e) { /* no storage: show once per load */ }
-    if (seen || !dlg || !dlg.showModal) return;
+    if (seen || blankLoad || !dlg || !dlg.showModal) return;
+    const again = $('#welcome-reload'); // from a local file, nothing stored: perhaps an empty storage area (above)
+    if (again && FILE && !hadStored) { again.hidden = false; again.querySelector('button').addEventListener('click', () => location.reload()); }
     const steps = [...dlg.querySelectorAll('[data-step]')], dots = [...dlg.querySelectorAll('.dots span')];
     let i = 0;
     const show = () => {

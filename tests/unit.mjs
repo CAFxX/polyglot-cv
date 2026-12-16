@@ -274,6 +274,35 @@ test('load reads polyglotcv:v2 and ignores v1', () => {
   eq(C.load(mem({ 'polyglotcv:v2': '{broken' })).basics.name, PCV.model.sample('en').basics.name, 'broken data → sample');
 });
 
+test('the stored document carries a save stamp (revision, tab, time) that load leaves out', () => {
+  const C = PCV.cvs;
+  const mem = (o) => ({ getItem: (k) => (k in o ? o[k] : null), setItem: (k, v) => { o[k] = v; } });
+  const store = {};
+  eq(C.stampOf(mem(store)), null, 'nothing stored: no stamp');
+  eq(C.hasStored(mem(store)), false, 'nothing stored');
+  const doc = C.migrate(PCV.model.sample('de'));
+  const before = JSON.stringify(doc);
+  C.save(doc, mem(store));
+  eq(C.stampOf(mem(store)), { rev: 0, by: '', at: '' }, 'saved without a stamp (as before): revision 0');
+  eq(C.hasStored(mem(store)), true, 'stored');
+  const st = C.save(doc, mem(store), { rev: 7, by: 'tab-a' });
+  eq(st.rev, 7); eq(st.by, 'tab-a');
+  assert(/^\d{4}-\d{2}-\d{2}T/.test(st.at), 'the time of the save: ' + st.at);
+  eq(C.stampOf(mem(store)), st, 'read back');
+  eq(JSON.stringify(doc), before, 'the document in memory is not changed by saving');
+  eq(JSON.parse(store['polyglotcv:v2']).meta.polyglotcv.stored, st, 'kept inside the stored document (one write, so it cannot get out of step)');
+  const back = C.load(mem(store));
+  eq(back, doc, 'load gives the document without the stamp');
+  assert(!('stored' in back.meta.polyglotcv), 'no stamp in the loaded document');
+  assert(!/"stored"/.test(C.backup(back)), 'so backups never carry it');
+  eq(C.stampOf(mem({ 'polyglotcv:v2': '{broken' })), { rev: 0, by: '', at: '' }, 'unreadable data: revision 0');
+  // the same stamp: the same revision written by the same tab
+  assert(C.sameStamp({ rev: 3, by: 'a', at: 'x' }, { rev: 3, by: 'a', at: 'y' }), 'same revision and tab');
+  assert(!C.sameStamp({ rev: 3, by: 'a' }, { rev: 3, by: 'b' }), 'two tabs that both wrote revision 3 differ');
+  assert(!C.sameStamp({ rev: 3, by: 'a' }, { rev: 4, by: 'a' }), 'a later revision differs');
+  assert(C.sameStamp(null, null) && !C.sameStamp(null, { rev: 0, by: '' }), 'nothing stored vs. something stored');
+});
+
 /* ---------- Task 3: overrides, staleness, selection, new items ---------- */
 test('overrides apply in materialize and go stale when the master changes (Review Focus 1)', () => {
   const C = PCV.cvs;
