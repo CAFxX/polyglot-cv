@@ -131,7 +131,7 @@
   // an extension at the end, its mark a whole word: "ext. 12", "extension 12", "x12" / "x 12" / "#12" (not the x of "Fax"),
   // ";ext=12" (RFC 3966), 内線 12 (Japanese, also in brackets: （内線123）), 내선 12 (Korean), Durchwahl / Nebenstelle (German),
   // poste (French), interno / int. (Italian), доб. (Russian)
-  const EXT = /^(.*?\d.*?)[\s,;]*\(?\s*(?<!\p{L})(?:ext(?:ension)?\.?|x|#|内線|내선|durchwahl|nebenstelle|poste|interno|int\.|доб\.?)(?!\p{L})\s*[:.=]?\s*(\d{1,10})\s*\)?\s*$/iu;
+  const EXT = /^(.*?\d.*?)[\s,;]*\(?\s*(?<![\p{L}\p{Pd}])(?:ext(?:ension)?\.?|x|#|内線|내선|durchwahl|nebenstelle|poste|interno|int\.|доб\.?)(?!\p{L})\s*[:.=]?\s*(\d{1,10})\s*\)?\s*$/iu;
   // marks of layout only: spaces, dashes and hyphens (also − U+2212 and the katakana ー some write for one), dots,
   // brackets, slashes (German "030 / 123456"), middle dots
   const VISUAL = /[\s\p{Pd}−ー.()[\]/·・]/gu;
@@ -151,8 +151,10 @@
    *    no country code is guessed (an address says where someone lives, not where their phone is registered: a wrong
    *    guess rings a stranger). "00…" / "011…" stay as written for the same reason.
    *  - An extension written with a whole-word mark ("ext. 12", "x12", ";ext=12", 内線123 …) → ";ext=N".
-   *  - Not one number: two groups of 7+ digits, or two groups of the same dashed shape ("555-0101 555-0102"), or a
-   *    whole number (6+ digits) before a slash ("+49 30 123456 / 78", "… / …"). */
+   *  - Not one number: two groups of 7+ digits, groups of one dashed shape ("555-0101 555-0102"), two halves of the same
+   *    shape and 6+ digits each ("555 0101 555 0102"), a whole number (6+ digits) before a slash ("+49 30 123456 / 78")
+   *    or before a spaced dash and up to 4 digits or an en/em dash and up to 3 ("+49 30 123456 - 78", "…123456–78"), years ("2023 2024"), a date among the
+   *    groups, single digits ("1-2-3-4-5-6"). The whole value must be the one number: anything left over, no link. */
   function telHref(phone) {
     let s = asciiDigits(String(phone == null ? '' : phone).normalize('NFKC')).replace(/\p{Cf}/gu, '').trim();
     let ext = '';
@@ -165,8 +167,21 @@
     const slash = s.indexOf('/');
     if (slash >= 0 && s.slice(0, slash).replace(/\D/g, '').length >= 6) return null; // a whole number, then something else
     const groups = s.split(/\s+/).filter((g) => /\d/.test(g));
-    const shape = (g) => g.replace(/\d/g, '0');
+    const shape = (g) => g.replace(/\d/g, '0'), count = (gs) => gs.join('').replace(/\D/g, '').length;
     if (groups.length > 1 && (groups.every((g) => g.replace(/\D/g, '').length >= 7) || (/[\p{Pd}.]/u.test(groups[0]) && groups.every((g) => shape(g) === shape(groups[0]))))) return null;
+    // two numbers of one shape side by side ("555 0101 555 0102"): each half 6+ digits, the same groups
+    for (let k = 1; k < groups.length; k++) {
+      const a = groups.slice(0, k), b = groups.slice(k);
+      if (count(a) >= 6 && count(b) >= 6 && a.map(shape).join(' ') === b.map(shape).join(' ')) return null;
+    }
+    if (groups.length > 1 && groups.every((g) => /^(?:19|20)\d\d$/.test(g))) return null; // years ("2023 2024")
+    if (groups.some((g) => /^(?:\d{1,2}[.-]\d{1,2}[.-](?:19|20)\d\d|(?:19|20)\d\d[.-]\d{1,2}[.-]\d{1,2})$/.test(g))) return null; // a date among them
+    const runs = s.split(/\D+/).filter(Boolean);
+    if (runs.length >= 5 && runs.every((r) => r.length === 1)) return null; // "1-2-3-4-5-6"
+    // a dash set off by spaces, or an en / em dash, after a whole number and before a short tail ("… 123456 - 78"): a
+    // range, a direct dial or an extension — not known which
+    const dash = /^(.*?)(?:\s+[\p{Pd}−]\s*(\d{1,4})|\s*[–—]\s*(\d{1,3}))$/u.exec(s);
+    if (dash && dash[1].replace(/\D/g, '').length >= 6) return null; // (an en dash before 4 digits: a separator, "555–0199")
     const n = s.replace(VISUAL, '');
     if (!/^\+?\d+$/.test(n)) return null;
     const digits = n.replace('+', '').length;
@@ -187,9 +202,10 @@
     const word = (c) => !!c && /[\p{L}\p{N}]/u.test(c);
     for (const l of sp.links) {
       if (!l || !l.text || !l.link) continue;
-      for (let i = text.indexOf(l.text); i >= 0; i = text.indexOf(l.text, i + 1)) {
-        if (!word(text[i - 1]) && !word(text[i + l.text.length])) { hits.push({ i, end: i + l.text.length, link: l.link }); break; }
-      }
+      const at = [];
+      for (let i = text.indexOf(l.text); i >= 0; i = text.indexOf(l.text, i + 1)) if (!word(text[i - 1]) && !word(text[i + l.text.length])) at.push(i);
+      // (twice in the text: which one is the field's is not known, so neither is a link)
+      if (at.length === 1) hits.push({ i: at[0], end: at[0] + l.text.length, link: l.link });
     }
     hits.sort((a, c) => a.i - c.i);
     const out = []; let at = 0;
