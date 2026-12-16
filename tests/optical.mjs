@@ -60,4 +60,4 @@ export function measure(pdf, dir) {
 }
 
 /** The spread of a set of gaps: [min, max] and whether all lie within ±tol of one another's middle. */
-export const spread = (gs, tol = 1) => { const lo = Math.min(...gs), hi = Math.max(...gs); return { lo, hi, ok: hi - lo <= 2 * tol }; };
+export const spread = (gs, tol = 1) => { const lo = Math.min(...gs), hi = Math.max(...gs); return { lo, hi, ok: hi - lo <= 2 * tol + 1e-9 }; };
