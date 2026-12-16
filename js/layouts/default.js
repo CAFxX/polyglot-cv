@@ -165,8 +165,6 @@
     const TITLE = st('serifSemi', 10.2, INK);
     const subline = (...parts) => { const p = parts.filter(Boolean); return p.length ? P(p.join('  ·  '), SUB) : null; };
     const list = (items) => (items || []).map((h) => ({ bullet: true, spans: P(h, BODY) }));
-    /** Consecutive items split into runs of those that pass `plain` and those that do not (order kept). */
-    const runs = (items, plain) => items.reduce((out, it) => { const p2 = !!plain(it); if (!out.length || out[out.length - 1].plain !== p2) out.push({ plain: p2, items: [] }); out[out.length - 1].items.push(it); return out; }, []);
     /** Names in one wrapping line, separated by middle dots (a dot stays at the end of its line, never starts one);
      * a name breaks only where it is too long for a line. */
     const inline = (names) => {
@@ -203,7 +201,7 @@
         case 'certificates': items.forEach((c) => entry({ title: P(c.name || '', TITLE), dates: c.date ? U.fmtDate(c.date, locale) : '', sub: subline(c.issuer), body: c.url ? [{ spans: [{ text: bare(c.url), link: href(c.url), ...META }] }] : [], gapAfter: 6 })); break;
         case 'awards': items.forEach((a) => entry({ title: P(a.title || '', TITLE), dates: a.date ? U.fmtDate(a.date, locale) : '', sub: subline(a.awarder), body: rich(a.summary, BODY), gapAfter: 6 })); break;
         case 'publications': items.forEach((p) => entry({ title: P(p.name || '', TITLE), dates: p.releaseDate ? U.fmtDate(p.releaseDate, locale) : '', sub: subline(p.publisher), body: [...rich(p.summary, BODY), ...(p.url ? [{ spans: [{ text: bare(p.url), link: href(p.url), ...META }] }] : [])], gapAfter: 6 })); break;
-        case 'skills': case 'interests': runs(items, (k) => !k.level && !(k.keywords || []).length).forEach((run) => {
+        case 'skills': case 'interests': U.skillRuns(items).forEach((run) => {
           // names alone print inline, wrapping between names; a skill with a level or keywords keeps its own entry
           if (run.plain) { entry({ body: [{ spans: inline(run.items.map((k) => k.name)) }], gapAfter: 5 }); return; }
           run.items.forEach((k) => entry({ head: 'P', title: [{ text: k.name || '', ...st('serifSemi', 9.6, INK) }, ...(k.level ? [{ text: '   ' + k.level, ...META }] : [])], body: (k.keywords || []).length ? [{ spans: P(k.keywords.join('  ·  '), st('serif', 9.2, MUTED)) }] : [], gapAfter: 5 }));

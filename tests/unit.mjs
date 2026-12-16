@@ -2496,6 +2496,27 @@ test('embedData: the export choice is kept with the document (backups too) and n
   eq(doc.meta.polyglotcv.embedData, false, 'replacing the master’s content keeps it');
 });
 
+test('hResume skills and interests group like the PDF/Markdown: plain runs inline, rows for level/keywords, order kept', () => {
+  const F = PCV.formats, U = PCV.util;
+  const m = PCV.model.empty();
+  m.skills = [{ name: 'Alpha' }, { name: 'Beta · Gamma' }, { name: 'Delta', level: 'Expert', keywords: ['k1', 'k · 2'] }, { name: 'Epsilon', keywords: ['x'] }, { name: 'Zeta' }];
+  m.interests = [{ name: 'Chess' }, { name: 'Go' }, { name: 'Sailing', keywords: ['dinghy'] }];
+  eq(U.skillRuns(m.skills).map((r) => [r.plain, r.items.length]), [[true, 2], [false, 2], [true, 1]], 'shared grouping helper');
+  const html = F.hresume.export(m).replace(/<script[\s\S]*?<\/script>/g, '');
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const sk = doc.querySelector('[data-section="skills"]');
+  const lis = Array.from(sk.querySelectorAll('li'));
+  eq(lis.map((li) => li.textContent.replace(/\s+/g, ' ').trim()), ['Alpha · Beta · Gamma', 'Delta Expert k1 · k · 2', 'Epsilon x', 'Zeta'], 'plain text reads like the PDF');
+  eq(lis[0].querySelectorAll('.p-skill').length, 2, 'each plain skill is its own p-skill');
+  eq(sk.querySelectorAll('.p-skill').length, 5, 'every skill marked up individually');
+  const iv = doc.querySelector('[data-section="interests"]');
+  eq(Array.from(iv.querySelectorAll('li')).map((li) => li.textContent.replace(/\s+/g, ' ').trim()), ['Chess · Go', 'Sailing dinghy']);
+  // lossless re-import from the microformats alone
+  const back = F.hresume.import(html);
+  eq(back.skills, m.skills.map((k) => ({ name: k.name, level: k.level || '', keywords: k.keywords || [] })), 'skills round-trip');
+  eq(back.interests.map((i) => ({ name: i.name, keywords: i.keywords || [] })), m.interests.map((i) => ({ name: i.name, keywords: i.keywords || [] })), 'interests round-trip');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {

@@ -45,7 +45,7 @@ window.PCV.RESUME_CSS = `
 .pcv-meta{font:8.2pt/1.45 var(--sans);color:var(--muted)}
 .pcv-rows{list-style:none}
 .pcv-rows>li{margin-block-end:5pt}
-.pcv-rows .skill,.pcv-langname{font-weight:600;font-size:9.6pt}
+.pcv-rows .skill,.pcv-langname,.pcv-interest{font-weight:600;font-size:9.6pt}
 .pcv-level{font:8.2pt var(--sans);color:var(--muted);margin-inline-start:.6em}
 .pcv-kws{display:block;color:var(--muted);font-size:9.2pt}
 .pcv-cefr{display:flex;flex-wrap:wrap;font:7.9pt/1.45 var(--sans);color:var(--muted)}

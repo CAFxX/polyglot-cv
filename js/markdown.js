@@ -160,7 +160,6 @@
   const parse = (s) => U.parseDate(s);
   const cmpDate = (a, c) => { const p = parse(a), q = parse(c); if (!p || !q) return p ? -1 : q ? 1 : 0; return p.y - q.y || (p.m || 0) - (q.m || 0) || (p.d || 0) - (q.d || 0); };
   const newest = (list, k1, k2) => (list || []).slice().sort((a, c) => cmpDate(c[k2] || '9999', a[k2] || '9999') || cmpDate(c[k1], a[k1]));
-  const skillRuns = (items) => (items || []).filter((k) => k && k.name).reduce((o, k) => { const p = !k.level && !(k.keywords || []).length; if (!o.length || o[o.length - 1].plain !== p) o.push({ plain: p, items: [] }); o[o.length - 1].items.push(k); return o; }, []);
   const hidden = (s, key) => (s.hidden || []).includes(key);
   /** A national form's label without its line breaks and letter spacing (주요\n경력사항, 근 무 처 → 주요 경력사항, 근무처). */
   const label = (t) => String(t || '').split('\n').map((l) => (/^\p{L}(?: +\p{L})+$/u.test(l.trim()) ? l.replace(/ +/g, '') : l.trim())).filter(Boolean).join(' ');
@@ -209,7 +208,7 @@
         case 'certificates': items.forEach((c) => entry(c.name || '', [c.date ? U.fmtDate(c.date, locale) : '', c.issuer], [c.url ? web(c.url) : ''])); break;
         case 'awards': items.forEach((a) => entry(a.title || '', [a.date ? U.fmtDate(a.date, locale) : '', a.awarder], rich(a.summary))); break;
         case 'publications': items.forEach((p) => entry(p.name || '', [p.releaseDate ? U.fmtDate(p.releaseDate, locale) : '', p.publisher], [...rich(p.summary), p.url ? web(p.url) : ''])); break;
-        case 'skills': case 'interests': skillRuns(items).forEach((run) => {
+        case 'skills': case 'interests': U.skillRuns(items).forEach((run) => {
           if (run.plain) md.p(run.items.map((k) => k.name).join(' · '));
           else md.list(run.items.map((k) => join([join([k.name, k.level], ' — '), (k.keywords || []).join(' · ')], ': ')));
         }); break;
@@ -258,7 +257,7 @@
       const dims = PCV.codes.CEFR_DIMS.filter(([k]) => l.cefr && l.cefr[k]).map(([k]) => l.cefr[k]);
       return join([l.language || l.code, l.native ? T_.native : l.fluency, dims.length ? 'CEFR ' + [...new Set(dims)].join('/') : ''], ' — ');
     })));
-    section('skills', (d) => d.list(skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
+    section('skills', (d) => d.list(U.skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
       : r.items.map((k) => [k.name, k.level].filter(Boolean).join(' (') + (k.level ? ')' : '') + ((k.keywords || []).length ? ': ' + k.keywords.join(', ') : ''))))));
     section('awards', (d) => newest(m.awards, 'date', 'date').forEach((a) => { d.h(3, join([a.title, a.awarder], ' — ')); d.p(a.date ? mmyyyy(a.date) : ''); d.lines(a.summary); }));
     section('volunteer', (d) => newest(m.volunteer, 'startDate', 'endDate').forEach((v) => { d.h(3, join([v.position, v.organization], ' — ')); d.p(join([range(v.startDate, v.endDate), v.hoursPerWeek ? `${v.hoursPerWeek} ${T_.hours}` : ''])); d.lines(v.summary).list(v.highlights); }));
@@ -296,7 +295,7 @@
         const dims = PCV.codes.CEFR_DIMS.filter(([k]) => l.cefr && l.cefr[k]).map(([k]) => l.cefr[k]);
         return [l.language || l.code, l.native ? T_.native : dims.length ? `${[...new Set(dims)].join('/')} (${T_.cefr})` : l.fluency].filter(Boolean).join(' – ');
       });
-      d.list([langs.length ? `${T_.languages}: ${langs.join(', ')}` : '', ...skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
+      d.list([langs.length ? `${T_.languages}: ${langs.join(', ')}` : '', ...U.skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
         : r.items.map((k) => join([k.name, [k.level, (k.keywords || []).join(', ')].filter(Boolean).join(' – ')], ': '))))]);
     });
     section('projects', (d) => newest(m.projects, 'startDate', 'endDate').forEach((p) => entry(d, range(p.startDate, p.endDate), p.name || '', [join([(p.roles || []).join(', '), p.entity], ', '), p.description], p.highlights)));
@@ -352,7 +351,7 @@
         d.lines(w.location);
       });
     }));
-    section(T_.skills, (d) => d.list(skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join('、')]
+    section(T_.skills, (d) => d.list(U.skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join('、')]
       : r.items.map((k) => [k.name, k.level && `（${k.level}）`].filter(Boolean).join('') + ((k.keywords || []).length ? '：' + k.keywords.join('、') : ''))))));
     section(T_.languages, (d) => d.list((m.languages || []).map((l) => {
       const dims = PCV.codes.CEFR_DIMS.filter(([k]) => l.cefr && l.cefr[k]).map(([k]) => l.cefr[k]);

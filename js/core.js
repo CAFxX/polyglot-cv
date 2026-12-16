@@ -103,6 +103,18 @@
     return ', ';
   }
 
+  /** Skills (or interests) in consecutive runs, order kept: a run of names alone (no level, no keywords) is `plain` and prints
+   *  as one inline list; each other item keeps its own row. Shared by the PDF, DOCX, Markdown and hResume exports. */
+  function skillRuns(items) {
+    const out = [];
+    (items || []).filter((k) => k && k.name).forEach((k) => {
+      const plain = !k.level && !(k.keywords || []).length;
+      if (!out.length || out[out.length - 1].plain !== plain) out.push({ plain, items: [] });
+      out[out.length - 1].items.push(k);
+    });
+    return out;
+  }
+
   /* ---------- Paths into the model ---------- */
   function getPath(obj, path) {
     return path.reduce((o, k) => (o == null ? undefined : o[k]), obj);
@@ -228,7 +240,7 @@
   Object.assign(PCV, {
     util: {
       isObj, isBlank, clean, esc, xmlText, lines, paragraphs, parseDate, normDate, fmtDate, fmtRange,
-      displayName, dirOf, listSep, getPath, setPath, download, b64ToBytes, zip, unzip, crc32,
+      displayName, dirOf, listSep, skillRuns, getPath, setPath, download, b64ToBytes, zip, unzip, crc32,
       parseXML, kids, kid, q, qa, txt, x, serializeXML,
       enc: (s) => enc.encode(s), dec: (b) => dec.decode(b),
       deepCopy: (o) => JSON.parse(JSON.stringify(o)),

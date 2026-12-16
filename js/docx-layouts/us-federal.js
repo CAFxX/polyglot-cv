@@ -30,7 +30,6 @@
       out.push(heading(T_[key]));
       entries.forEach((e, i) => { if (i) e[0] = d.before(e[0], 7); out.push(...e); }); // 7 pt between entries
     };
-    const skillRuns = (items) => (items || []).filter((k) => k && k.name).reduce((o, k) => { const p = !k.level && !(k.keywords || []).length; if (!o.length || o[o.length - 1].plain !== p) o.push({ plain: p, items: [] }); o[o.length - 1].items.push(k); return o; }, []);
 
     /* Name and contact block */
     const loc = b.location || {};
@@ -69,7 +68,7 @@
       const dims = PCV.codes.CEFR_DIMS.filter(([k]) => l.cefr && l.cefr[k]).map(([k]) => l.cefr[k]);
       return [l.language || l.code, l.native ? T_.native : l.fluency, dims.length ? 'CEFR ' + [...new Set(dims)].join('/') : ''].filter(Boolean).join(' — ');
     }).join('\n'), BODY) : []]);
-    section('skills', [(m.skills || []).length ? textRows(skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
+    section('skills', [(m.skills || []).length ? textRows(U.skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
       : r.items.map((k) => [k.name, k.level].filter(Boolean).join(' (') + (k.level ? ')' : '') + ((k.keywords || []).length ? ': ' + k.keywords.join(', ') : '')))).join('\n'), BODY) : []]);
     section('awards', newest(m.awards, 'date', 'date').map((a) => [split([a.title, a.awarder].filter(Boolean).join(' — '), a.date ? mmyyyy(a.date) : '', BOLD, META, { p: { heading: 3 } }), ...textRows(a.summary, BODY)]));
     section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => [split([v.position, v.organization].filter(Boolean).join(' — '), range(v.startDate, v.endDate), BOLD, META, { p: { heading: 3 } }), ...(v.hoursPerWeek ? textRows(`${v.hoursPerWeek} ${T_.hours}`, Object.assign({ lang: EN }, BODY)) : []), ...textRows(v.summary, BODY), ...bullets(v.highlights)]));

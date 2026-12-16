@@ -5,7 +5,7 @@
   'use strict';
   const PCV = window.PCV;
   async function render(d) {
-    const { m, b, s, INK, MUTED, mm, st, M } = d;
+    const { m, b, s, INK, MUTED, mm, st, M, U } = d;
     const T_ = PCV.layouts['jp-shokumu'].T_, JP = PCV.layouts['jp-rirekisho'].jp;
     d.dir = 'ltr';
     const JA = d.formLang();
@@ -96,8 +96,7 @@
     }));
 
     /* ■活かせる能力, ■語学力, ■資格・免許, ■プロジェクト経験, ■受賞, ■自己PR */
-    const skillRuns = (items) => (items || []).filter((k) => k && k.name).reduce((o, k) => { const p = !k.level && !(k.keywords || []).length; if (!o.length || o[o.length - 1].plain !== p) o.push({ plain: p, items: [] }); o[o.length - 1].items.push(k); return o; }, []);
-    section(T_.skills, skillRuns(m.skills).flatMap((r) => (r.plain ? [item(r.items.map((k) => k.name).join('、'))]
+    section(T_.skills, U.skillRuns(m.skills).flatMap((r) => (r.plain ? [item(r.items.map((k) => k.name).join('、'))]
       : r.items.map((k) => item([k.name, k.level && `（${k.level}）`].filter(Boolean).join('') + ((k.keywords || []).length ? '：' + k.keywords.join('、') : ''))))));
     section(T_.languages, (m.languages || []).map((l) => {
       const dims = PCV.codes.CEFR_DIMS.filter(([k]) => l.cefr && l.cefr[k]).map(([k]) => l.cefr[k]);

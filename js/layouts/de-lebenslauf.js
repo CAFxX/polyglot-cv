@@ -62,7 +62,6 @@
       return tag.rows(box, out);
     };
     /** Consecutive skills split into runs: names alone (no level, no keywords) and the others; order kept. */
-    const skillRuns = (items) => (items || []).filter((k) => k && k.name).reduce((out, k) => { const p = !k.level && !(k.keywords || []).length; if (!out.length || out[out.length - 1].plain !== p) out.push({ plain: p, items: [] }); out[out.length - 1].items.push(k); return out; }, []);
     let ruleEnd = x1; // shortened beside the photo
     const heading = (t) => ({ h: 26, keepNext: true, draw: (pg, top) => {
       tag.el('H2', DE, () => ctx.textBox(pg, t, { x0, x1, top: top - 4 }, { style: HEAD, lead: 1.3 }));
@@ -119,7 +118,7 @@
       return [l.language || l.code, lvl].filter(Boolean).join(' – ');
     });
     section('skills', [langs.length ? entry(T_.languages, rowsOf(langs.join('\n'), BODY)) : null,
-      ...skillRuns(m.skills).flatMap((r) => (r.plain ? [entry('', rowsOf(r.items.map((k) => k.name).join(' · '), BODY))] // names alone: one wrapping row
+      ...U.skillRuns(m.skills).flatMap((r) => (r.plain ? [entry('', rowsOf(r.items.map((k) => k.name).join(' · '), BODY))] // names alone: one wrapping row
         : r.items.map((k) => entry(k.name || '', rowsOf([k.level, (k.keywords || []).join(', ')].filter(Boolean).join(' – ') || ' ', BODY)))))]);
     section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => entry(range(p.startDate, p.endDate), [...rowsOf(p.name || '', BOLD, cbox, undefined, 'H3'), ...rowsOf([(p.roles || []).join(', '), p.entity].filter(Boolean).join(', '), SUB), ...rowsOf(p.description, BODY), ...bullets(p.highlights)])));
     section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => entry(range(v.startDate, v.endDate), [...rowsOf(v.position || v.organization || '', BOLD, cbox, undefined, 'H3'), ...rowsOf(v.position ? v.organization : '', SUB), ...rowsOf(v.summary, BODY), ...bullets(v.highlights)])));
