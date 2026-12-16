@@ -129,7 +129,7 @@
     if (activeTab === 'formats') { clearTimeout(formatT); formatT = setTimeout(renderFormat, 300); }
   }
   /** The doc was replaced or the active CV changed: refresh every view, including the open tab. */
-  function refreshAll() { refreshViews(); save(); }
+  function refreshAll() { dropUndo(); refreshViews(); save(); }
   function refreshViews() {
     cur = null;
     renderBar(); renderEditor(); renderPreview();
@@ -140,6 +140,7 @@
 
   /* ---------- saving: in this browser (localStorage), never over another tab's newer save ---------- */
   const HAD = 'polyglotcv:had'; // sessionStorage: this tab has read or written a saved document (see the file:// notices)
+  const BLANK = 'polyglotcv:blank'; // sessionStorage: this tab's previous load was a known empty-storage load
   /** The other tab's save stamp that the open conflict notice offers a choice against (null: no notice). */
   let conflict = null;
   /** A load known to have an empty, throwaway storage area (file://, below): nothing is saved, and the status says so. */
@@ -168,6 +169,7 @@
       if (keep || !now || json !== base) {
         if (unreadable) { tryStore(() => localStorage.setItem(C.STORAGE_KEY + ':unreadable', rawStored)); unreadable = false; }
         stamp = C.save(doc, undefined, { rev: (now ? now.rev : 0) + 1, by: TAB }); base = json;
+        dropUndo(); // the Undo of "Load the other tab's version" never goes back over a later change
         tryStore(() => sessionStorage.setItem(HAD, '1'));
       }
       localStorage.setItem(ACTIVE, activeCv || '');
@@ -219,7 +221,8 @@
     const n = $('#storage-conflict');
     if (n) { const back = n.contains(document.activeElement); n.remove(); if (back) $('#switcher-btn').focus({ preventScroll: true }); }
   }
-  /** "Load the other tab's version": this tab's version is kept for one Undo, until the next edit. */
+  /** "Load the other tab's version": this tab's version is kept for one Undo, until the document changes again (an
+   *  edit, or any change that is saved or refreshes every view). */
   function loadTheirs() {
     const mine = doc, mineCv = activeCv;
     adoptStored();
@@ -872,9 +875,22 @@
     const reload = h('button', { type: 'button', class: 'btn primary', onclick: reloadBlank }, 'Reload page');
     $('#notices').append(h('div', { class: 'notice', id: 'storage-blank' },
       h('p', { role: 'alert' }, h('b', null, 'Your saved CV didn’t load this time.'), ' Chrome, Edge and similar browsers sometimes open a local file with empty storage. Reload the page to get your CV back, before you edit.'),
-      h('div', { class: 'notice-actions' }, reload)));
+      h('div', { class: 'notice-actions' }, reload, h('button', { type: 'button', class: 'btn', onclick: startFresh }, 'Start fresh here'))));
     const w = $('#welcome');
     if (w && w.open) { w.close(); reload.focus(); }
+  }
+  /** "Start fresh here": the storage is taken as really empty (site data cleared, or no CV was ever saved): the notice
+   *  goes and this tab saves again. */
+  async function startFresh() {
+    const a = await ask({ id: 'fresh-ask', title: 'Start fresh in this tab?', text: 'Use this if you cleared this browser’s data or never saved a CV here: this tab then saves your edits. If you did have a CV saved, it is not loaded here; reloading the page is the way to get it back.',
+      buttons: [['fresh', 'Start fresh here', 'primary']] });
+    if (!a) return;
+    tryStore(() => { sessionStorage.removeItem(HAD); sessionStorage.removeItem(BLANK); });
+    blankLoad = false;
+    const n = $('#storage-blank');
+    if (n) n.remove();
+    save();
+    $('#switcher-btn').focus({ preventScroll: true });
   }
   /** Reload from an empty-storage load: edits made in it are lost, so with edits it asks first. */
   async function reloadBlank() {
@@ -888,8 +904,13 @@
     location.reload();
   }
   if (FILE) {
-    if (hadStored) tryStore(() => sessionStorage.setItem(HAD, '1'));
-    else if (tryStore(() => sessionStorage.getItem(HAD), null) === '1') blankNotice();
+    // BLANK: the previous load of this tab already showed the notice. A second empty load in a row is taken as really
+    // empty storage (site data cleared while the tab stayed open): Chromium's random empty load is about 1 in 20–40.
+    if (hadStored) tryStore(() => { sessionStorage.setItem(HAD, '1'); sessionStorage.removeItem(BLANK); });
+    else if (tryStore(() => sessionStorage.getItem(HAD), null) === '1') {
+      if (tryStore(() => sessionStorage.getItem(BLANK), null) === '1') tryStore(() => { sessionStorage.removeItem(HAD); sessionStorage.removeItem(BLANK); });
+      else { tryStore(() => sessionStorage.setItem(BLANK, '1')); blankNotice(); }
+    }
     const bc = tryStore(() => new BroadcastChannel('polyglotcv-storage'), null);
     if (bc) {
       const storedNow = () => tryStore(() => C.hasStored(), false);

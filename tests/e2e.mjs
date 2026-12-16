@@ -2190,6 +2190,36 @@ if (process.env.PCV_PAGE) {
     await tap(b, '#storage-undo button:has-text("Undo")');
     check(await b.evaluate(() => window.PCV.app.master.basics.name) === 'B Just Saved' && await storedName(b) === 'B Just Saved' && !await b.locator('#storage-undo').count(), 'Undo brings this tab’s version back and saves it');
     await ctx.close();
+    // the Undo goes with any later change to the document: it never brings an older version back over it
+    {
+      const uc = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await uc.addInitScript(welcomed);
+      const p = await open(uc, HTTP);
+      await p.evaluate(() => { window.PCV.app.doc.basics.name = 'Base'; window.PCV.app.refresh(); });
+      let k = 0;
+      const setupUndo = async () => {
+        k++; await p.fill('#f-basics-name', 'Mine ' + k);
+        await writeElsewhere(p, 'Theirs ' + k); await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await tap(p, '#storage-conflict button:has-text("Load the other tab")');
+        return await p.locator('#storage-undo').count() === 1;
+      };
+      const cvCount = () => p.evaluate(() => JSON.parse(localStorage.getItem('polyglotcv:v2')).meta.polyglotcv.cvs.length);
+      const paths = [
+        ['a new CV', async () => { await tap(p, '#switcher-btn'); await tap(p, '#switcher-menu button:has-text("New CV for an application")'); await tap(p, '#new-cv button:has-text("Create CV")'); }, async (n) => await cvCount() === n + 1],
+        ['duplicating a CV', async () => { await tap(p, '#switcher-btn'); await tap(p, '#switcher-menu button:has-text("Duplicate")'); }, async (n) => await cvCount() === n + 1],
+        ['deleting a CV', async () => { await tap(p, '#switcher-btn'); await tap(p, '#switcher-menu button:has-text("Delete")'); await tap(p, 'dialog[open] button:has-text("Delete")'); }, async (n) => await cvCount() === n - 1],
+        ['import / restore (replace everything)', async () => p.evaluate(() => { const d = window.PCV.model.sample('de'); d.basics.name = 'Imported'; window.PCV.app.doc = d; }), async () => await storedName(p) === 'Imported'],
+        ['use as master', async () => p.evaluate(() => { const d = window.PCV.model.sample('en'); d.basics.name = 'As Master'; window.PCV.app.model = d; }), async () => await storedName(p) === 'As Master'],
+        ['editing the master (agents)', async () => p.evaluate(() => window.PCV.app.editMaster((m) => Object.assign(m, { basics: Object.assign(m.basics, { name: 'Edited Master' }) }))), async () => await storedName(p) === 'Edited Master'],
+        ['the data choice', async () => p.evaluate(() => { window.PCV.app.embed = !window.PCV.app.embed; }), async () => true],
+      ];
+      for (const [what, act, kept] of paths) {
+        const ready = await setupUndo(), n = await cvCount();
+        await act(); await p.waitForTimeout(400);
+        const gone = !await p.locator('#storage-undo').count();
+        check(ready && gone && await kept(n), `the Undo of “Load the other tab’s version” goes after ${what}, which stays saved`);
+      }
+      await uc.close();
+    }
     // unreadable stored data is kept aside before the first save replaces it
     const u = await browser.newContext(); await u.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.setItem('polyglotcv:v2', '{broken'); } } catch (e) { /* */ } });
     const up = await open(u, HTTP);
@@ -2256,6 +2286,33 @@ if (process.env.PCV_PAGE) {
         check(await closeAsked(p) === 'beforeunload', 'leaving such a load with edits asks first (beforeunload)');
       }
       await ctx.close();
+    }
+    // the marker can be stale (site data cleared, tab kept): "Start fresh here", or a second empty load in a row
+    {
+      // (first load of the tab only: window.name survives reloads; sessionStorage itself is now and then lost on file://)
+      const once = () => { try { if (location.protocol === 'file:' && window.name !== 'had-set') { window.name = 'had-set'; sessionStorage.setItem('polyglotcv:had', '1'); } } catch (e) { /* */ } };
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(once); await ctx.addInitScript(welcomed);
+      const p = await open(ctx, FILE);
+      await tap(p, '#storage-blank button:has-text("Start fresh here")');
+      const q = await p.evaluate(() => { const d = document.querySelector('dialog[open]'); return d ? d.textContent : ''; });
+      check(/not loaded/.test(q), '“Start fresh here” asks first and says a saved CV is then not loaded: ' + q);
+      await shot(p, 'storage-blank-fresh-ask.png');
+      await tap(p, 'dialog[open] button:has-text("Start fresh here")');
+      await p.fill('#f-basics-name', 'Fresh Start'); await hide(p);
+      const r = await p.evaluate(() => [!!document.querySelector('#storage-blank'), document.querySelector('#saved').textContent, sessionStorage.getItem('polyglotcv:blank')]);
+      check(!r[0] && r[1] === 'Saved in this browser' && await storedName(p) === 'Fresh Start', '… then the notice goes and edits are saved: ' + JSON.stringify(r));
+      await ctx.close();
+      const c2 = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await c2.addInitScript(once);
+      const p2 = await open(c2, FILE);
+      const first = await p2.locator('#storage-blank').count();
+      await p2.waitForTimeout(1500); // (a person reads the notice first; sessionStorage writes reach the next load)
+      await p2.reload(); await p2.waitForFunction(() => window.PCV && window.PCV.app);
+      const second = await p2.evaluate(() => [!!document.querySelector('#storage-blank'), document.querySelector('#welcome').open, sessionStorage.getItem('polyglotcv:had')]);
+      check(first === 1 && !second[0] && second[1] && second[2] === null, 'two empty loads in a row in one tab: storage is taken as really empty: no notice, the welcome, marker cleared: ' + JSON.stringify(second));
+      await tap(p2, '#welcome button[value="skip"]');
+      await p2.fill('#f-basics-name', 'Really Empty'); await hide(p2);
+      check(await storedName(p2) === 'Really Empty', '… and edits are saved again');
+      await c2.close();
     }
     {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
