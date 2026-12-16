@@ -35,7 +35,7 @@
     const all = String(text == null ? '' : text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufdd0-\ufdef]/g, '').replace(/[\r\n\t]+/g, ' ').trim();
     // a web address in the text is written as an autolink (<https://…>): renderers read nothing inside one, so it needs no
     // escapes, which some (pandoc) would otherwise keep in the address or cut it at
-    const parts = all.split(URL_IN_TEXT).map((x, i) => (i % 2 ? `<${x}>` : x.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\') // a backslash that would escape what follows, or break the line
+    const parts = urlSplit(all).map((x, i) => (i % 2 ? `<${x}>` : x.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\') // a backslash that would escape what follows, or break the line
       .replace(/</g, '\\<') // HTML, autolinks
       .replace(/\[/g, LB).replace(/\]/g, RB) // links, images, footnotes, task lists: decided per line (resolve)
       .replace(cell ? /\|/g : /(?!)/g, '\\|') // table cells
@@ -47,9 +47,26 @@
     const s = parts.join('');
     return start ? lead(s) : s;
   }
-  /** An http(s) address in running text, without the sentence punctuation after it (captured: split keeps it). Characters
-   *  an autolink cannot hold, or that would end it in a table cell, end it. */
-  const URL_IN_TEXT = /(?<![\w@/])(https?:\/\/[^\s<>"`|\\[\]]*[^\s<>"`|\\[\].,;:!?'")])/gi;
+  /** Text → [text, address, text, address, …]: the http(s) addresses in running text. As GFM's autolinks: an address
+   *  ends before trailing sentence punctuation, and before a trailing ")" unless its parentheses are balanced
+   *  (https://en.wikipedia.org/wiki/Foo_(bar) keeps it; "(see https://x.example/a)" does not). Characters an autolink
+   *  cannot hold, or that would end it in a table cell, end it. */
+  const URL_IN_TEXT = /(?<![\w@/])https?:\/\/[^\s<>"`|\\[\]]+/gi;
+  function urlSplit(text) {
+    const out = []; let at = 0;
+    for (const m of text.matchAll(URL_IN_TEXT)) {
+      let u = m[0];
+      for (;;) {
+        if (/[.,;:!?'"]$/.test(u)) u = u.slice(0, -1);
+        else if (u.endsWith(')') && (u.match(/\(/g) || []).length < (u.match(/\)/g) || []).length) u = u.slice(0, -1);
+        else break;
+      }
+      if (!/^https?:\/\/./.test(u)) continue;
+      out.push(text.slice(at, m.index), u); at = m.index + u.length;
+    }
+    out.push(text.slice(at));
+    return out;
+  }
   /** What only means something at the start of a line (CommonMark's block starts): block quotes, list items, thematic
    *  breaks and setext underlines of "-" (with or without spaces: "---", "-- --"; those of "*" and "_" are pairs, escaped
    *  by resolve), "=" underlines, ordered lists. ATX headings ("#"), fences (``` ~~~: pairs), HTML blocks ("<"), link

@@ -734,7 +734,7 @@ const nodataPdfs = [];
   const ADV = ['*star* **bold** _under_ __dunder__ a*b*c', '`code` ``two`` ```three```', '~~strike~~ ~one~ ~~~', '$x^2$ and $$y$$ cost $5', '# hash heading', '## not a heading #', '> quote', '- dash item', '+ plus item', '* star item',
     '1. ordered', '2) ordered', '<b>bold</b> <script>alert(1)</script> <!-- c --> <https://example.com>', '&amp; &#169; &copy; & plain', '[link](https://example.com) ![img](x.png) [ref] [^1] [//]: # "x"', 'a | b | c',
     'C:\\Users\\*name*\\ back\\slash \\* \\_', '==mark== %%comment%%', ':smile: :+1:', '#tag', '```fence', '~~~tilde', '---', '===', '***', '___', 'https://example.com/a_b_c_', 'www.example.com',
-    'مرحبا *بالعالم* | ١٢٣', '日本語＊テキスト｜全角_下線_ と **強調**', '😀 emoji 👩🏽‍💻', '1\\. escaped', '    four spaces', 'trailing spaces   ', 'snake_case_name and C++ and R&D', 'Acme [UK] (Ltd) [sic]', '[ ] task [x] done', '[[wiki link]] and [a] [b]'];
+    'مرحبا *بالعالم* | ١٢٣', '日本語＊テキスト｜全角_下線_ と **強調**', '😀 emoji 👩🏽‍💻', '1\\. escaped', '    four spaces', 'trailing spaces   ', 'snake_case_name and C++ and R&D', 'https://en.wikipedia.org/wiki/Foo_(bar)', '(see https://x.example/a)', 'https://x.example/b.', '(https://x.example/c),', 'Acme [UK] (Ltd) [sic]', '[ ] task [x] done', '[[wiki link]] and [a] [b]'];
   const adv = await page.evaluate((ADV) => {
     const { PCV } = window, out = {};
     for (const layout of ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard']) {
@@ -757,7 +757,7 @@ const nodataPdfs = [];
       const tags = tagsOf(html), all = norm(textOf(html));
       // (links of the sample's contact line aside, the only links are web addresses written as such: their text is the address)
       const links = [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((x) => [unent(x[1]), unent(x[2].replace(/<[^>]+>/g, ''))])
-        .filter(([u, t]) => !/example\.(org|com|net)|\.example/.test(u) || /x\.png/.test(u) || (/a_b_c/.test(u) && t !== u)).map(([u]) => u);
+        .filter(([u, t]) => /x\.png/.test(u) || (t !== u && (!/example\.(org|com|net)|\.example/.test(u) || /a_b_c|wikipedia|x\.example\/[abc]/.test(u)))).map(([u]) => u);
       const missing = layout === 'default' ? ADV.map(norm).filter((a) => !all.includes(a)) : [ADV[0], ADV[2], ADV[3]].filter((a) => !['jp-rirekisho', 'kr-standard'].includes(layout) || a !== ADV[3]).map(norm).filter((a) => !all.includes(a));
       check(tags.every((t) => ALLOWED.has(t) || (label === 'pandoc' && t === 'span')) && !links.length && !missing.length, `adversarial text, ${layout} (${label}): prints as written, no emphasis, code, strikethrough, math, HTML or links of its own (${tags.join(' ')})` + (missing.length ? ' — missing: ' + missing.slice(0, 4).join(' ‖ ') : '') + (links.length ? ' — links: ' + links.join(' ') : ''));
     }
@@ -2008,16 +2008,25 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
   await pp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await pp.waitForFunction(() => window.PCV && window.PCV.app);
   await pp.click('#export-btn');
   check(await pp.locator('#export-panel .pkg-share').count() === 0, 'where nothing can be shared, there is no Share');
-  // the data choice survives a reload (kept with the document in this browser)
-  await pp.locator('#export-embed').uncheck(); await pp.keyboard.press('Escape');
-  const storedOff = () => { try { return JSON.parse(localStorage.getItem(window.PCV.cvs.STORAGE_KEY)).meta.polyglotcv.embedData === false; } catch (e) { return false; } };
-  const saved = await pp.waitForFunction(storedOff, null, { timeout: 5000 }).then(() => true, () => false);
-  await pp.waitForTimeout(2000); // (Chromium writes localStorage to disk in batches: a reload at once can still read the old state)
-  await pp.reload(); await pp.waitForFunction(() => window.PCV && window.PCV.app);
-  const after = await pp.evaluate((f) => ({ embed: window.PCV.app.embed, stored: new Function('return (' + f + ')()')() }), storedOff.toString());
-  await pp.click('#export-btn');
-  check(saved && !await pp.locator('#export-embed').isChecked() && after.embed === false, 'the data choice is remembered after a reload: ' + JSON.stringify({ saved, after }));
   await plain.close();
+  // the data choice survives a reload (kept with the document in this browser). Served over http: Chromium keeps
+  // localStorage for file:// pages unreliably across navigations (writes lost now and then, whatever the wait).
+  {
+    const http = await import('node:http'), { statSync } = await import('node:fs');
+    const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+    const base = process.env.PCV_PAGE ? dirname(process.env.PCV_PAGE) : root, page0 = process.env.PCV_PAGE ? basename(process.env.PCV_PAGE) : 'index.html';
+    const srv = http.createServer((q, r) => { const f = join(base, decodeURIComponent(q.url.split('?')[0])); if (!f.startsWith(base) || !existsSync(f) || !statSync(f).isFile()) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': types[extname(f)] || 'application/octet-stream' }); r.end(readFileSync(f)); });
+    await new Promise((res) => srv.listen(0, '127.0.0.1', res));
+    const hc = await browser.newContext();
+    await hc.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+    const hp = await hc.newPage();
+    await hp.goto(`http://127.0.0.1:${srv.address().port}/${page0}`); await hp.waitForFunction(() => window.PCV && window.PCV.app);
+    await hp.click('#export-btn'); await hp.locator('#export-embed').uncheck(); await hp.keyboard.press('Escape');
+    await hp.reload(); await hp.waitForFunction(() => window.PCV && window.PCV.app);
+    await hp.click('#export-btn');
+    check(!await hp.locator('#export-embed').isChecked() && await hp.evaluate(() => window.PCV.app.embed === false), 'the data choice is remembered after a reload');
+    await hc.close(); srv.close();
+  }
 }
 // The data switch: off is as visible as on (3:1 against its group in light and dark, WCAG 1.4.11), and in forced colours
 // (Windows High Contrast) on and off still differ; the Data files row is as wide as the rows it opens

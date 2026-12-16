@@ -2353,6 +2353,9 @@ test('markdown: "[ // ]" (any spacing) cannot become a link to the generator lin
 test('markdown: a web address in the text is an autolink, written without escapes', () => {
   const md = PCV.markdown;
   eq(md.esc('see https://example.com/a_b_c_ (https://x.example/p?q=*1*).'), 'see <https://example.com/a_b_c_> (<https://x.example/p?q=*1*>).');
+  eq(md.esc('https://en.wikipedia.org/wiki/Foo_(bar) and (see https://x.example/a) or https://x.example/b. or (https://x.example/c),'),
+    '<https://en.wikipedia.org/wiki/Foo_(bar)> and (see <https://x.example/a>) or <https://x.example/b>. or (<https://x.example/c>),', 'GFM’s rule for a trailing ")" and punctuation');
+  eq(md.esc('https://x.example/(a)(b)).'), '<https://x.example/(a)(b)>).');
   eq(md.esc('a_b https://e.example/_x_ c_d'), 'a\ufdd1b <https://e.example/_x_> c\ufdd1d', 'underscores outside it still count as pairs');
 });
 test('markdown: detect() knows the data block line without a heading or a file name', () => {

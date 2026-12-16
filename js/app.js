@@ -406,7 +406,12 @@
   const pkg = (id) => PACKAGES.find((p) => p.id === id);
   const mimeOf = (p) => (p.text ? p.mime + ';charset=utf-8' : p.mime);
   /** The text of a text package as it would be shared, made now (no file name, no validation). */
-  const textOf = (p) => (p.id === 'md' ? exportedMD().text : PCV.formats[p.id].export(current()));
+  let mdMemo = { model: null, embed: null, text: '' }; // (the Markdown file for the panel's rows, made once per state)
+  const textOf = (p) => {
+    if (p.id !== 'md') return PCV.formats[p.id].export(current());
+    if (mdMemo.model !== current() || mdMemo.embed !== embedOn()) mdMemo = { model: current(), embed: embedOn(), text: exportedMD().text };
+    return mdMemo.text;
+  };
   /** Text larger than this is not offered for sharing as text: an Android share intent carries at most about 1 MB, and
    *  messaging apps cut long texts (a photo makes resume.json and the Markdown file 100 KB and more). */
   const SHARE_TEXT_MAX = 64 * 1024;
