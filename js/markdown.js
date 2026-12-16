@@ -27,13 +27,13 @@
    * from the person's text), and Doc.text() decides per line. So "C++, R&D, 50 % – $90,000" stays as it is, and
    * "*a* _b_ `c` ~d~ $e$" is escaped. Everything that means something on its own is always escaped. */
   const PAIRS = '*_`~$', MARK = '\ufdd0\ufdd1\ufdd2\ufdd3\ufdd4', LB = '\ufdd5', RB = '\ufdd6';
-  /** The phone numbers of the CV being built ([{ text, link }], U.telLinks): esc() links them wherever they are printed. */
-  let PHONES = [];
   /** Inline text: one line (line breaks and tabs become spaces), every Markdown-significant character escaped. Leading
    *  and trailing spaces are dropped (4 spaces would start a code block, 2 at the end a hard break).
-   *  o.start: also what means something at the start of a line (default true); o.cell: in a table cell ("|"). */
+   *  o.start: also what means something at the start of a line (default true); o.cell: in a table cell ("|");
+   *  o.tel: phone fields printed in this text ([value as written]): each number of theirs is a link to its tel: URI
+   *  (only where the field's value stands, never digits elsewhere in the text, never inside a web address). */
   function esc(text, o = true) {
-    const { start = true, cell = false } = typeof o === 'object' ? o : { start: o };
+    const { start = true, cell = false, tel = [] } = typeof o === 'object' ? o : { start: o };
     const all = String(text == null ? '' : text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufdd0-\ufdef]/g, '').replace(/[\r\n\t]+/g, ' ').trim();
     // a web address in the text is written as an autolink (<https://…>): renderers read nothing inside one, so it needs no
     // escapes, which some (pandoc) would otherwise keep in the address or cut it at
@@ -46,9 +46,9 @@
       .replace(/==/g, '\\=\\=').replace(/%%/g, '\\%\\%') // highlights, comments (Obsidian)
       .replace(/(^|\s)(:)(?=[a-z0-9_+-]+:)/gi, '$1\\$2') // :shortcode: emoji
       .replace(/[*_`~$]/g, (c) => MARK[PAIRS.indexOf(c)]);
-    // a phone number of the CV (PHONES, set while a file is built) is a link to its tel: URI, its text as written
-    const parts = U.linkSpans({ text: all, links: PHONES }).map((sp) => (sp.link ? `[${plain(sp.text)}](${dest(sp.link)})`
-      : urlSplit(sp.text).map((x, i) => (i % 2 ? `<${x}>` : plain(x))).join('')));
+    const links = U.telLinks(...tel);
+    const parts = urlSplit(all).map((x, i) => (i % 2 ? `<${x}>`
+      : U.linkSpans({ text: x, links }).map((sp) => (sp.link ? `[${plain(sp.text)}](${dest(sp.link)})` : plain(sp.text))).join('')));
     const s = parts.join('');
     return start ? lead(s) : s;
   }
@@ -111,6 +111,8 @@
   /** Text that links somewhere: [text](url), or the escaped text alone. */
   const link = (text, u) => { const h = href(u); return h ? `[${esc(text, false)}](${dest(h)})` : esc(text, false); };
   const bare = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/^mailto:/, '').replace(/\/$/, '');
+  /** A phone field's value: each number a link to its tel: URI (U.telHref), the text as written. */
+  const tel = (p) => esc(p, { start: false, tel: [p] });
 
   /** A fenced code block that nothing inside can close: one backtick more than the longest run inside (at least 3). */
   function fence(content, info) {
@@ -127,7 +129,7 @@
     push(...b) { b.flat().forEach((x) => { if (x) this.blocks.push(x); }); return this; }
     h(level, text) { const t = esc(text, false); if (t) this.blocks.push('#'.repeat(level) + ' ' + t); return this; }
     /** A paragraph of escaped parts (already-escaped Markdown when `raw`). */
-    p(text) { const t = esc(text); if (t) this.blocks.push(t); return this; }
+    p(text, o = {}) { const t = esc(text, o); if (t) this.blocks.push(t); return this; }
     raw(md) { if (md) this.blocks.push(md); return this; }
     /** A block written as it is (a fenced code block). */
     code(md) { this.verbatim.add(this.blocks.length); this.blocks.push(md); return this; }
@@ -180,7 +182,7 @@
     md.p(join([b.label, b.pronouns && '(' + b.pronouns + ')'], ' '));
     const contact = [];
     if (b.email) contact.push(email(b.email));
-    if (b.phone) contact.push(esc(b.phone, false));
+    if (b.phone) contact.push(tel(b.phone));
     const loc = M.locationText(b.location, locale);
     if (loc) contact.push(esc(loc, false));
     if (b.url) contact.push(web(b.url));
@@ -238,7 +240,7 @@
     const addr = [U.lines(loc.address).join(', '), [loc.city, loc.region, loc.postalCode].filter((v) => v && !String(loc.address || '').includes(v)).join(', '), loc.countryCode && loc.countryCode !== 'US' ? U.displayName('region', loc.countryCode, 'en') : ''].filter(Boolean).join(', ');
     const app = b.application || {};
     md.h(1, M.displayName(b));
-    md.raw(lead([esc(addr, false), esc(b.phone, false), b.email ? email(b.email) : '', b.url ? web(b.url) : ''].filter(Boolean).join(' · ')));
+    md.raw(lead([esc(addr, false), b.phone ? tel(b.phone) : '', b.email ? email(b.email) : '', b.url ? web(b.url) : ''].filter(Boolean).join(' · ')));
     md.p(join([app.citizenship && `${T_.citizenship}: ${app.citizenship}`, app.veteransPreference && `${T_.veterans}: ${app.veteransPreference}`, app.federalStatus && `${T_.federalStatus}: ${app.federalStatus}`]));
     md.p(join([app.position && `${T_.position}: ${app.position}`, app.announcementNumber && `${T_.announcement}: ${app.announcementNumber}`]));
     if (b.summary) section('summary', (d) => d.lines(b.summary));
@@ -246,7 +248,7 @@
       const sup = w.supervisor || {};
       d.h(3, join([w.position || w.name, w.payGrade], ', '));
       d.p(join([range(w.startDate, w.endDate), join([w.position ? w.name : '', w.department, w.location], ' — '), w.hoursPerWeek != null && w.hoursPerWeek !== '' ? `${w.hoursPerWeek} ${T_.hours}` : '']));
-      d.p(join([w.employmentType, w.salary && `${T_.salary}: ${w.salary}`, (sup.name || sup.phone) && `${T_.supervisor}: ${[sup.name, sup.phone].filter(Boolean).join(', ')}${sup.mayContact != null && sup.mayContact !== '' ? `; ${T_.mayContact}: ${sup.mayContact === true || sup.mayContact === 'yes' ? T_.yes : T_.no}` : ''}`]));
+      d.p(join([w.employmentType, w.salary && `${T_.salary}: ${w.salary}`, (sup.name || sup.phone) && `${T_.supervisor}: ${[sup.name, sup.phone].filter(Boolean).join(', ')}${sup.mayContact != null && sup.mayContact !== '' ? `; ${T_.mayContact}: ${sup.mayContact === true || sup.mayContact === 'yes' ? T_.yes : T_.no}` : ''}`]), { tel: [sup.phone] });
       d.lines(w.summary).list(w.highlights);
     }));
     section('education', (d) => newest(m.education, 'startDate', 'endDate').forEach((e) => {
@@ -285,7 +287,7 @@
     const addr = [...U.lines(loc.address), [loc.postalCode, loc.city].filter((v) => v && !String(loc.address || '').includes(v)).join(' '), loc.countryCode && loc.countryCode !== 'DE' ? U.displayName('region', loc.countryCode, 'de') : ''].filter(Boolean).join(', ');
     const nat = (b.nationalities || []).map((c) => (/^[A-Za-z]{2}$/.test(c) ? U.displayName('region', c.toUpperCase(), 'de') || c : c)).join(', ');
     const pe = (l, v, md2) => (v ? { md: lead(`${esc(l, false)}: ${md2 || esc(v, false)}`) } : null);
-    section('personal', (d) => d.list([pe(T_.name, M.displayName(b)), pe(T_.address, addr), pe(T_.phone, b.phone), pe(T_.email, b.email, email(b.email)), pe(T_.web, b.url, web(b.url)),
+    section('personal', (d) => d.list([pe(T_.name, M.displayName(b)), pe(T_.address, addr), pe(T_.phone, b.phone, tel(b.phone)), pe(T_.email, b.email, email(b.email)), pe(T_.web, b.url, web(b.url)),
       pe(T_.born, b.birthDate && dmy(b.birthDate)), pe(T_.nationality, nat)].filter(Boolean)));
     if (b.summary) section('summary', (d) => d.lines(b.summary));
     section('work', (d) => newest(m.work, 'startDate', 'endDate').forEach((w) => entry(d, range(w.startDate, w.endDate), w.position || w.name || '', [join([w.position ? w.name : '', w.department, w.location], ', '), w.summary], w.highlights)));
@@ -330,7 +332,7 @@
     };
     const section = (t, fn) => { const sub = new Doc(); fn(sub); if (sub.blocks.length) md.h(2, t).push(sub.blocks); };
     md.h(1, T_.title);
-    md.p(JP.dateText(date, cal)).p(M.displayName(b)).p([b.phone, b.email].filter(Boolean).join('　'));
+    md.p(JP.dateText(date, cal)).p(M.displayName(b)).p([b.phone, b.email].filter(Boolean).join('　'), { tel: [b.phone] });
     const app = b.application || {};
     if (app.position) section(T_.position, (d) => d.lines(app.position));
     if (b.summary) section(T_.summary, (d) => d.lines(b.summary));
@@ -385,8 +387,8 @@
     const place = (d) => [d.postalCode ? `${T_.postal}${d.postalCode}` : '', String(d.address || '').split('\n').map((x) => x.trim()).filter(Boolean).join(' ')].filter(Boolean).join(' ');
     const home = { postalCode: loc.postalCode, address: R.addressText(loc) };
     md.list([item(T_.reading, b.nameReading), item(T_.name, M.displayName(b)), birth || '', item(T_.gender.replace('※', ''), b.gender),
-      item(`${T_.address}（${T_.reading}）`, loc.addressReading), item(T_.address, place(home)), item(T_.phone, [b.phone, b.email].filter(Boolean).join('　')),
-      item(`${T_.contact}（${T_.reading}）`, alt.addressReading), item(T_.contact, place(alt)), item(`${T_.contact}　${T_.phone}`, [alt.phone, alt.email].filter(Boolean).join('　'))]);
+      item(`${T_.address}（${T_.reading}）`, loc.addressReading), item(T_.address, place(home)), { md: esc(item(T_.phone, [b.phone, b.email].filter(Boolean).join('　')), { tel: [b.phone] }) },
+      item(`${T_.contact}（${T_.reading}）`, alt.addressReading), item(T_.contact, place(alt)), { md: esc(item(`${T_.contact}　${T_.phone}`, [alt.phone, alt.email].filter(Boolean).join('　')), { tel: [alt.phone] }) }]);
     const rows = R.historyRows(m, cal, date).map((r) => [r.y, r.m, r.text]);
     md.h(2, T_.history.join('').replace('（各別にまとめて書く）', '')).table([T_.year, T_.month, T_.history.join('').replace('（各別にまとめて書く）', '')], rows);
     const lic = (m.certificates || []).slice().sort((a, c) => JP.cmp(a.date, c.date)).map((c) => { const p = JP.parse(c.date); return [JP.yearText(p, cal), p && p.m ? String(p.m) : '', c.name || '']; });
@@ -428,7 +430,7 @@
     md.list([item(T_.name, join([M.displayName(b) && `${T_.ko} ${M.displayName(b)}`, b.altName && `${T_.en} ${b.altName}`], ' ')),
       item(T_.address, [loc.postalCode ? `(${loc.postalCode})` : '', U.lines(loc.address).join(' ') || M.locationText(loc, 'ko-KR', { withAddress: false })].filter(Boolean).join(' ')),
       item(T_.kind, app.applicantType === 'new' ? T_.newcomer : app.applicantType === 'experienced' ? T_.experienced : ''), item(T_.job, app.position),
-      item(T_.contact, join([phone && `${isMobile ? T_.mobile : T_.tel} ${phone}`, b.email && `${T_.email} ${b.email}`], ' · '))]);
+      { md: esc(item(T_.contact, join([phone && `${isMobile ? T_.mobile : T_.tel} ${phone}`, b.email && `${T_.email} ${b.email}`], ' · ')), { tel: [phone] }) }]);
     const sect = (title, head, rows) => { if (rows.length) md.h(2, label(title)).table(head.map(label), rows); };
     sect(T_.career, [T_.company, T_.duty, T_.rank, T_.period], work.map((w) => [w.name, w.summary || w.department, w.position, span(ym, w.startDate, w.endDate)]));
     sect(T_.cert, [T_.certName, T_.certNo, T_.issuer, T_.certDate], certs.map((c) => [c.name, c.number, c.issuer, dot(c.date)]));
@@ -502,9 +504,8 @@
     const m = U.clean(U.deepCopy(model)) || {};
     const s = M.settings(model), L = PCV.i18n.labels(model), locale = s.locale || 'en';
     const id = LAYOUTS[opts.layout || s.layout] ? (opts.layout || s.layout) : 'default';
-    const md = new Doc(), b = m.basics || {};
-    PHONES = U.telLinks(b.phone, (b.contactAddress || {}).phone, ...(m.work || []).map((w) => (w.supervisor || {}).phone));
-    try { LAYOUTS[id](md, { m, b, s: Object.assign({ order: M.defaults().order }, s), L, locale }); } finally { PHONES = []; }
+    const md = new Doc();
+    LAYOUTS[id](md, { m, b: m.basics || {}, s: Object.assign({ order: M.defaults().order }, s), L, locale });
     // The photo (a data URL, often 100 KB) travels in resume.json only, the block import reads: once, not five times
     const data = opts.data || model, photo = !!(data.basics && data.basics.image);
     const noPhoto = photo ? Object.assign(U.deepCopy(data), { basics: Object.assign(U.deepCopy(data.basics), { image: undefined }) }) : data;
