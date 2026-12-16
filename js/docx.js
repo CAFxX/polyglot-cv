@@ -423,24 +423,21 @@
       for (const ch of t) { if (RE_RTL.test(ch) || ch === '‏') return true; if (/[\p{L}]/u.test(ch) || ch === '‎') return false; }
       return this.dir === 'rtl';
     }
-    /** One paragraph per line of `text` ("\n" starts a new one; a blank line stays as an empty paragraph, or with o.blank
-     *  (pt) becomes that much space before the next paragraph, as the PDF's paragraph break: several in a row count as one). */
+    /** One paragraph per line of `text` ("\n" starts a new one; a blank line stays as an empty paragraph: a whole line high,
+     *  or with o.blank (pt) exactly that high, as the PDF's paragraph break; several in a row count as one). The empty
+     *  paragraph stays so that plain-text extractors still part the paragraphs with a blank line. */
     lines(text, style, o = {}) {
       if (text == null || text === '') return [];
       let ls = String(text).replace(/\r\n?/g, '\n').split('\n');
       while (ls.length && !ls[ls.length - 1].trim()) ls.pop();
-      const gapBefore = ls.map((l, i) => o.blank != null && i > 0 && !ls[i - 1].trim());
-      const keep = ls.map((l) => o.blank == null || !!l.trim());
       const blank = o.blank;
       o = Object.assign({}, o); delete o.blank;
-      const out = [];
-      ls.forEach((l, i) => {
-        if (!keep[i]) return;
-        const first = !out.length, last = i === ls.length - 1;
-        out.push(this.p([Object.assign({ text: l }, style)], Object.assign({}, o, first ? {} : { before: gapBefore[i] ? blank : 0 }, last ? {} : { after: 0 })));
-      });
-      return out;
+      if (blank != null) { while (ls.length && !ls[0].trim()) ls.shift(); ls = ls.filter((l, i) => l.trim() || ls[i - 1].trim()); }
+      return ls.map((l, i) => (blank != null && !l.trim() ? this.blank(blank)
+        : this.p([Object.assign({ text: l }, style)], Object.assign({}, o, i ? { before: 0 } : {}, i < ls.length - 1 ? { after: 0 } : {}))));
     }
+    /** An empty paragraph exactly `pt` high (a paragraph break in the person's text, as the PDF draws it). */
+    blank(pt) { return this.p([], { exact: pt }); }
     /** A bullet list (real Word numbering). o: { char, color, face, size (of the bullet), indent (pt: text start), hanging,
      *  plus paragraph options }. → numId */
     bulletList(o) {

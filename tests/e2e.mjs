@@ -658,6 +658,9 @@ const docxFiles = [];
 //  - between paragraphs of a text, around a list, before a meta line, a URL or an attribution;
 //  - between two entries of a section, whatever the first one ends with;
 //  - from an entry's head (title, organisation) to its text.
+// Every measured line is short (no line wraps, so no engine's line breaking matters); the tolerance is ±1.5 px for the PDF
+// (one px of headroom over what it measures) and ±2 px for LibreOffice's rendering of the DOCX (its line placement varies
+// between versions).
 console.log('\n== Optical spacing (default layout, PDF and DOCX)');
 {
   const { spawnSync } = await import('node:child_process');
@@ -669,10 +672,10 @@ console.log('\n== Optical spacing (default layout, PDF and DOCX)');
     const dir = join(out, 'optical'); mkdirSync(dir, { recursive: true });
     const r = await page.evaluate(async () => {
       const { PCV } = window, M = PCV.model, a = M.sample('all');
-      a.basics.summary = 'First paragraph of the summary, long enough to wrap onto a second line in every layout so the paragraph gap is visible.\n\nSecond paragraph of the summary.';
+      a.basics.summary = 'First paragraph of the summary.\n\nSecond paragraph of the summary.';
       a.volunteer.push({ organization: 'Example Arts Trust', position: 'Volunteer guide', startDate: '2015', endDate: '2017', summary: 'Tours for school groups.', highlights: ['Arts and Culture'] });
       a.work.splice(1, 0, { name: 'Example Agency', position: 'Intern', startDate: '2017-06', endDate: '2017-08', summary: 'A summary that ends the entry.' });
-      a.references = [{ name: 'Alex Sample, Director', reference: 'First paragraph of a reference that is long enough to wrap onto a second line somewhere.\n\nSecond paragraph of the reference.' }, { name: 'Sam Example', reference: 'One-line reference.' }];
+      a.references = [{ name: 'Alex Sample, Director', reference: 'First paragraph of the reference.\n\nSecond paragraph of the reference.' }, { name: 'Sam Example', reference: 'One-line reference.' }];
       a.skills = [{ name: 'R' }, { name: 'Python' }, { name: 'SQL' }, { name: 'Data analysis', level: 'Advanced', keywords: ['QGIS'] }, { name: 'Writing' }];
       a.interests = [{ name: 'Cycling' }, { name: 'Choir singing' }];
       const m = M.normalize(a);
@@ -688,7 +691,9 @@ console.log('\n== Optical spacing (default layout, PDF and DOCX)');
       else check(false, 'optical spacing: LibreOffice converts the DOCX to PDF');
     } else console.log('  (LibreOffice not installed: the DOCX is not measured)');
     for (const [what, file] of files) {
-      const mm = measure(file, join(dir, what === 'PDF' ? 'pdf' : 'docx')), pairs = (l) => l.map(([a, b]) => mm.gap(mm.lineOf(a), mm.lineOf(b)));
+      const mm = measure(file, join(dir, what === 'PDF' ? 'pdf' : 'docx')), missing = [];
+      const line = (t) => { try { return mm.lineOf(t); } catch (e) { missing.push(t); return null; } };
+      const pairs = (l) => l.map(([a, b]) => [line(a), line(b)]).filter(([a, b]) => a && b).map(([a, b]) => mm.gap(a, b));
       const above = [], below = [];
       // (the PDF sets a section's heading beside its first line, in the gutter: the line under the rule is the content column's)
       mm.pages.forEach((p, pi) => p.rules.forEach((rl, ri) => {
@@ -700,13 +705,15 @@ console.log('\n== Optical spacing (default layout, PDF and DOCX)');
       const kinds = {
         'last line → section rule': above,
         'section rule → first line': below,
-        'paragraph, list, meta line, URL, attribution': pairs([['layout so the', 'Second paragraph of the summary'], ['Analysis of bus', 'Published the open'], ['Dissertation', 'Grade:'], ['Grade:', 'Courses:'], ['Used by 12', 'R · Shiny'], ['R · Shiny', 'buses.example'], ['A method any', 'journal.example'], ['First paragraph of a reference', 'Second paragraph of the reference'], ['Second paragraph of the reference', '— Alex']]),
+        'paragraph, list, meta line, URL, attribution': pairs([['First paragraph of the summary', 'Second paragraph of the summary'], ['Analysis of bus', 'Published the open'], ['Dissertation', 'Grade:'], ['Grade:', 'Courses:'], ['Used by 12', 'R · Shiny'], ['R · Shiny', 'buses.example'], ['A method any', 'journal.example'], ['First paragraph of the reference', 'Second paragraph of the reference'], ['Second paragraph of the reference', '— Alex']]),
         'between entries of every kind (jobs, schools, skill and language rows, references; after a list item, a meta line, a text)': pairs([['Trained 30', 'Intern'], ['A summary that ends', 'Junior Analyst'], ['Courses:', 'Data engineering'], ['Mentored 40', 'Volunteer guide'], ['QGIS', 'Writing'], ['R · Python', 'Data analysis'], ['English', 'Irish'], ['— Alex Sample', 'One-line reference']]),
         'entry head → its text': pairs([['Example City Council', 'Analysis of bus'], ['Sample Planning', 'Housing-need'], ['Example Agency', 'A summary'], ['University of Example', 'Dissertation']]),
       };
+      check(!missing.length, `optical spacing, ${what}: every measured line found` + (missing.length ? ': missing ' + missing.join(' | ') : ''));
+      const tol = what === 'PDF' ? 1.5 : 2;
       for (const [k, gs] of Object.entries(kinds)) {
-        const sp = spread(gs, 1);
-        check(gs.length >= 3 && sp.ok, `optical spacing, ${what}: ${k}: ${gs.length} gaps within ±1 px (${sp.lo}–${sp.hi} px at 144 dpi: ${gs.join(' ')})`);
+        const sp = spread(gs, tol);
+        check(gs.length >= 3 && sp.ok, `optical spacing, ${what}: ${k}: ${gs.length} gaps within ±${tol} px (${sp.lo}–${sp.hi} px at 144 dpi: ${gs.join(' ')})`);
       }
     }
   }

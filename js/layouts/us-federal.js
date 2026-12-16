@@ -43,7 +43,7 @@
     };
     const space = (h) => ({ h, draw() {} });
     /** Text, then a list: parted as paragraphs are (PARA). */
-    const thenList = (text, list) => [...text, ...(text.length && list.length ? [space(PARA)] : []), ...list];
+    const thenList = (text, list) => [...text, ...(text.length && list.length ? [{ h: PARA, keepNext: true, draw() {} }] : []), ...list];
     /** An entry's text and accomplishments, 2 pt under its head (kept with it). */
     const body = (...rows) => (rows.length ? [{ h: 2, keepNext: true, draw() {} }, ...rows] : []);
     const bullets = (items) => {
@@ -93,7 +93,7 @@
       const meta = [w.employmentType, w.salary && `${T_.salary}: ${w.salary}`,
         (sup.name || sup.phone) && `${T_.supervisor}: ${[sup.name, sup.phone].filter(Boolean).join(', ')}${sup.mayContact != null && sup.mayContact !== '' ? `; ${T_.mayContact}: ${sup.mayContact === true || sup.mayContact === 'yes' ? T_.yes : T_.no}` : ''}`].filter(Boolean).join('  |  ');
       return [split(title, range(w.startDate, w.endDate), BOLD, META, 'H3'), ...(org || hours ? [split(org, hours, BODY, META, 'P', EN)] : []), ...textRows(meta, BODY).map((r) => Object.assign(r, { keepNext: true })),
-        ...body(...thenList(textRows(w.summary, BODY), bullets(w.highlights)))];
+        ...(w.summary || (w.highlights || []).length ? body(...thenList(textRows(w.summary, BODY), bullets(w.highlights))) : [space(2)])]; // (a job is always a Div)
     }));
 
     section('education', newest(m.education, 'startDate', 'endDate').map((e) => {

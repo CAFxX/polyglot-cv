@@ -34,15 +34,14 @@
         const afterText = r.bullet && i && rows[i - 1].para; // a list after a text: parted as paragraphs are (PARA)
         const lines = r.bullet ? [r.text] : String(r.text).replace(/\r\n?/g, '\n').split('\n');
         while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
-        let gap = 0; // blank lines: a paragraph break (PARA) before the next line
         lines.forEach((t, j) => {
-          if (j && !t.trim()) { gap = PARA; return; }
-          const first = !i && !j, spans = [Object.assign({ text: t }, r.style)], before = gap ? { before: gap } : {};
-          gap = 0;
+          // a blank line: an empty paragraph PARA high (as the PDF; extractors still see the break); several count as one
+          if (j && !t.trim()) { if (lines[j - 1].trim()) paras.push(d.blank(PARA)); return; }
+          const first = !i && !j, spans = [Object.assign({ text: t }, r.style)];
           if (r.bullet) { paras.push(d.p(spans, Object.assign({ list: { numId }, ind: { start: DC + 11, hanging: 11 }, line: lead(r.style) }, afterText && r === rows.find((x) => x.bullet) ? { before: PARA } : {}))); return; }
           // the date column keeps its place (left-to-right paragraph) where it holds something
           paras.push(d.p(first ? [Object.assign({ text: left || '', lang: o.label ? DE : undefined }, DATE), { tab: true }, ...spans] : spans,
-            Object.assign({ ind: first ? { start: DC, hanging: DC } : { start: DC }, tabs: first ? [{ type: 'start', pos: DC }] : null, line: lead(r.style), keepNext: first && rows.length + lines.length > 2, heading: first && r.heading ? 3 : 0 }, first ? { bidi: false } : {}, before)));
+            Object.assign({ ind: first ? { start: DC, hanging: DC } : { start: DC }, tabs: first ? [{ type: 'start', pos: DC }] : null, line: lead(r.style), keepNext: first && rows.length + lines.length > 2, heading: first && r.heading ? 3 : 0 }, first ? { bidi: false } : {})));
         });
       });
       return paras;

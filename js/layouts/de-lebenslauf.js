@@ -45,7 +45,7 @@
       }) }));
     }));
     /** Text, then a list: parted as paragraphs are (PARA). */
-    const thenList = (text, list) => [...text, ...(text.length && list.length ? [{ h: PARA, draw() {} }] : []), ...list];
+    const thenList = (text, list) => [...text, ...(text.length && list.length ? [{ h: PARA, keepNext: true, draw() {} }] : []), ...list];
     /** One table row: date (or label) in the left column beside the first rows of the content. As a table row (o.row:
      *  TR with a TH for the label, TD for the content) or an entry (Div: P date, then the content). */
     const entry = (left, rows, o = {}) => {
