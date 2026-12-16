@@ -128,80 +128,53 @@
     while (z > 0 && ND.test(String.fromCodePoint(z - 1))) z--;
     return String((cp - z) % 10);
   });
-  /** ITU-T E.161 keypad letters (vanity numbers: 1-800-FLOWERS). */
-  const E161 = '22233344455566677778889999';
-  // an extension at the end: "ext. 12", "x12", "#12", 内線 12 (Japanese), 내선 12 (Korean), Durchwahl / DW (German),
-  // poste (French), int. / interno (Italian), доб. (Russian)
-  const EXT_MARK = '(?:ext(?:ension)?\\.?|x|#|内線|내선|durchwahl|dw\\.?|poste|interno|int\\.?|доб\\.?)';
-  const EXT_END = new RegExp('^(.*?\\d.*?)[\\s,;]*' + EXT_MARK + '\\s*[:.=]?\\s*(\\d{1,10})[\\s;,.]*$', 'iu'); // (also RFC 3966's own ";ext=12")
-  const EXT_COMMA = new RegExp('[,;]\\s*(?=' + EXT_MARK + '\\s*[:.=]?\\s*\\d)', 'giu');
-  // what may stand between two numbers in one field: , ; | 、 ， ； (not before an extension), a slash, "or" (also
-  // oder, ou, o, или, または, 或) — a split only where a whole number stands on each side (see telLinks)
-  const MULTI = new RegExp('\\s*(?:[,;|、，；](?!\\s*' + EXT_MARK + '\\s*[:.=]?\\s*\\d)|/|\\s(?:or|oder|ou|o|или|または|或)\\s)\\s*', 'giu');
+  // an extension at the end, its mark a whole word: "ext. 12", "extension 12", "x12" / "x 12" / "#12" (not the x of "Fax"),
+  // ";ext=12" (RFC 3966), 内線 12 (Japanese, also in brackets: （内線123）), 내선 12 (Korean), Durchwahl / Nebenstelle (German),
+  // poste (French), interno / int. (Italian), доб. (Russian)
+  const EXT = /^(.*?\d.*?)[\s,;]*\(?\s*(?<!\p{L})(?:ext(?:ension)?\.?|x|#|内線|내선|durchwahl|nebenstelle|poste|interno|int\.|доб\.?)(?!\p{L})\s*[:.=]?\s*(\d{1,10})\s*\)?\s*$/iu;
   // marks of layout only: spaces, dashes and hyphens (also − U+2212 and the katakana ー some write for one), dots,
   // brackets, slashes (German "030 / 123456"), middle dots
   const VISUAL = /[\s\p{Pd}−ー.()[\]/·・]/gu;
-  /** One phone number as written → its tel: URI (RFC 3966), or null when it holds nothing dialable.
-   *  - Words before the number ("Tel.", "Mobil:", 電話) and notes after it ("(mobile)", "WhatsApp") are left out.
-   *  - Digits of any script become ASCII; bidi and other format marks are dropped; separators are dropped.
-   *  - International ("+…", "(+…)"): "+" and the digits (a "(0)" trunk prefix after the country code is not dialled):
-   *    a global number, 4 to 15 digits (E.164).
-   *  - National: its digits as written (3 to 17), "tel:0301234567". A deliberate deviation from RFC 3966, whose
+  // a year, a date or a range of them ("2020-2023", "2023-01-15", "31.12.2023", "2020/21"): not a phone number
+  const DATE = '(?:(?:19|20)\\d\\d(?:[-./](?:\\d{1,2}|\\d{4})(?:[-./]\\d{1,2})?)?|\\d{1,2}[-./]\\d{1,2}[-./](?:19|20)\\d\\d)';
+  const DATES = new RegExp('^' + DATE + '(?:\\s*[-–—/~〜]\\s*' + DATE + ')*$');
+  /** A phone field's value → its tel: URI (RFC 3966), or null. A link only when the whole value is exactly one plausible
+   *  phone number — a wrong link that looks right is worse than none, so anything else gets no link (and the form says so,
+   *  PCV.model.phoneWarnings): labels ("Tel", "Fax", "Mobile"), notes, two numbers, dates, words.
+   *  - Digits of any script become ASCII (full-width ０-９, Arabic-Indic …); bidi and other format marks are dropped;
+   *    spaces, dashes, dots, brackets and slashes are separators ("030 / 123456" is one number).
+   *  - International: a leading "+" (also "(+82)") and the digits, 7 to 15 (E.164); a "(0)" trunk prefix after the
+   *    country code is not dialled ("+44 (0)20 …" → "tel:+4420…").
+   *  - National: its digits as written (6 to 15), "tel:0301234567". A deliberate deviation from RFC 3966, whose
    *    local-number must carry a ;phone-context: the dialers of iOS, Android, macOS, Windows and PDF viewers dial the bare
    *    digits as a number of the country the phone is in, while a phone-context is shown or dropped inconsistently; and
    *    no country code is guessed (an address says where someone lives, not where their phone is registered: a wrong
    *    guess rings a stranger). "00…" / "011…" stay as written for the same reason.
-   *  - An extension ("ext. 12", "x12", ";ext=12" …) → ";ext=N".
-   *  - Letters: vanity numbers map to digits by ITU-T E.161 — letters in capitals (three or more), or letters joined to
-   *    the digits without a space (1-800-flowers); any other letters left inside the number mean it is not one: null. */
-  function telOne(phone) {
-    let s = asciiDigits(String(phone == null ? '' : phone).normalize('NFKC')).replace(/\p{Cf}/gu, '');
-    s = s.replace(EXT_COMMA, ' ').trim();
+   *  - An extension written with a whole-word mark ("ext. 12", "x12", ";ext=12", 内線123 …) → ";ext=N".
+   *  - Not one number: two groups of 7+ digits, or two groups of the same dashed shape ("555-0101 555-0102"), or a
+   *    whole number (6+ digits) before a slash ("+49 30 123456 / 78", "… / …"). */
+  function telHref(phone) {
+    let s = asciiDigits(String(phone == null ? '' : phone).normalize('NFKC')).replace(/\p{Cf}/gu, '').trim();
     let ext = '';
-    const em = EXT_END.exec(s);
+    const em = EXT.exec(s);
     if (em) { s = em[1].trim(); ext = em[2]; }
-    const at = s.search(/[+\d]/);
-    if (at < 0) return null;
-    if (/\p{L}/u.test(s.slice(0, at))) s = s.slice(at); // a label before the number
-    s = s.replace(/\s*\([^)]*\p{L}[^)]*\)\s*$/u, ''); // a note in brackets after it
-    const tail = /^(.*\d[^\p{L}]*?)\s+(\p{L}[\p{L}\s\p{P}]*)$/u.exec(s); // words after it, set off by a space
-    if (tail && !/^[A-Z]{3,}(?:[\s.-]+[A-Z]+)*$/.test(tail[2])) s = tail[1];
+    if (DATES.test(s) || !/^[\s\p{Pd}−ー.()[\]/·・\d+]+$/u.test(s)) return null; // dates; letters, labels, commas, notes
     const intl = /^[([]?\s*\+/.test(s);
     if (intl) s = s.replace(/\(\s*0\s*\)/, '');
-    if (/[^\x00-\x7f]/.test(s.replace(VISUAL, ''))) return null; // letters of another script
-    const letters = (s.match(/[A-Za-z]/g) || []);
-    if (letters.length && !(/^[A-Z]+$/.test(letters.join('')) && letters.length >= 3) && /\s[A-Za-z]/.test(s)) return null;
-    let n = s.replace(VISUAL, '').replace(/[A-Za-z]/g, (c) => E161[c.toUpperCase().charCodeAt(0) - 65]);
+    if (/\+/.test(s.replace(/^[([]?\s*\+/, ''))) return null; // a "+" inside: a second number
+    const slash = s.indexOf('/');
+    if (slash >= 0 && s.slice(0, slash).replace(/\D/g, '').length >= 6) return null; // a whole number, then something else
+    const groups = s.split(/\s+/).filter((g) => /\d/.test(g));
+    const shape = (g) => g.replace(/\d/g, '0');
+    if (groups.length > 1 && (groups.every((g) => g.replace(/\D/g, '').length >= 7) || (/[\p{Pd}.]/u.test(groups[0]) && groups.every((g) => shape(g) === shape(groups[0]))))) return null;
+    const n = s.replace(VISUAL, '');
     if (!/^\+?\d+$/.test(n)) return null;
     const digits = n.replace('+', '').length;
-    if (intl ? digits < 4 || digits > 15 : digits < 3 || digits > 17) return null;
+    if (intl ? digits < 7 || digits > 15 : digits < 6 || digits > 15) return null;
     return 'tel:' + n + (ext ? ';ext=' + ext : '');
   }
-  /** A whole number: a tel: URI with at least 6 digits (not an area code alone). */
-  const whole = (link) => !!link && link.replace(/;.*/, '').replace(/\D/g, '').length >= 6;
-  /** A phone field as written → [{ text, link }], one per number it holds: the field is cut at a separator (MULTI) only
-   *  where a whole number stands on each side ("+39 06 1234 5678 / +39 333 123 4567"), never inside one ("030 / 123456");
-   *  `text` is the number's part of the field (the whole field when it holds one number), `link` its tel: URI or null. */
-  function telParts(phone) {
-    const raw = String(phone == null ? '' : phone);
-    const cuts = [...raw.matchAll(MULTI)].map((m) => [m.index, m.index + m[0].length]);
-    const groups = []; let from = 0, cur = null;
-    const piece = (a, b) => ({ a, b, link: telOne(raw.slice(a, b)) });
-    for (const [a, b] of cuts.concat([[raw.length, raw.length]])) {
-      const next = piece(from, a);
-      if (!cur) cur = next;
-      else if (whole(cur.link) && whole(next.link)) { groups.push(cur); cur = next; }
-      else cur = piece(cur.a, a);
-      from = b;
-    }
-    if (cur) groups.push(cur);
-    if (groups.length === 1) return raw.trim() ? [{ text: raw.trim(), link: telOne(raw) }] : [];
-    return groups.map((g) => ({ text: raw.slice(g.a, g.b).trim(), link: g.link }));
-  }
-  /** A phone field as written → the tel: URI of its (first) number, or null when nothing in it is dialable. */
-  const telHref = (phone) => { const p = telParts(phone)[0]; return p ? p.link : null; };
-  /** Links for the phone fields given (as written) → [{ text, link }], one per number with a tel: URI. */
-  const telLinks = (...phones) => phones.filter((p) => p != null && String(p).trim()).flatMap(telParts).filter((l) => l.link);
+  /** Links for the phone fields given (their values as written) → [{ text, link }], those with a tel: URI. */
+  const telLinks = (...phones) => phones.filter((p) => p != null && String(p).trim()).map((p) => ({ text: String(p).trim(), link: telHref(p) })).filter((l) => l.link);
   /** A copy of a text style whose `links` make each of these phone numbers a tel: link wherever the text holds it
    *  (the PDF's T.layout and the DOCX runs cut styled text with linkSpans). */
   const telStyle = (style, ...phones) => Object.assign({}, style, { links: telLinks(...phones) });

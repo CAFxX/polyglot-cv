@@ -340,5 +340,17 @@
     },
   };
 
-  PCV.model = { SECTION_ORDER, ARRAYS, defaults, entryPath, empty, normalize, imported, forExport, isFullDate, needsScheme, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']) };
+  /** The phone fields whose value is not exactly one phone number (PCV.util.telHref is null): printed as written, but
+   *  without the tap-to-call link the documents give a phone number. Only the fields the CV's layout prints: basics.phone
+   *  (every document), basics.contactAddress.phone (履歴書), work[].supervisor.phone (federal resume). → [{ message, path }] */
+  function phoneWarnings(m) {
+    const U = PCV.util, b = (m && m.basics) || {}, layout = settings(m).layout || 'default', out = [];
+    const MSG = 'Put one phone number here (with an extension if needed) to make it a tap-to-call link in the PDF, Word, Markdown and web page; as it is, it is printed as written, without a link.';
+    const check = (v, path) => { if (v != null && String(v).trim() && !U.telHref(v)) out.push({ message: MSG, path }); };
+    check(b.phone, 'basics.phone');
+    if (layout === 'jp-rirekisho') check((b.contactAddress || {}).phone, 'basics.contactAddress.phone');
+    if (layout === 'us-federal') (m.work || []).forEach((w, i) => check(((w && w.supervisor) || {}).phone, entryPath('work', w, i) + '.supervisor.phone'));
+    return out;
+  }
+  PCV.model = { SECTION_ORDER, ARRAYS, defaults, entryPath, phoneWarnings, empty, normalize, imported, forExport, isFullDate, needsScheme, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']) };
 })();

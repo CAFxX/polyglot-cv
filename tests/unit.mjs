@@ -2539,55 +2539,43 @@ test('hResume: Japanese shokumu layout joins plain skills with 、 (lossless re-
   assert(Array.from(doc.querySelectorAll('section')).every((sec) => !sec.nextSibling || /^\s/.test(sec.nextSibling.textContent || ' ')), 'sections separated');
 });
 
-test('telHref: a phone number as written → an RFC 3966 tel: URI the dialers take, or null (never a broken link)', () => {
+test('telHref: a phone field → a tel: URI only when its whole value is exactly one plausible phone number', () => {
   const t = PCV.util.telHref;
   // international: "+" and digits, visual separators dropped, a "(0)" trunk prefix left out
   eq(t('+39 06 1234 5678'), 'tel:+390612345678');
   eq(t('+1 (555) 010-0199'), 'tel:+15550100199');
   eq(t('+44 (0)20 7946 0958'), 'tel:+442079460958', '(0) after a country code is not dialled');
+  eq(t('+49 (0)30 123456'), 'tel:+4930123456');
   eq(t('+49 30/123 456-78'), 'tel:+493012345678');
   eq(t('+33.1.23.45.67.89'), 'tel:+33123456789');
   eq(t('(+82) 10-1234-5678'), 'tel:+821012345678');
   eq(t('+1 555‑010–0199'), 'tel:+15550100199', 'no-break space, non-breaking hyphen, en dash');
+  // "/" is a separator inside a number (German "030 / 123456")
+  eq(t('030 / 123456'), 'tel:030123456');
+  eq(t('089 / 12 34 56'), 'tel:089123456');
+  eq(t('+49 30 / 123456'), 'tel:+4930123456');
+  eq(t('0151/2345678'), 'tel:01512345678');
   // national: digits only (no country code is guessed)
   eq(t('030 1234567'), 'tel:0301234567');
   eq(t('(020) 7946 0958'), 'tel:02079460958');
   eq(t('090-1234-5678'), 'tel:09012345678');
   eq(t('0039 06 1234 5678'), 'tel:00390612345678', 'an international prefix is kept as written');
-  // extensions
+  // extensions, their mark a whole word
   eq(t('+1 555 010 0199 ext. 42'), 'tel:+15550100199;ext=42');
+  eq(t('+1 555 010 0199 extension 42'), 'tel:+15550100199;ext=42');
   eq(t('+1 555 010 0199 x42'), 'tel:+15550100199;ext=42');
+  eq(t('+1 555 010 0199 x 42'), 'tel:+15550100199;ext=42');
+  eq(t('+1 555 010 0199x42'), 'tel:+15550100199;ext=42');
   eq(t('+1 555 010 0199, ext 42'), 'tel:+15550100199;ext=42');
   eq(t('+1 555 010 0199 #42'), 'tel:+15550100199;ext=42');
+  eq(t('+1-555-010-0199;ext=1'), 'tel:+15550100199;ext=1', 'RFC 3966 written out');
+  eq(t('+1 555 010 0199 ext: 12'), 'tel:+15550100199;ext=12');
   eq(t('03-1234-5678 内線 123'), 'tel:0312345678;ext=123');
+  eq(t('03-1234-5678 内線123'), 'tel:0312345678;ext=123');
+  eq(t('+81 3-1234-5678（内線123）'), 'tel:+81312345678;ext=123');
   eq(t('02-123-4567 내선 89'), 'tel:021234567;ext=89');
   eq(t('+49 30 123456 Durchwahl 12'), 'tel:+4930123456;ext=12');
-  eq(t('+39 06 1234 5678 int. 7'), 'tel:+390612345678;ext=7');
-  // labels and notes around the number
-  eq(t('Tel. +39 06 1234 5678'), 'tel:+390612345678');
-  eq(t('Mobil: 0151 2345678'), 'tel:01512345678');
-  eq(t('電話 090-1234-5678'), 'tel:09012345678');
-  eq(t('+44 7700 900123 (mobile)'), 'tel:+447700900123');
-  eq(t('+1 555 010 0199 WhatsApp'), 'tel:+15550100199');
-  eq(t('+1 555 010 0199 US'), 'tel:+15550100199', 'two capitals after a space: a note, not a vanity number');
-  // "/" inside a number is a separator of its parts (German "030 / 123456"), never the end of the number
-  eq(t('030 / 123456'), 'tel:030123456');
-  eq(t('089 / 12 34 56'), 'tel:089123456');
-  eq(t('+49 30 / 123456'), 'tel:+4930123456');
-  eq(t('+49 (0)30 123456'), 'tel:+4930123456');
-  eq(t('0151/2345678'), 'tel:01512345678');
-  // an explicit ;ext= is kept; ext. followed by punctuation too
-  eq(t('+1-555-010-0199;ext=1'), 'tel:+15550100199;ext=1');
-  eq(t('+1 555 010 0199 ext: 12;'), 'tel:+15550100199;ext=12');
-  // several numbers in one field: telHref gives the first, telLinks one link per number (never a truncated one)
-  eq(t('+39 06 1234 5678 / +39 333 123 4567'), 'tel:+390612345678');
-  eq(t('+39 06 1234 5678, +39 333 123 4567'), 'tel:+390612345678');
-  eq(PCV.util.telLinks('+39 06 1234 5678 / +39 333 123 4567'), [{ text: '+39 06 1234 5678', link: 'tel:+390612345678' }, { text: '+39 333 123 4567', link: 'tel:+393331234567' }]);
-  eq(PCV.util.telLinks('030 123456; 0151 2345678 (mobil)'), [{ text: '030 123456', link: 'tel:030123456' }, { text: '0151 2345678 (mobil)', link: 'tel:01512345678' }]);
-  eq(PCV.util.telLinks('+44 20 7946 0958 or +44 7700 900123'), [{ text: '+44 20 7946 0958', link: 'tel:+442079460958' }, { text: '+44 7700 900123', link: 'tel:+447700900123' }]);
-  eq(PCV.util.telLinks('030 / 123456'), [{ text: '030 / 123456', link: 'tel:030123456' }], 'one number: the whole field');
-  eq(PCV.util.telLinks('+1 555 010 0199, ext. 42'), [{ text: '+1 555 010 0199, ext. 42', link: 'tel:+15550100199;ext=42' }]);
-  eq(PCV.util.telLinks('+1-555-010-0199;ext=1'), [{ text: '+1-555-010-0199;ext=1', link: 'tel:+15550100199;ext=1' }]);
+  eq(t('+49 30 123456 Nebenstelle 12'), 'tel:+4930123456;ext=12');
   // bidi marks, full-width and other digits
   eq(t('‎+972 3-123-4567‎'), 'tel:+97231234567');
   eq(t('‪+966 11 123 4567‬'), 'tel:+966111234567');
@@ -2596,14 +2584,31 @@ test('telHref: a phone number as written → an RFC 3966 tel: URI the dialers ta
   eq(t('٠٩٠١٢٣٤٥٦٧٨'), 'tel:09012345678', 'Arabic-Indic digits');
   eq(t('+۹۸ ۲۱ ۱۲۳۴ ۵۶۷۸'), 'tel:+982112345678', 'Extended Arabic-Indic digits');
   eq(t('+९१ ९८७६५ ४३२१०'), 'tel:+919876543210', 'Devanagari digits');
-  // vanity numbers: letters → digits by ITU E.161
-  eq(t('1-800-FLOWERS'), 'tel:18003569377');
-  eq(t('+1 800 FLOWERS'), 'tel:+18003569377');
-  eq(t('1-800-GO-FEDEX'), 'tel:18004633339');
-  eq(t('1-800-flowers'), 'tel:18003569377', 'joined to the number: vanity letters whatever their case');
-  // nothing dialable: no link
-  [undefined, null, '', '   ', 'n/a', 'on request', 'auf Anfrage', '—', '+', '12', '+1', 'call me', 'ext. 12', '+1 555 0100 1234 5678 90', 'abc 123 def 456'].forEach((x) => eq(t(x), null, JSON.stringify(x)));
   eq(t(4930123456), 'tel:4930123456', 'a number value');
+  // anything but exactly one number: no link (a wrong link that looks right is worse than none)
+  [undefined, null, '', '   ', 'n/a', 'on request', 'auf Anfrage', '—', '+', '12', '+1', '12345', 'call me', 'ext. 12',
+    'Tel. +39 06 1234 5678', 'Mobil: 0151 2345678', '電話 090-1234-5678', 'FAX: 03-1234-5679', 'Tel 5550101 Fax 5550102',
+    '+44 7700 900123 (mobile)', '+1 555 010 0199 WhatsApp', '+1 555 010 0199 box 12', '1-800-FLOWERS',
+    '+39 06 1234 5678 / +39 333 123 4567', '+39 06 1234 5678, +39 333 123 4567', '+44 20 7946 0958 or +44 7700 900123',
+    '555-0101 555-0102', '090-1234-5678 03-1234-5678', '030 123456 / 030 654321', '+1 555 010 1234 / 5', '+49 30 123456 / 78',
+    '0039 02 1234 5678 9012', '02 1234 5678 0412 345 678', '+1 555 0100 1234 5678 90',
+    '2020-2023', '2020 – 2023', '2020-2023 / 2024', '2023-01-15', '01.02.2023', '31/12/2023', '12/31/2023', '1999', '2020/21']
+    .forEach((x) => eq(t(x), null, JSON.stringify(x)));
+  eq(PCV.util.telLinks('+44 20 7946 0958', 'Fax 5550102', '', null), [{ text: '+44 20 7946 0958', link: 'tel:+442079460958' }], 'telLinks: one per field that is one number');
+});
+
+test('phoneWarnings: a phone field that is not one number gets a note on the field (only the fields the layout prints)', () => {
+  const M = PCV.model, m = M.sample('all');
+  eq(M.phoneWarnings(m), [], 'the sample: none');
+  m.basics.phone = 'Tel 5550101 / Fax 5550102';
+  m.basics.contactAddress.phone = '2020-2023';
+  const sup = m.work.find((w) => w.supervisor);
+  sup.supervisor.phone = '+44 20 7946 0789 or +44 7700 900456';
+  const at = (layout) => { m.meta.polyglotcv.layout = layout; return M.phoneWarnings(m).map((w) => w.path); };
+  eq(at('default'), ['basics.phone']);
+  eq(at('jp-rirekisho'), ['basics.phone', 'basics.contactAddress.phone']);
+  eq(at('us-federal'), ['basics.phone', M.entryPath('work', sup, m.work.indexOf(sup)) + '.supervisor.phone']);
+  assert(/one phone number/.test(M.phoneWarnings(m)[0].message), M.phoneWarnings(m)[0].message);
 });
 
 test('linkSpans: a style carrying links cuts its text where each link text stands whole', () => {
@@ -2640,18 +2645,21 @@ test('Markdown and hResume link the phone number as a tel: URI; the text stays a
   assert(PCV.markdown.build(alt, { layout: 'jp-rirekisho', embed: false }).text.includes('[03-1234-5678](tel:0312345678)'), 'the 連絡先 phone too');
   // only the phone field is linked: the same digits in free text, dates and web addresses stay as they are
   const free = PCV.model.sample('en');
-  free.basics.phone = '2020-2023';
+  free.basics.phone = '+44 20 7946 2020';
   free.basics.summary = 'Worked 2020-2023; see https://x.example/2020-2023 and call 2020-2023.';
   free.work[0].highlights = ['2020-2023'];
   free.basics.url = 'https://x.example/2020-2023';
   for (const layout of ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard']) {
     const md = PCV.markdown.build(free, { layout, embed: false }).text;
-    eq(md.split('(tel:').length - 1, 1, layout + ': one tel: link, the phone field’s: ' + md.split('\n').filter((l) => /tel:/.test(l)).join(' / '));
+    eq(md.split('(tel:').length - 1, 1, layout + ': one tel: link, the phone field’s (tel:+442079462020): ' + md.split('\n').filter((l) => /tel:/.test(l)).join(' / '));
     assert(!/x\.example\/\[|example\/2020-2023\]/.test(md) && (!md.includes('x.example') || md.includes('<https://x.example/2020-2023>')), layout + ': web addresses untouched');
   }
   const two = PCV.model.sample('en');
   two.basics.phone = '+44 20 7946 0958 / +44 7700 900123';
-  assert(PCV.markdown.build(two, { layout: 'default', embed: false }).text.includes('[+44 20 7946 0958](tel:+442079460958) / [+44 7700 900123](tel:+447700900123)'), 'two numbers: two links');
+  const twoMd = PCV.markdown.build(two, { layout: 'default', embed: false }).text;
+  assert(twoMd.includes('+44 20 7946 0958 / +44 7700 900123') && !twoMd.includes('(tel:'), 'two numbers: printed as written, no link');
+  two.basics.phone = '2020-2023';
+  assert(!PCV.markdown.build(two, { layout: 'default', embed: false }).text.includes('(tel:'), 'a date in the phone field: no link');
   // hResume
   const h = PCV.model.sample('en');
   h.basics.phone = '＋１ ５５５ ０１０ ０１９９';
@@ -2663,6 +2671,11 @@ test('Markdown and hResume link the phone number as a tel: URI; the text stays a
   const d2 = new DOMParser().parseFromString(PCV.formats.hresume.export(h), 'text/html');
   eq([d2.querySelector('.p-tel').localName, d2.querySelector('.p-tel').textContent], ['span', 'on request'], 'no dialable number: no link');
   eq(PCV.formats.hresume.import(d2.documentElement.outerHTML).basics.phone, 'on request');
+  // tel: links come from phone fields only: a tel: address in a web address field links nowhere
+  const u = PCV.model.sample('en');
+  u.basics.url = 'tel:+15550100199'; u.basics.profiles = [{ network: 'Phone', url: 'tel:+15550100199' }]; u.basics.phone = '';
+  for (const layout of ['default', 'us-federal', 'de-lebenslauf']) assert(!PCV.markdown.build(u, { layout, embed: false }).text.includes('(tel:') && !PCV.markdown.build(u, { layout, embed: false }).text.includes('<tel:'), layout + ': no tel: link from a URL field');
+  assert(!/href="tel:/.test(PCV.formats.hresume.export(u)), 'hResume: no tel: link from a URL field');
 });
 
 const browser = await chromium.launch();

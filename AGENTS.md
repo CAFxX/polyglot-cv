@@ -43,9 +43,10 @@ into `dist/polyglot-cv.html`.
 - Exported files carry `PCV.GENERATOR`; keep round trips lossless where the format allows (tests check this).
 - Text in the PDF goes through `ctx.T` (fontkit shaping) — never pdf-lib `drawText` — so every script works and
   the output stays PDF/A-3a + PDF/UA-1 valid (embedded fonts, ToUnicode, no `.notdef`).
-- A phone number printed anywhere is a link to `U.telHref(phone)` (RFC 3966 `tel:`, null when nothing is dialable): give
-  the text's style `U.telStyle(style, phone…)` (the PDF's `T.layout` and the DOCX runs cut the text with `U.linkSpans`);
-  Markdown links the CV's numbers in `esc`, hResume in `p-tel`. Never build a `tel:` URI by hand.
+- A phone field printed anywhere links to `U.telHref(value)` (RFC 3966 `tel:`; null unless the value is exactly one
+  phone number — then `PCV.model.phoneWarnings` notes it on the field): give the text's style `U.telStyle(style, value…)`
+  (the PDF's `T.layout` and the DOCX runs cut the text with `U.linkSpans`); Markdown `esc(text, { tel: [value] })`;
+  hResume `p-tel`. Links come from phone fields only; never build a `tel:` URI by hand or from other text.
 - Word documents stay plain and robust: paragraphs, tab stops, simple tables, real lists; line and row heights are minimums
   (`atLeast`), never exact, except for empty spacer paragraphs; no text boxes, frames, floating objects, alternate
   content, complex fields, hidden text or no-break spaces; document order is reading order.
