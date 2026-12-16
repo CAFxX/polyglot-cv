@@ -96,11 +96,11 @@
   /** A link destination: backslash-escaped where CommonMark reads it. */
   const dest = (u) => String(u).replace(/[\\()<> ]/g, (c) => (c === ' ' ? '%20' : '\\' + c));
   const EMAIL = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
-  /** A web address the PDF links (http, https, mailto, tel), else null. */
+  /** A web address the PDF links (http, https, mailto; tel: links come from phone fields only, U.telHref), else null. */
   function href(u) {
     if (!u) return null;
     const s = String(u).trim();
-    const full = /^(https?:|mailto:|tel:)/i.test(s) ? s : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(s) ? 'https://' + s : null;
+    const full = /^(https?:|mailto:)/i.test(s) ? s : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(s) ? 'https://' + s : null;
     if (!full) return null;
     try { return new URL(full).href; } catch (e) { return null; }
   }

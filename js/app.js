@@ -61,6 +61,7 @@
     FORMAT_IDS.forEach((id) => { const f = PCV.formats[id]; if (f.warnings) f.warnings(withIds).forEach((w) => out.push(note(f.label, w))); });
     const lay = PCV.layouts[M.settings(withIds).layout || 'default'];
     if (lay && lay.warnings) lay.warnings(withIds).forEach((w) => out.push(note(lay.label, w)));
+    M.phoneWarnings(withIds).forEach((w) => out.push(note('Phone link', w)));
     const snap = JSON.stringify(model);
     if (pdfWarnings.snap === snap) pdfWarnings.list.forEach((w) => out.push(note('PDF', w))); // stale once the content changes
     FORMAT_IDS.forEach((id) => { const v = validity[id]; if (v && !v.r.ok && v.snap === snap) out.push(note(PCV.formats[id].label, `not valid (${v.r.validator}): ${v.r.errors.slice(0, 3).join('; ')}${v.r.errors.length > 3 ? '; …' : ''}`)); });

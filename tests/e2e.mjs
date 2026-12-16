@@ -819,7 +819,8 @@ const nodataPdfs = [];
 // stays as written): in every layout's PDF a Link annotation (URI action, in a Link structure element: StructParent) over
 // the number's text; in every layout's DOCX a hyperlink (external relationship) around it; in Markdown [number](tel:…); in
 // hResume the p-tel link. The CV's own number (with an extension), the 連絡先 number of the 履歴書 (written with a slash:
-// one number) and a supervisor's numbers on the federal resume (two in the field: a link each). (These files go to the PDF/A + PDF/UA and DOCX validators below.)
+// one number) and a supervisor's number on the federal resume. A phone field that is not exactly one number (labels, two
+// numbers) is printed as written with no tel: link in any document. (These files go to the PDF/A + PDF/UA and DOCX validators below.)
 console.log('\n== Phone numbers are tel: links in every document');
 {
   const { spawnSync } = await import('node:child_process');
@@ -832,7 +833,7 @@ console.log('\n== Phone numbers are tel: links in every document');
       const m = PCV.model.sample('all');
       m.basics.phone = '+44 20 7946 0123 ext. 45';
       m.basics.contactAddress.phone = '020 / 7946 0456'; // a slash inside a number: one number
-      m.work.find((w) => w.supervisor && w.supervisor.phone).supervisor.phone = '+44 20 7946 0789 / +44 7700 900456'; // two numbers: two links
+      m.work.find((w) => w.supervisor && w.supervisor.phone).supervisor.phone = '+44 20 7946 0789 ext. 3';
       const phones = [m.basics.phone, ...(layout === 'jp-rirekisho' ? [m.basics.contactAddress.phone] : []), ...(layout === 'us-federal' ? m.work.map((w) => (w.supervisor || {}).phone).filter(Boolean) : [])];
       const pdf = await PCV.pdf.build(m, { layout, attachments: false }), docx = await PCV.docx.build(m, { layout, attachments: false });
       const doc = await P.PDFDocument.load(pdf.bytes, { updateMetadata: false }), N = (n) => P.PDFName.of(n);
@@ -866,6 +867,21 @@ console.log('\n== Phone numbers are tel: links in every document');
     }
     const tels = [...new Set(r.annots.map((a) => a.uri).filter((u) => /^tel:/.test(u)))];
     check(JSON.stringify(tels.sort()) === JSON.stringify(r.phones.map((p) => p.uri).sort()), `${layout}: the PDF's tel: links are those of the numbers printed (${tels.join(' ')})`);
+  }
+  for (const layout of ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard']) {
+    const r = await page.evaluate(async (layout) => {
+      const { PCV } = window, U = PCV.util, P = window.PDFLib, m = PCV.model.sample('all');
+      m.basics.phone = 'Tel +44 20 7946 0123 / Fax +44 20 7946 0124';
+      m.basics.contactAddress.phone = '+44 20 7946 0456, +44 7700 900456';
+      m.work.forEach((w) => { if (w.supervisor) w.supervisor.phone = '2020-2023'; });
+      const pdf = await PCV.pdf.build(m, { layout, attachments: false }), docx = await PCV.docx.build(m, { layout, attachments: false });
+      const doc = await P.PDFDocument.load(pdf.bytes, { updateMetadata: false }), N = (n) => P.PDFName.of(n);
+      const uris = doc.getPages().flatMap((pg) => { const a = pg.node.Annots(); return a ? a.asArray().map((ref) => doc.context.lookup(ref)).map((d) => { const act = d.lookup(N('A')), u = act && act.lookup(N('URI')); return u ? u.decodeText() : ''; }) : []; });
+      const rels = U.dec((await U.unzip(docx.bytes)).find((f) => f.name === 'word/_rels/document.xml.rels').data);
+      const md = PCV.markdown.build(m, { layout, embed: false }).text;
+      return { pdf: uris.filter((u) => /^tel:/i.test(u)), docx: /Target="tel:/i.test(rels), md: /\(tel:|<tel:/i.test(md), shown: md.includes('Tel +44 20 7946 0123 / Fax +44 20 7946 0124') };
+    }, layout);
+    check(!r.pdf.length && !r.docx && !r.md && r.shown, `${layout}: phone fields that are not one number (labels, two numbers, a date) are printed as written, with no tel: link in the PDF, DOCX or Markdown` + (r.pdf.length ? ': ' + r.pdf.join(' ') : ''));
   }
   const h = await page.evaluate(() => { const m = window.PCV.model.sample('all'); m.basics.phone = '+44 20 7946 0123 ext. 45'; return window.PCV.formats.hresume.export(m); });
   check(h.includes('class="p-tel tel" href="tel:+442079460123;ext=45">+44 20 7946 0123 ext. 45</a>'), 'hResume: the p-tel link has the tel: URI, the text as written');
@@ -1325,6 +1341,18 @@ check(await page.locator('#new, #sample, [data-side]').count() === 0, 'no New / 
   check(list.some((x) => /pronouns/.test(x.text) && x.go === 'basics.pronouns'), 'the general list links the pronouns warning to its field');
   await page.click('#warnings button.go-field[data-path="basics.pronouns"]');
   check(await page.evaluate(() => document.activeElement.id === 'f-basics-pronouns' && document.querySelector('#g-you').open), 'its link opens the collapsed group and focuses the field');
+  // a phone field that is not exactly one phone number: no tap-to-call link, and a note on the field says so
+  const phoneNote = await page.evaluate(async () => {
+    const a = window.PCV.app, old = a.doc.basics.phone;
+    a.doc.basics.phone = 'Tel 5550101 / Fax 5550102'; a.refresh();
+    await new Promise((r) => setTimeout(r, 300));
+    const mine = () => [...document.querySelectorAll('[data-path="basics.phone"] .field-note')].map((n) => n.textContent).filter((t) => /tap-to-call/.test(t));
+    const text = mine().join(' | ');
+    a.doc.basics.phone = old; a.refresh();
+    await new Promise((r) => setTimeout(r, 300));
+    return { text, after: mine().length > 0 };
+  });
+  check(/one phone number/.test(phoneNote.text) && /tap-to-call/.test(phoneNote.text) && !phoneNote.after, 'a phone field holding labels and two numbers: a note under it says only one number becomes a tap-to-call link; gone once it is one number: ' + phoneNote.text);
   // warnings follow the active CV and its layout
   const fed = await page.evaluate(() => {
     const { PCV } = window, a = PCV.app, id = PCV.cvs.createCV(a.doc, { layout: 'us-federal', locale: 'en-US' });

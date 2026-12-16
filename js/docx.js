@@ -315,7 +315,7 @@
           prev = f;
         }
         const rs = parts.map((p) => { this.fonts.use(p.f, p.text); return '<w:r>' + this.rPr(sp, p.f, p.rtl) + '<w:t xml:space="preserve">' + X(p.text) + '</w:t></w:r>'; }).join('');
-        const href = sp.link ? this.href(sp.link) : null;
+        const href = sp.link ? (/^tel:/.test(sp.link) ? sp.link : this.href(sp.link)) : null; // (tel: from U.telHref, already ASCII; the layouts' href() takes web addresses only)
         out.push(href ? `<w:hyperlink r:id="${this.rel(RT.link, href, true)}" w:history="1">${rs}</w:hyperlink>` : rs);
       }
       return out.join('');
@@ -644,7 +644,7 @@
     const ctx = Object.assign(d, {
       PCV, U, M, m, model, b: m.basics || {}, s, L, warnings, files, hex, INK, MUTED, RULE,
       PAPER: { A4: [595.28, 841.89], Letter: [612, 792] },
-      href: (u) => (!u ? null : /^(https?:|mailto:|tel:)/i.test(u) ? u : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u) ? 'https://' + u : null),
+      href: (u) => (!u ? null : /^(https?:|mailto:)/i.test(u) ? u : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u) ? 'https://' + u : null),
       bare: (u) => String(u || '').replace(/^https?:\/\//, '').replace(/^mailto:/, '').replace(/\/$/, ''),
       nf: (n) => { try { return new Intl.NumberFormat(locale).format(n); } catch (e) { return String(n); } },
       st: (face, size, color, extra) => Object.assign({ face, size, color }, extra || {}),

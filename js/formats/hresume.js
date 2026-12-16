@@ -15,7 +15,7 @@
     }).join('');
   }
   const bare = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/^mailto:/, '').replace(/\/$/, '');
-  const safeHref = (u) => (/^(https?:|mailto:|tel:)/i.test(u || '') ? u : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u || '') ? 'https://' + u : '');
+  const safeHref = (u) => (/^(https?:|mailto:)/i.test(u || '') ? u : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u || '') ? 'https://' + u : '');
   const link = (u, cls, text) => { const h = safeHref(u); return h ? `<a class="${cls}" href="${e(h)}">${e(text || bare(u))}</a>` : `<span class="${cls}">${e(text || u)}</span>`; };
   const time = (d, cls, locale) => (d ? `<time class="${cls}" datetime="${e(U.normDate(d))}">${e(U.fmtDate(d, locale))}</time>` : '');
 

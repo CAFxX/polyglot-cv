@@ -21,13 +21,14 @@
 - The PDF is tagged (headings, sections, lists, form grids as tables, the photo as a figure with alternative text, links;
   decoration and page numbers are artifacts) and its text is drawn in reading order with real spaces, so résumé
   parsers read it whole with or without the tags.
-- A phone number is a link wherever a document prints it (PDF, Word document, Markdown, hResume; every layout, the
-  履歴書's and 이력서's boxes too): its text as written, the link its RFC 3966 `tel:` URI — "+44 20 7946 0000 ext. 12" →
-  `tel:+442079460000;ext=12`; a national number keeps its digits (`tel:02079460000`; no country code is guessed —
-  deliberately without RFC 3966's `;phone-context`, which dialers handle inconsistently); "/" inside a number is a
-  separator ("030 / 123456" is one number); a field with two numbers gets a link on each; labels and notes around the
-  number are left out, any script's digits are read; text with nothing dialable gets no link. Markdown links only the
-  phone field, never digits in other text.
+- A phone field (`basics.phone`; the 履歴書's `basics.contactAddress.phone`; the federal resume's
+  `work[].supervisor.phone`) whose whole value is exactly one phone number is a link wherever a document prints it (PDF,
+  Word document, Markdown, hResume): the text as written, the link its RFC 3966 `tel:` URI ("+44 20 7946 0000 ext. 12" →
+  `tel:+442079460000;ext=12`). A national number keeps its digits (`tel:02079460000`). No country code is guessed, and
+  RFC 3966's `;phone-context` is deliberately left out because dialers handle it inconsistently. "/" inside a number is a
+  separator ("030 / 123456" is one number), and any script's digits are read. Anything else (labels such as Tel/Fax, two
+  numbers, dates, words) gets no link, and the field gets a warning. Links come from phone fields only, never from other
+  text or a URL field.
 - Every file names the app version: JSON Resume `meta.polyglotcv.generator`, HR Open `documentId.schemeVersionId`,
   Europass an XML comment, JSON-LD `jr:meta`, HTML `<meta name="generator">`, PDF Creator / `xmp:CreatorTool`,
   DOCX `docProps/app.xml` `Application` and the `Generator` custom property, Markdown its last line
