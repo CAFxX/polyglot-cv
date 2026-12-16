@@ -1304,6 +1304,9 @@ const rhythm = await page.evaluate(async () => {
     'reference text→attribution': gap(refs[0].children[1], refs[0].querySelector('footer')),
     'education text→grade': gap(edu.querySelector('.p-description > p:not(.pcv-meta)'), edu.querySelector('.pcv-meta')),
   };
+  // a list directly after a paragraph is one more paragraph gap (as in the PDF); its items keep natural leading
+  const wl = work[0].querySelector('.p-description > ul');
+  if (wl && wl.previousElementSibling && wl.previousElementSibling.tagName === 'P') para['work p→list'] = gap(wl.previousElementSibling, wl);
   const rows = (k) => sec(k).querySelectorAll('.pcv-rows > li');
   const entry = {
     'work entries': gap(work[0], work[1]), 'references': gap(refs[0], refs[1]),
@@ -1311,7 +1314,12 @@ const rhythm = await page.evaluate(async () => {
     'interest rows': gap(rows('interests')[0], rows('interests')[1]),
   };
   const secs = [...host.querySelectorAll('.pcv-section')], rule = { above: {}, below: {} };
+  // rule centre → capitals below, as in the PDF (rules are drawn centred): the section rules (0.4 pt) and the accent rule under the name (0.8 pt)
+  const cap0 = (s) => { const kids = [...s.children].filter((c) => c.tagName !== 'H2'); return Math.min(...[s.querySelector('h2'), kids[0]].map((el) => { const y = line(el, false); return y.base - y.cap; })); };
+  const hd = host.querySelector('.pcv-header'), headRule = (cap0(secs[0]) - (hd.getBoundingClientRect().bottom - 0.4 / PT)) * PT;
+  rule.belowC = {};
   secs.forEach((s, i) => {
+    if (i) rule.belowC[s.dataset.section] = (cap0(s) - (s.getBoundingClientRect().top + 0.2 / PT)) * PT;
     const kids = [...s.children].filter((c) => c.tagName !== 'H2');
     if (i < secs.length - 1) { const x = line(kids[kids.length - 1], true); rule.above[s.dataset.section] = (secs[i + 1].getBoundingClientRect().top - (x.base + 0.22 * x.fs)) * PT; }
     if (i) {
@@ -1320,14 +1328,18 @@ const rhythm = await page.evaluate(async () => {
     }
   });
   host.remove();
-  return { para, entry, rule };
+  return { para, entry, rule, headRule };
 });
 const spread = (o) => { const v = Object.values(o); return Math.max(...v) - Math.min(...v); };
 const fmt = (o) => Object.entries(o).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ');
-console.log('\n== hResume optical rhythm (pt)\n  paragraphs: ' + fmt(rhythm.para) + '\n  entries: ' + fmt(rhythm.entry) + '\n  above rules: ' + fmt(rhythm.rule.above) + '\n  below rules: ' + fmt(rhythm.rule.below));
+console.log('\n== hResume optical rhythm (pt)\n  paragraphs: ' + fmt(rhythm.para) + '\n  entries: ' + fmt(rhythm.entry) + '\n  above rules: ' + fmt(rhythm.rule.above) + '\n  below rules: ' + fmt(rhythm.rule.below) + '\n  from rule centres: ' + fmt(rhythm.rule.belowC) + ', header rule ' + rhythm.headRule.toFixed(2));
 check(Object.values(rhythm.para).every((v) => v > 6) && spread(rhythm.para) < 0.5, 'hResume: paragraph gaps (between paragraphs, before an attribution or a meta line) are real and the same everywhere: ' + fmt(rhythm.para));
 check(Object.values(rhythm.entry).every((v) => v > Math.max(...Object.values(rhythm.para)) + 2) && spread(rhythm.entry) < 0.75, 'hResume: the gap between entries (jobs, references, skill / language / interest rows) is the same everywhere, larger than a paragraph gap: ' + fmt(rhythm.entry));
 check(spread(rhythm.rule.above) < 0.5 && spread(rhythm.rule.below) < 0.5 && Object.keys(rhythm.rule.above).length > 8, 'hResume: every section rule has the same space above (from the last text, list or attribution) and below');
+check(Object.keys(rhythm.para).includes('work p→list'), 'hResume: the sample has a list directly after a paragraph (measured with the paragraph gaps, 8 pt like the PDF)');
+check(Object.values(rhythm.para).every((v) => Math.abs(v - 8) < 0.6), 'hResume: paragraph gaps, a list after a paragraph included, are the PDF\'s 8 pt: ' + fmt(rhythm.para));
+check(Math.abs(rhythm.headRule - 14) < 0.6, `hResume: accent rule under the name → first heading is the PDF's 14 pt (${rhythm.headRule.toFixed(2)})`);
+check(Object.values(rhythm.rule.belowC).every((v) => Math.abs(v - 11) < 0.8) && Object.values(rhythm.rule.above).every((v) => Math.abs(v - 8) < 0.6), 'hResume: section rules 8 pt under the text and 11 pt (from the rule centre) over the next capitals, as in the PDF: ' + fmt(rhythm.rule.belowC));
 
 // Validation of every generated file. In the browser (js/validate.js) always; with the reference validators when
 // configured (each optional, like PDFA_CHECK):

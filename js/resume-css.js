@@ -8,9 +8,9 @@
  * (--lh) and the font's metrics (--ad: ascent − descent as the browser lays out lines; --cap; --dl), so its box edges
  * are its ink edges and a margin of --g-* is the gap one sees. Containers of such blocks are flex columns (margins add,
  * never collapse). (CSS text-box-trim would measure the font itself, but the W3C Nu checker rejects it as yet.) The gaps:
- *   --g-line   a line break (and a list after its paragraph, the organisation line under a title)
+ *   --g-line   a line break (the organisation line under a title)
  *   --g-hb     a title (and organisation) to the text under it
- *   --g-para   between paragraphs, meta lines (grade, keywords, link) and a reference's attribution
+ *   --g-para   between paragraphs (a list after a paragraph too), meta lines (grade, keywords, link) and a reference's attribution
  *   --g-entry  between entries of a section (jobs, schools, skill and language rows, references)
  *   --g-rule-above / --g-rule-below   last text of a section → rule → heading and first entry of the next
  *   --g-head-rule-above / --g-head-rule-below   the same around the accent rule under the name */
@@ -20,7 +20,7 @@ window.PCV.RESUME_CSS = `
   --serif:"PCV Serif",var(--pcv-fallback,"PCV None"),"Source Serif 4","Source Serif Pro","Iowan Old Style","Noto Serif",Georgia,serif;
   --sans:"PCV Sans",var(--pcv-fallback,"PCV None"),"Source Sans 3","Source Sans Pro","Noto Sans",-apple-system,"Segoe UI",system-ui,sans-serif;
   --lh:1.42;--ad:.7;--cap:.67;--dl:.22;
-  --g-line:5pt;--g-hb:6.5pt;--g-para:8pt;--g-entry:12pt;--g-rule-above:8pt;--g-rule-below:11pt;--g-head-rule-above:11pt;--g-head-rule-below:17pt;
+  --g-line:5pt;--g-hb:6.5pt;--g-para:8pt;--g-entry:12pt;--g-rule-above:8pt;--g-rule-below:11pt;--g-head-rule-above:11pt;--g-head-rule-below:14pt;
   box-sizing:border-box;width:210mm;min-height:297mm;padding:52pt 54pt 58pt;background:#fff;color:var(--ink);
   font:9.4pt/var(--lh) var(--serif);font-kerning:normal;font-variant-ligatures:common-ligatures;
   text-rendering:optimizeLegibility;hyphens:manual;overflow-wrap:anywhere}
@@ -77,7 +77,7 @@ window.PCV.RESUME_CSS = `
 .pcv-resume :is(.pcv-entry,.pcv-ref,.p-summary,.p-description)>:is(p,ul,footer,.pcv-head),.pcv-resume .pcv-rows>li,.pcv-resume .pcv-section>h2{
   margin-block:calc(var(--gap,0pt) - (var(--lh) / 2 + var(--ad) / 2 - var(--cap)) * 1em) calc((var(--dl) + var(--ad) / 2 - var(--lh) / 2) * 1em)}
 .pcv-resume :is(.pcv-entry,.pcv-ref,.p-summary,.p-description)>*+:is(p,footer){--gap:var(--g-para)}
-.pcv-resume :is(.pcv-entry,.pcv-ref,.p-summary,.p-description)>*+ul{--gap:var(--g-line)}
+.pcv-resume :is(.pcv-entry,.pcv-ref,.p-summary,.p-description)>*+ul{--gap:var(--g-para)}
 .pcv-resume .pcv-entry>:is(.pcv-head,.pcv-sub)+:not(.pcv-sub){--gap:var(--g-hb)}
 .pcv-resume .pcv-entry>.pcv-head+.p-description,.pcv-resume .pcv-entry>.pcv-sub+.p-description{margin-block-start:var(--g-hb)}
 .pcv-resume .pcv-entry>.pcv-head+.pcv-sub{--gap:var(--g-line)}
