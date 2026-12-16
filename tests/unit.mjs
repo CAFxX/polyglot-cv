@@ -2585,6 +2585,11 @@ test('telHref: a phone field → a tel: URI only when its whole value is exactly
   eq(t('+۹۸ ۲۱ ۱۲۳۴ ۵۶۷۸'), 'tel:+982112345678', 'Extended Arabic-Indic digits');
   eq(t('+९१ ९८७६५ ४३२१०'), 'tel:+919876543210', 'Devanagari digits');
   eq(t(4930123456), 'tel:4930123456', 'a number value');
+  // shapes that are one number
+  eq(t('12 34 56 78'), 'tel:12345678', 'pairs (Denmark): one number');
+  eq(t('06 12 34 56 78'), 'tel:0612345678', 'pairs (France)');
+  eq(t('030 1234-56'), 'tel:030123456', 'a hyphen inside a number (German direct dial) is a separator');
+  eq(t('+1 555 010 0199 -ext 12'), null, 'no whole-word mark: no extension, no link');
   // anything but exactly one number: no link (a wrong link that looks right is worse than none)
   [undefined, null, '', '   ', 'n/a', 'on request', 'auf Anfrage', '—', '+', '12', '+1', '12345', 'call me', 'ext. 12',
     'Tel. +39 06 1234 5678', 'Mobil: 0151 2345678', '電話 090-1234-5678', 'FAX: 03-1234-5679', 'Tel 5550101 Fax 5550102',
@@ -2592,7 +2597,10 @@ test('telHref: a phone field → a tel: URI only when its whole value is exactly
     '+39 06 1234 5678 / +39 333 123 4567', '+39 06 1234 5678, +39 333 123 4567', '+44 20 7946 0958 or +44 7700 900123',
     '555-0101 555-0102', '090-1234-5678 03-1234-5678', '030 123456 / 030 654321', '+1 555 010 1234 / 5', '+49 30 123456 / 78',
     '0039 02 1234 5678 9012', '02 1234 5678 0412 345 678', '+1 555 0100 1234 5678 90',
-    '2020-2023', '2020 – 2023', '2020-2023 / 2024', '2023-01-15', '01.02.2023', '31/12/2023', '12/31/2023', '1999', '2020/21']
+    '2020-2023', '2020 – 2023', '2020-2023 / 2024', '2023-01-15', '01.02.2023', '31/12/2023', '12/31/2023', '1999', '2020/21',
+    // two numbers by shape, year-like groups, a date among the groups, single digits, a dashed tail after a whole number
+    '555 0101 555 0102', '030 1234 567 030 1234 568', '2023 2024 2025', '2023 2024', '12.12.2012 345', '1-2-3-4-5-6',
+    '+49 30 123456 - 78', '+49 30 123456 – 78', '+49 30 123456–78', '+49 30 123456 — 78', '+1 555 010 0199 extra 12', '+1 555 010 0199 -ext 12x']
     .forEach((x) => eq(t(x), null, JSON.stringify(x)));
   eq(PCV.util.telLinks('+44 20 7946 0958', 'Fax 5550102', '', null), [{ text: '+44 20 7946 0958', link: 'tel:+442079460958' }], 'telLinks: one per field that is one number');
 });
@@ -2622,6 +2630,7 @@ test('linkSpans: a style carrying links cuts its text where each link text stand
     [['Street 1  |  ', null, 'sans', false], ['+1 555 0100', 'tel:+15550100', 'sans', false], ['  |  a@b.example', null, 'sans', false]]);
   eq(U.linkSpans(Object.assign({ text: '‎+1 555 0100' }, sty)).map((s) => [s.text, s.link || null]), [['‎', null], ['+1 555 0100', 'tel:+15550100']]);
   eq(U.linkSpans(Object.assign({ text: '0+1 555 01001' }, sty)).map((s) => s.text), ['0+1 555 01001'], 'not inside a longer number');
+  eq(U.linkSpans(Object.assign({ text: '+1 555 0100 | +1 555 0100' }, sty)).map((s) => s.link || null), [null], 'the number twice in the line: which one is the field’s is not known, no link');
   eq(U.linkSpans(Object.assign({ text: 'x' }, st)), [Object.assign({ text: 'x' }, st)], 'no links: the span as it is');
   const two = U.telStyle(st, '+1 555 0100', '+44 20 7946 0958');
   eq(U.linkSpans(Object.assign({ text: '+44 20 7946 0958 · +1 555 0100' }, two)).map((s) => s.link || null), ['tel:+442079460958', null, 'tel:+15550100'], 'in the order they stand');
