@@ -5,8 +5,20 @@
   const PCV = window.PCV;
   async function render(ctx) {
     const { PDFLib, doc, T, m, b, s, L, locale, dir, warnings, PAPER, INK, MUTED, RULE, hex, href, bare, trackable, loadImage, nf, st, P, U, M, tag } = ctx;
-    const RULE_GAP = 8, RULE_AFTER = 11, HEAD_RULE_GAP = 11, HEAD_RULE_AFTER = 17;
+    const RULE_GAP = 8, RULE_AFTER = 11, HEAD_RULE_GAP = 11, HEAD_RULE_AFTER = 14;
+    /** Line-box top → cap top of a laid-out line (drawLine puts the baseline 0.8 em below the leading's top half; capitals
+     *  are about 0.7 em tall). */
+    const CAP = (l) => (l.height - l.size) / 2 + l.size * 0.1;
     const HEADING_CAP = 7.6 * 0.25 + 7.6 * 0.1; // line-box top → cap top of the gutter heading (7.6 pt, lead 1.5)
+    /* Vertical rhythm, optically: a gap is laid from the ink above (T.inkBottom, its descenders) to the capitals below, so
+     * it looks the same whatever the sizes of the lines around it (a small meta line, a URL, a list item, a title). The
+     * gaps below are given as between line boxes of body text (9.4 pt, lead 1.38): PAD is what those boxes add around the
+     * ink (1.6 pt under the descenders, 2.7 pt over the capitals). */
+    const PAD = 4.3;
+    // From the descenders above to the capitals below (the hResume's rhythm too, js/resume-css.js): 8 pt between paragraphs
+    // of a text (and around a list, a meta line, a URL, an attribution), 12 pt between entries of every kind, 6.5 pt from
+    // an entry's head to its text; section rules 8 pt under the text, 11 pt over the next capitals (RULE_GAP, RULE_AFTER).
+    const PARA_GAP = 8 - PAD, ENTRY_GAP = 12 - PAD, HEAD_GAP = 6.5 - PAD;
     const [PW, PH] = PAPER[s.paper] || PAPER.A4;
     const MX = 54, MT = 52, MB = 58, GUT = 92, GAP = 16;
     const KEEP = PH * 0.2; // room left at the foot of a page that may stay empty to keep a block whole
@@ -91,10 +103,13 @@
     const SEP_GAP = 7;
     const layoutBody = (blocks) => blocks.map((bl) => (bl.sep ? { sep: true, lay: { lines: [] } } : { bullet: bl.bullet, lay: T.layout(bl.spans, CW - (bl.bullet ? BULLET_IND : 0), { dir }) }));
     const drawBody = (body) => {
-      let list = null; // consecutive bullets: one list (L > LI > Lbl + LBody)
+      let list = null, gap = 0, prev = null; // consecutive bullets: one list (L > LI > Lbl + LBody)
       body.forEach((bl, bi) => {
-        if (bl.sep) { y -= SEP_GAP; return; }
-        if (bi && !bl.bullet) y -= 3;
+        if (bl.sep) { gap += SEP_GAP; return; }
+        // paragraphs, and a list as a whole, are parted by PARA_GAP (and a "---" line by SEP_GAP more); list items are not
+        if (prev && !(bl.bullet && prev.bullet)) gap += PARA_GAP;
+        if (gap && bl.lay.lines.length) inkGap(gap, bl.lay.lines[0]);
+        gap = 0; prev = bl;
         const n = bl.lay.lines.length;
         if (!bl.bullet) list = null;
         else if (!list) list = tag.node('L', { A: { O: 'List', ListNumbering: 'None' } });
@@ -118,33 +133,49 @@
         });
       });
     };
+    /** y for a line that starts `gap` (a gap between body line boxes, see PAD) below the ink above, by its capitals; with
+     *  no ink above on this page, `gap` below y. */
+    const inkGap = (gap, line) => { y = T.inkBottom < Infinity ? T.inkBottom - gap - PAD + CAP(line) : y - gap; };
     let pendingHeading = null; // gutter heading drawn alongside the first entry of its section
+    /** Draws the pending heading; → the lowest ink it drew (kept out of T.inkBottom while its entry is drawn, so the
+     *  entry's own gaps go from its own text). */
     const drawHeading = (top) => {
-      if (!pendingHeading) return;
+      if (!pendingHeading) return Infinity;
       let yy = top;
-      const h = pendingHeading;
+      const h = pendingHeading, ink = T.inkBottom;
+      T.inkBottom = Infinity;
       tag.el('H2', { lang: h.lang }, () => h.lines.forEach((l) => { T.drawLine(page, l, yy, gutter, 'start', dir); yy -= l.height; }));
       pendingHeading = null;
+      const drawn = T.inkBottom;
+      T.inkBottom = ink;
+      return drawn;
     };
     /** Generic entry: title (+dates at end), subtitle, body blocks. Laid out first (so sections can be measured), drawn later. */
-    const bodyHeight = (bl) => bl.reduce((h, b2, bi) => h + (b2.sep ? SEP_GAP : (bi && !b2.bullet ? 3 : 0) + b2.lay.lines.reduce((a2, l) => a2 + l.height, 0)), 0);
-    const prepare = ({ title, dates, sub, body, gapAfter = 9, head = 'H3' }) => {
+    const bodyHeight = (bl) => bl.reduce((h, b2, bi) => h + (b2.sep ? SEP_GAP : (bi && !(b2.bullet && bl[bi - 1].bullet) ? PARA_GAP : 0) + b2.lay.lines.reduce((a2, l) => a2 + l.height, 0)), 0);
+    const prepare = ({ title, dates, sub, body, head = 'H3' }) => {
+      const gapAfter = ENTRY_GAP;
       const dl = dates ? T.layout(P(dates, META), CW * 0.45, { dir }).lines[0] : null;
       const tl = title && title.length ? T.layout(title, CW - (dl ? dl.width + 12 : 0), { dir }).lines : [];
       const sl = sub && sub.length ? T.layout(sub, CW, { dir }).lines : [];
       const bl = layoutBody(body || []);
       const headH = tl.reduce((a2, l) => a2 + l.height, 0) + sl.reduce((a2, l) => a2 + l.height, 0) + (!tl.length && dl ? dl.height : 0);
       const firstBody = bl.length ? bl[0].lay.lines.slice(0, bl[0].lay.lines.length <= 3 ? 3 : 2).reduce((a2, l) => a2 + l.height, 0) : 0; // (see drawBody)
-      return { dl, tl, sl, bl, headH, firstBody, gapAfter, head, height: headH + (bl.length ? 1.5 + bodyHeight(bl) : 0) };
+      const bodyFirst = (bl.find((x) => x.lay.lines.length) || { lay: { lines: [] } }).lay.lines[0];
+      const first = tl[0] || dl || sl[0] || bodyFirst; // the entry's first line (its capitals line up with the heading's)
+      return { dl, tl, sl, bl, headH, firstBody, gapAfter, head, first, bodyFirst, height: headH + (bl.length ? (headH ? HEAD_GAP : 0) + bodyHeight(bl) : 0) };
     };
-    const drawEntry = ({ dl, tl, sl, bl, headH, firstBody, gapAfter, height, head }) => {
+    let prevGap = null; // the gap after the entry drawn last in this section
+    const drawEntry = ({ dl, tl, sl, bl, headH, firstBody, gapAfter, height, head, first, bodyFirst }) => {
       const headingH = pendingHeading ? pendingHeading.height : 0;
+      // (the first entry of a section: y is the heading's line top, set from the rule above)
+      if (!pendingHeading && prevGap != null && first) inkGap(prevGap, first);
       // An entry keeps its head with the first lines of its body. It moves whole to the next page only when it would
       // fit there and little room is left here; a longer one flows on (no page is left mostly empty).
       if (y - Math.max(height, headingH) < MB && Math.max(height, headingH) <= PH - MT - MB && y - MB < KEEP) newPage();
       else ensure(Math.max(headH + firstBody, headingH));
-      const top = y, topPage = page;
-      drawHeading(top);
+      const headTop = y, top = pendingHeading && first ? y - HEADING_CAP + CAP(first) : y, topPage = page; // heading and entry: capitals level
+      y = top;
+      const headInk = drawHeading(headTop);
       // the title first, then its dates (drawn at the end of its first line), so the text reads title, dates, organisation, body
       const draw = () => {
         if (tl.length) {
@@ -152,11 +183,12 @@
           if (dl) tag.el('P', null, () => T.drawLine(page, Object.assign({}, dl, { height: tl[0].height, size: tl[0].size }), top, content, 'end', dir));
         } else if (dl) { tag.el('P', null, () => T.drawLine(page, dl, y, content, 'end', dir)); y -= dl.height; }
         if (sl.length) tag.el('P', null, () => sl.forEach((l) => { T.drawLine(page, l, y, content, 'start', dir); y -= l.height; }));
-        if (bl.length) { y -= 1.5; drawBody(bl); }
+        if (bl.length) { if (tl.length || dl || sl.length) inkGap(HEAD_GAP, bodyFirst || first); drawBody(bl); }
       };
       if (tl.length || dl || sl.length) tag.el('Div', null, draw); else draw();
-      if (page === topPage) y = Math.min(y, top - headingH); // (a page break moved y to the new page)
-      y -= gapAfter;
+      if (page === topPage) { y = Math.min(y, headTop - headingH); T.inkBottom = Math.min(T.inkBottom, headInk); } // (a page break moved y to the new page)
+      prevGap = gapAfter;
+      y -= gapAfter; // (the next entry goes by the ink: see inkGap)
     };
     let entries = [];
     const entry = (spec) => entries.push(prepare(spec));
@@ -182,7 +214,7 @@
       headLay.lang = tag.label(key);
       entries = [];
       switch (key) {
-        case 'summary': entry({ body: rich(b.summary, BODY), gapAfter: 6 }); break;
+        case 'summary': entry({ body: rich(b.summary, BODY) }); break;
         case 'work': case 'volunteer': items.forEach((w) => {
           const org = key === 'work' ? w.name : w.organization;
           entry({ title: P(w.position || org || '', TITLE), dates: range(w.startDate, w.endDate), sub: subline(w.position ? org : '', w.location), body: [...rich(w.summary || w.description, BODY), ...list(w.highlights)] });
@@ -198,20 +230,20 @@
           entry({ title: P(title, TITLE), dates: range(e.startDate, e.endDate), sub: subline(title === e.institution ? '' : e.institution), body: [...rich(summary, BODY), ...metaB] });
         }); break;
         case 'projects': items.forEach((p) => entry({ title: P(p.name || '', TITLE), dates: range(p.startDate, p.endDate), sub: subline((p.roles || []).join(SEP), p.entity), body: [...rich(p.description, BODY), ...list(p.highlights), ...((p.keywords || []).length ? [{ spans: P(p.keywords.join('  ·  '), META) }] : []), ...(p.url ? [{ spans: [{ text: bare(p.url), link: href(p.url), ...META }] }] : [])] })); break;
-        case 'certificates': items.forEach((c) => entry({ title: P(c.name || '', TITLE), dates: c.date ? U.fmtDate(c.date, locale) : '', sub: subline(c.issuer), body: c.url ? [{ spans: [{ text: bare(c.url), link: href(c.url), ...META }] }] : [], gapAfter: 6 })); break;
-        case 'awards': items.forEach((a) => entry({ title: P(a.title || '', TITLE), dates: a.date ? U.fmtDate(a.date, locale) : '', sub: subline(a.awarder), body: rich(a.summary, BODY), gapAfter: 6 })); break;
-        case 'publications': items.forEach((p) => entry({ title: P(p.name || '', TITLE), dates: p.releaseDate ? U.fmtDate(p.releaseDate, locale) : '', sub: subline(p.publisher), body: [...rich(p.summary, BODY), ...(p.url ? [{ spans: [{ text: bare(p.url), link: href(p.url), ...META }] }] : [])], gapAfter: 6 })); break;
+        case 'certificates': items.forEach((c) => entry({ title: P(c.name || '', TITLE), dates: c.date ? U.fmtDate(c.date, locale) : '', sub: subline(c.issuer), body: c.url ? [{ spans: [{ text: bare(c.url), link: href(c.url), ...META }] }] : [] })); break;
+        case 'awards': items.forEach((a) => entry({ title: P(a.title || '', TITLE), dates: a.date ? U.fmtDate(a.date, locale) : '', sub: subline(a.awarder), body: rich(a.summary, BODY) })); break;
+        case 'publications': items.forEach((p) => entry({ title: P(p.name || '', TITLE), dates: p.releaseDate ? U.fmtDate(p.releaseDate, locale) : '', sub: subline(p.publisher), body: [...rich(p.summary, BODY), ...(p.url ? [{ spans: [{ text: bare(p.url), link: href(p.url), ...META }] }] : [])] })); break;
         case 'skills': case 'interests': U.skillRuns(items).forEach((run) => {
           // names alone print inline, wrapping between names; a skill with a level or keywords keeps its own entry
-          if (run.plain) { entry({ body: [{ spans: inline(run.items.map((k) => k.name)) }], gapAfter: 5 }); return; }
-          run.items.forEach((k) => entry({ head: 'P', title: [{ text: k.name || '', ...st('serifSemi', 9.6, INK) }, ...(k.level ? [{ text: '   ' + k.level, ...META }] : [])], body: (k.keywords || []).length ? [{ spans: P(k.keywords.join('  ·  '), st('serif', 9.2, MUTED)) }] : [], gapAfter: 5 }));
+          if (run.plain) { entry({ body: [{ spans: inline(run.items.map((k) => k.name)) }] }); return; }
+          run.items.forEach((k) => entry({ head: 'P', title: [{ text: k.name || '', ...st('serifSemi', 9.6, INK) }, ...(k.level ? [{ text: '   ' + k.level, ...META }] : [])], body: (k.keywords || []).length ? [{ spans: P(k.keywords.join('  ·  '), st('serif', 9.2, MUTED)) }] : [] }));
         }); break;
         case 'languages': items.forEach((l) => {
           const lvl = l.native ? L.native : l.fluency;
           const dims = PCV.codes.CEFR_DIMS.filter(([k2]) => l.cefr && l.cefr[k2]).map(([k2]) => `${L[k2]} ${l.cefr[k2]}`);
-          entry({ head: 'P', title: [{ text: l.language || l.code || '', ...st('serifSemi', 9.6, INK) }, ...(lvl ? [{ text: '   ' + lvl, ...META }] : [])], body: dims.length ? [{ spans: P(dims.join('  ·  '), st('sans', 7.9, MUTED)) }] : [], gapAfter: 5 });
+          entry({ head: 'P', title: [{ text: l.language || l.code || '', ...st('serifSemi', 9.6, INK) }, ...(lvl ? [{ text: '   ' + lvl, ...META }] : [])], body: dims.length ? [{ spans: P(dims.join('  ·  '), st('sans', 7.9, MUTED)) }] : [] });
         }); break;
-        case 'references': items.forEach((r) => entry({ body: [...rich(r.reference, st('serifItalic', 9.4, INK)), { spans: P('— ' + (r.name || ''), META) }], gapAfter: 7 })); break;
+        case 'references': items.forEach((r) => entry({ body: [...rich(r.reference, st('serifItalic', 9.4, INK)), { spans: P('— ' + (r.name || ''), META) }] })); break;
         default: break;
       }
       /* A section moves to the next page whole only when it fits there and little room is left here; otherwise it
@@ -232,6 +264,7 @@
       T.inkBottom = Infinity;
       firstSection = false;
       pendingHeading = headLay;
+      prevGap = null;
       tag.el('Sect', null, () => entries.forEach(drawEntry));
       pendingHeading = null;
       y -= 2;

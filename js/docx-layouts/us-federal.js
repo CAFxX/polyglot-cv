@@ -15,13 +15,18 @@
     d.sect = { size: [PW, PH], margin: { top: 43.2, right: MX, bottom: 54, left: MX }, footerDist: 22,
       footer: { parts: [`${T_.page} `, 'PAGE', ` ${T_.of} `, 'NUMPAGES'], style: Object.assign(st('sans', 8, MUTED), { lang: EN }), align: 'end' } };
     const line = (size, lead = 1.3) => size * lead;
-    const textRows = (text, style, o = {}) => (text ? d.lines(text, style, Object.assign({ line: line(style.size, o.lead) }, o)) : []);
+    const PARA = 4; // a paragraph break in free text (the PDF layout's PARA)
+    const textRows = (text, style, o = {}) => (text ? d.lines(text, style, Object.assign({ line: line(style.size, o.lead), blank: PARA }, o)) : []);
     const mmyyyy = (dd) => { const p = U.parseDate(dd); return !p ? String(dd || '') : p.m ? `${String(p.m).padStart(2, '0')}/${p.y}` : String(p.y); };
     const range = (a, e) => (a || e ? `${a ? mmyyyy(a) : ''} – ${e ? mmyyyy(e) : T_.present}` : '');
     /** Text at the start, then (on a right tab) text at the end: the order a reader and a parser take them in. */
     const split = (left, right, lstyle, rstyle = META, o = {}) => d.p([...(left ? [Object.assign({ text: left }, lstyle)] : []), ...(right ? [{ tab: true }, Object.assign({ text: right, lang: o.rlang }, rstyle)] : [])],
       Object.assign({ tabs: [{ type: 'end', pos: W }], keepNext: true, line: line(10) }, o.p));
     const numId = d.bulletList({ char: '•', face: 'sans', size: 10, indent: 12, hanging: 10 });
+    /** Text, then a list: parted as paragraphs are (PARA). */
+    const thenList = (text, list) => { if (text.length && list.length) list[0] = d.before(list[0], PARA); return [...text, ...list]; };
+    /** An entry's text and accomplishments, 2 pt under its head (as the PDF). */
+    const body = (...ps) => { if (ps.length) ps[0] = d.before(ps[0], 2); return ps; };
     const bullets = (items) => (items || []).map((it) => d.p([Object.assign({ text: it }, BODY)], { list: { numId }, ind: { start: 12, hanging: 10 }, line: line(10) }));
     const heading = (t) => d.p([Object.assign({ text: t, lang: EN }, HEAD)], { heading: 2, before: 13, after: 4.5, exact: 14.4, keepNext: true, border: { bottom: { width: 0.6, color: INK, space: 2 } } });
     const section = (key, entries) => {
@@ -51,9 +56,7 @@
       const sup = w.supervisor || {};
       const meta = [w.employmentType, w.salary && `${T_.salary}: ${w.salary}`,
         (sup.name || sup.phone) && `${T_.supervisor}: ${[sup.name, sup.phone].filter(Boolean).join(', ')}${sup.mayContact != null && sup.mayContact !== '' ? `; ${T_.mayContact}: ${sup.mayContact === true || sup.mayContact === 'yes' ? T_.yes : T_.no}` : ''}`].filter(Boolean).join('  |  ');
-      const sum = textRows(w.summary, BODY);
-      if (sum.length) sum[0] = d.before(sum[0], 2);
-      return [split(title, range(w.startDate, w.endDate), BOLD, META, { p: { heading: 3 } }), ...(org || hours ? [split(org, hours, BODY, META, { rlang: EN })] : []), ...textRows(meta, U.telStyle(BODY, sup.phone), { keepNext: true }), ...sum, ...bullets(w.highlights)];
+      return [split(title, range(w.startDate, w.endDate), BOLD, META, { p: { heading: 3 } }), ...(org || hours ? [split(org, hours, BODY, META, { rlang: EN })] : []), ...textRows(meta, U.telStyle(BODY, sup.phone), { keepNext: true }), ...body(...thenList(textRows(w.summary, BODY), bullets(w.highlights)))];
     }));
     section('education', newest(m.education, 'startDate', 'endDate').map((e) => {
       const first = U.paragraphs(e.summary)[0] || '';
@@ -70,11 +73,11 @@
     }).join('\n'), BODY) : []]);
     section('skills', [(m.skills || []).length ? textRows(U.skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
       : r.items.map((k) => [k.name, k.level].filter(Boolean).join(' (') + (k.level ? ')' : '') + ((k.keywords || []).length ? ': ' + k.keywords.join(', ') : '')))).join('\n'), BODY) : []]);
-    section('awards', newest(m.awards, 'date', 'date').map((a) => [split([a.title, a.awarder].filter(Boolean).join(' — '), a.date ? mmyyyy(a.date) : '', BOLD, META, { p: { heading: 3 } }), ...textRows(a.summary, BODY)]));
-    section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => [split([v.position, v.organization].filter(Boolean).join(' — '), range(v.startDate, v.endDate), BOLD, META, { p: { heading: 3 } }), ...(v.hoursPerWeek ? textRows(`${v.hoursPerWeek} ${T_.hours}`, Object.assign({ lang: EN }, BODY)) : []), ...textRows(v.summary, BODY), ...bullets(v.highlights)]));
+    section('awards', newest(m.awards, 'date', 'date').map((a) => [split([a.title, a.awarder].filter(Boolean).join(' — '), a.date ? mmyyyy(a.date) : '', BOLD, META, { p: { heading: 3 } }), ...body(...textRows(a.summary, BODY))]));
+    section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => [split([v.position, v.organization].filter(Boolean).join(' — '), range(v.startDate, v.endDate), BOLD, META, { p: { heading: 3 } }), ...(v.hoursPerWeek ? textRows(`${v.hoursPerWeek} ${T_.hours}`, Object.assign({ lang: EN }, BODY)) : []), ...body(...thenList(textRows(v.summary, BODY), bullets(v.highlights)))]));
     section('publications', (m.publications || []).map((p) => textRows([p.name, p.publisher, p.releaseDate && mmyyyy(p.releaseDate), p.url && d.bare(p.url)].filter(Boolean).join('. '), BODY)));
-    section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => [split(p.name || '', range(p.startDate, p.endDate), BOLD, META, { p: { heading: 3 } }), ...textRows(p.description, BODY), ...bullets(p.highlights)]));
-    section('references', (m.references || []).map((r) => [...textRows(r.name, BOLD, { heading: 3, keepNext: true }), ...textRows(r.reference, BODY)]));
+    section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => [split(p.name || '', range(p.startDate, p.endDate), BOLD, META, { p: { heading: 3 } }), ...body(...thenList(textRows(p.description, BODY), bullets(p.highlights)))]));
+    section('references', (m.references || []).map((r) => { const name = textRows(r.name, BOLD, { heading: 3, keepNext: true }), text = textRows(r.reference, BODY); return [...name, ...(name.length ? body(...text) : text)]; }));
     out.push(d.note(st('sans', 6.8, MUTED), { before: 16 }));
   }
   PCV.docxLayouts = PCV.docxLayouts || {};

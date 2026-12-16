@@ -24,7 +24,8 @@
     const PW = 612, PH = 792, MX = 43.2, x0 = MX, x1 = PW - MX, W = x1 - x0;
     const BODY = st('sans', 10, INK), BOLD = st('sansSemi', 10, INK), META = st('sans', 10, INK), HEAD = st('sansSemi', 12, INK), NAME = st('sansSemi', 14, INK);
     const f = ctx.flow({ size: [PW, PH], top: 43.2, bottom: 54 });
-    const lay = (text, style, w, lead = 1.3) => ctx.textBox(null, text, { x0: 0, x1: w, top: 0 }, { style, lead, draw: false }).lines;
+    const PARA = 4; // a blank line in free text: a paragraph break of this many points (a whole empty line would part paragraphs more than entries)
+    const lay = (text, style, w, lead = 1.3) => ctx.textBox(null, text, { x0: 0, x1: w, top: 0 }, { style, lead, draw: false, blank: PARA }).lines;
     const auto = (l) => ctx.alignFor(l);
     const textRows = (text, style, box = { x0, x1 }, lead, type = 'P', attrs) => (text ? tag.rows(tag.node(type, attrs), lay(text, style, box.x1 - box.x0, lead).map((l) => ({ h: l.height, draw: (pg, top) => ctx.drawLines(pg, [l], top, box, auto(l)) }))) : []);
     const mmyyyy = (d) => { const p = U.parseDate(d); return !p ? String(d || '') : p.m ? `${String(p.m).padStart(2, '0')}/${p.y}` : String(p.y); };
@@ -41,6 +42,10 @@
       } };
     };
     const space = (h) => ({ h, draw() {} });
+    /** Text, then a list: parted as paragraphs are (PARA). */
+    const thenList = (text, list) => [...text, ...(text.length && list.length ? [space(PARA)] : []), ...list];
+    /** An entry's text and accomplishments, 2 pt under its head (kept with it). */
+    const body = (...rows) => (rows.length ? [{ h: 2, keepNext: true, draw() {} }, ...rows] : []);
     const bullets = (items) => {
       const list = tag.node('L', { A: { O: 'List', ListNumbering: 'None' } });
       return tag.rows(list, (items || []).flatMap((it) => {
@@ -88,7 +93,7 @@
       const meta = [w.employmentType, w.salary && `${T_.salary}: ${w.salary}`,
         (sup.name || sup.phone) && `${T_.supervisor}: ${[sup.name, sup.phone].filter(Boolean).join(', ')}${sup.mayContact != null && sup.mayContact !== '' ? `; ${T_.mayContact}: ${sup.mayContact === true || sup.mayContact === 'yes' ? T_.yes : T_.no}` : ''}`].filter(Boolean).join('  |  ');
       return [split(title, range(w.startDate, w.endDate), BOLD, META, 'H3'), ...(org || hours ? [split(org, hours, BODY, META, 'P', EN)] : []), ...textRows(meta, U.telStyle(BODY, sup.phone)).map((r) => Object.assign(r, { keepNext: true })),
-        space(2), ...textRows(w.summary, BODY), ...bullets(w.highlights)];
+        ...body(...thenList(textRows(w.summary, BODY), bullets(w.highlights)))];
     }));
 
     section('education', newest(m.education, 'startDate', 'endDate').map((e) => {
@@ -109,11 +114,11 @@
     // skills with a level or keywords one per line; consecutive names alone in one wrapping line
     section('skills', [(m.skills || []).length ? textRows(U.skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
       : r.items.map((k) => [k.name, k.level].filter(Boolean).join(' (') + (k.level ? ')' : '') + ((k.keywords || []).length ? ': ' + k.keywords.join(', ') : '')))).join('\n'), BODY) : []]);
-    section('awards', newest(m.awards, 'date', 'date').map((a) => [split([a.title, a.awarder].filter(Boolean).join(' — '), a.date ? mmyyyy(a.date) : '', BOLD, META, 'H3'), ...textRows(a.summary, BODY)]));
-    section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => [split([v.position, v.organization].filter(Boolean).join(' — '), range(v.startDate, v.endDate), BOLD, META, 'H3'), ...(v.hoursPerWeek ? textRows(`${v.hoursPerWeek} ${T_.hours}`, BODY, undefined, undefined, 'P', EN) : []), ...textRows(v.summary, BODY), ...bullets(v.highlights)]));
+    section('awards', newest(m.awards, 'date', 'date').map((a) => [split([a.title, a.awarder].filter(Boolean).join(' — '), a.date ? mmyyyy(a.date) : '', BOLD, META, 'H3'), ...body(...textRows(a.summary, BODY))]));
+    section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => [split([v.position, v.organization].filter(Boolean).join(' — '), range(v.startDate, v.endDate), BOLD, META, 'H3'), ...(v.hoursPerWeek ? textRows(`${v.hoursPerWeek} ${T_.hours}`, BODY, undefined, undefined, 'P', EN) : []), ...body(...thenList(textRows(v.summary, BODY), bullets(v.highlights)))]));
     section('publications', (m.publications || []).map((p) => textRows([p.name, p.publisher, p.releaseDate && mmyyyy(p.releaseDate), p.url && ctx.bare(p.url)].filter(Boolean).join('. '), BODY)));
-    section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => [split(p.name || '', range(p.startDate, p.endDate), BOLD, META, 'H3'), ...textRows(p.description, BODY), ...bullets(p.highlights)]));
-    section('references', (m.references || []).map((r) => [...textRows(r.name, BOLD, undefined, undefined, 'H3'), ...textRows(r.reference, BODY)]));
+    section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => [split(p.name || '', range(p.startDate, p.endDate), BOLD, META, 'H3'), ...body(...thenList(textRows(p.description, BODY), bullets(p.highlights)))]));
+    section('references', (m.references || []).map((r) => { const name = textRows(r.name, BOLD, undefined, undefined, 'H3'), text = textRows(r.reference, BODY); return [...name, ...(name.length ? body(...text) : text)]; }));
 
     f.note({ x0, x1 }, st('sans', 6.8, MUTED), 40);
     const n = ctx.pages.length, name = M.displayName(b);

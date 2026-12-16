@@ -423,12 +423,23 @@
       for (const ch of t) { if (RE_RTL.test(ch) || ch === '‏') return true; if (/[\p{L}]/u.test(ch) || ch === '‎') return false; }
       return this.dir === 'rtl';
     }
-    /** One paragraph per line of `text` ("\n" starts a new one; a blank line stays as an empty paragraph). */
+    /** One paragraph per line of `text` ("\n" starts a new one; a blank line stays as an empty paragraph, or with o.blank
+     *  (pt) becomes that much space before the next paragraph, as the PDF's paragraph break: several in a row count as one). */
     lines(text, style, o = {}) {
       if (text == null || text === '') return [];
-      const ls = String(text).replace(/\r\n?/g, '\n').split('\n');
+      let ls = String(text).replace(/\r\n?/g, '\n').split('\n');
       while (ls.length && !ls[ls.length - 1].trim()) ls.pop();
-      return ls.map((l, i) => this.p([Object.assign({ text: l }, style)], Object.assign({}, o, i ? { before: 0 } : {}, i < ls.length - 1 ? { after: 0 } : {})));
+      const gapBefore = ls.map((l, i) => o.blank != null && i > 0 && !ls[i - 1].trim());
+      const keep = ls.map((l) => o.blank == null || !!l.trim());
+      const blank = o.blank;
+      o = Object.assign({}, o); delete o.blank;
+      const out = [];
+      ls.forEach((l, i) => {
+        if (!keep[i]) return;
+        const first = !out.length, last = i === ls.length - 1;
+        out.push(this.p([Object.assign({ text: l }, style)], Object.assign({}, o, first ? {} : { before: gapBefore[i] ? blank : 0 }, last ? {} : { after: 0 })));
+      });
+      return out;
     }
     /** A bullet list (real Word numbering). o: { char, color, face, size (of the bullet), indent (pt: text start), hanging,
      *  plus paragraph options }. → numId */

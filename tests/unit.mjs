@@ -2375,7 +2375,7 @@ test('docx: every bullet of a list has the same marker colour, and page-number f
   assert(mark.includes(`<w:color w:val="${color}"/>`) && mark.includes(`<w:sz w:val="${sz}"/>`), 'footer paragraph mark: ' + mark);
 });
 
-test('docx default layout: a section rule sits as far from the text above as from its heading below (the PDF: 8 pt / 11 pt)', async () => {
+test('docx default layout: a section rule sits where the PDF\'s does: about 8 pt under the text above, 11 pt over the heading\'s capitals', async () => {
   const f = await PCV.util.unzip((await PCV.docx.build(PCV.model.sample('en'), { layout: 'default' })).bytes);
   const doc = PCV.util.dec(f.find((x) => x.name === 'word/document.xml').data);
   const paras = doc.match(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g) || [];
@@ -2387,7 +2387,7 @@ test('docx default layout: a section rule sits as far from the text above as fro
     // descender); below: the border's distance and the top of the heading's capitals in its line (~3 pt for 7.6 pt Source Sans)
     const above = pt(p, 'before') + pt(paras[i - 1], 'after'), below = +/<w:top [^>]*w:space="(\d+)"/.exec(p)[1] + 3;
     const line = pt(p, 'line');
-    assert(Math.abs(above - below) <= 1.5 && above >= 7 && below <= 11 && line <= 7.6 * 1.3 + 0.05, `rule: ${above} pt above, ${below} pt below; heading line ${line} pt`);
+    assert(Math.abs(below - above - 3) <= 1.5 && above >= 7 && below <= 12 && line <= 7.6 * 1.3 + 0.05, `rule: ${above} pt above, ${below} pt below; heading line ${line} pt`);
   }
 });
 
