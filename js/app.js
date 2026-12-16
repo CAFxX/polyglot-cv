@@ -128,6 +128,8 @@
     schedulePDF(900);
     if (activeTab === 'formats') { clearTimeout(formatT); formatT = setTimeout(renderFormat, 300); }
   }
+  /** Every replacement of the document goes through here: the Undo of "Load the other tab's version" goes with it. */
+  function setDoc(d) { doc = d; cur = null; dropUndo(); }
   /** The doc was replaced or the active CV changed: refresh every view, including the open tab. */
   function refreshAll() { dropUndo(); refreshViews(); save(); }
   function refreshViews() {
@@ -140,7 +142,6 @@
 
   /* ---------- saving: in this browser (localStorage), never over another tab's newer save ---------- */
   const HAD = 'polyglotcv:had'; // sessionStorage: this tab has read or written a saved document (see the file:// notices)
-  const BLANK = 'polyglotcv:blank'; // sessionStorage: this tab's previous load was a known empty-storage load
   /** The other tab's save stamp that the open conflict notice offers a choice against (null: no notice). */
   let conflict = null;
   /** A load known to have an empty, throwaway storage area (file://, below): nothing is saved, and the status says so. */
@@ -193,7 +194,7 @@
     clearTimeout(saveT); saveT = null;
     const raw = localStorage.getItem(C.STORAGE_KEY), one = { getItem: () => raw };
     if (!raw) return;
-    doc = C.load(one); stamp = C.stampOf(one); base = JSON.stringify(doc);
+    setDoc(C.load(one)); stamp = C.stampOf(one); base = JSON.stringify(doc);
     if (!cvs().some((c) => c.id === activeCv)) activeCv = null;
     hideConflict();
     refreshViews();
@@ -204,6 +205,7 @@
    *  until the person chooses (edits go on meanwhile). `again`: it saved again since the notice was shown. */
   function showConflict(now, again) {
     conflict = now;
+    dropUndo();
     setSaved('Not saved: changed in another tab');
     const when = timeOf(now.at);
     const text = [h('b', null, again ? 'Your CVs were changed again in another tab' : 'Your CVs were changed in another tab'), when ? ` (saved at ${when}).` : '.',
@@ -227,7 +229,7 @@
     const mine = doc, mineCv = activeCv;
     adoptStored();
     dropUndo();
-    const undo = h('button', { type: 'button', class: 'btn', onclick: () => { dropUndo(); doc = mine; activeCv = mineCv; refreshAll(); } }, 'Undo');
+    const undo = h('button', { type: 'button', class: 'btn', onclick: () => { setDoc(mine); activeCv = mineCv; refreshAll(); } }, 'Undo');
     $('#notices').append(h('div', { class: 'notice', id: 'storage-undo' },
       h('p', { role: 'status' }, 'Loaded the other tab’s version. Undo brings yours back, until you edit again.'),
       h('div', { class: 'notice-actions' }, undo, h('button', { type: 'button', class: 'btn ghost', onclick: () => dropUndo(true) }, 'Dismiss'))));
@@ -258,7 +260,7 @@
   }
   /** Replace everything: the doc becomes `json` (a backup, a resume, a sample), showing the CV it brings if `showCv`. */
   function replaceAll(json, showCv) {
-    doc = C.migrate(json);
+    setDoc(C.migrate(json));
     switchTo(showCv && cvs().length ? cvs()[0].id : null);
   }
 
@@ -687,7 +689,7 @@
         if (gone.length && !confirm(`Applying this removes ${gone.length} CV${gone.length === 1 ? '' : 's'} (${gone.map((c) => '“' + c.title + '”').join(', ')}) with ${gone.length === 1 ? 'its' : 'their'} tailoring. Remove ${gone.length === 1 ? 'it' : 'them'}?`)) {
           say('Not applied: your CVs are kept.', false); return false;
         }
-        doc = r.next;
+        setDoc(r.next);
         if (!cvs().some((c) => c.id === activeCv)) activeCv = null;
         refreshAll();
         return true;
@@ -777,7 +779,7 @@
         if (!a) return;
         how = a.value;
       }
-      if (how === 'master') { const x = C.useAsMaster(doc, r.model); doc = x.doc; switchTo(x.cvId || activeCv); }
+      if (how === 'master') { const x = C.useAsMaster(doc, r.model); setDoc(x.doc); switchTo(x.cvId || activeCv); }
       else if (how === 'cv') switchTo(C.addAsCV(doc, r.model, { title: 'Imported · ' + name }));
       else replaceAll(r.model, true);
       toast('Imported from ' + r.source + (/JSON Resume|PDF|DOCX|ZIP|Markdown/.test(r.source) ? '' : ' — check the result: other formats carry less detail than JSON Resume.') + (r.notices || []).map((n) => ' ' + n).join(''));
@@ -882,10 +884,10 @@
   /** "Start fresh here": the storage is taken as really empty (site data cleared, or no CV was ever saved): the notice
    *  goes and this tab saves again. */
   async function startFresh() {
-    const a = await ask({ id: 'fresh-ask', title: 'Start fresh in this tab?', text: 'Use this if you cleared this browser’s data or never saved a CV here: this tab then saves your edits. If you did have a CV saved, it is not loaded here; reloading the page is the way to get it back.',
+    const a = await ask({ id: 'fresh-ask', title: 'Start fresh in this tab?', text: 'Use this only if you cleared this browser’s data or never saved a CV here: this tab then saves your edits. If your saved CV just didn’t load, it is not loaded here and edits made here may not be kept: reload the page instead.',
       buttons: [['fresh', 'Start fresh here', 'primary']] });
     if (!a) return;
-    tryStore(() => { sessionStorage.removeItem(HAD); sessionStorage.removeItem(BLANK); });
+    tryStore(() => sessionStorage.removeItem(HAD));
     blankLoad = false;
     const n = $('#storage-blank');
     if (n) n.remove();
@@ -904,13 +906,9 @@
     location.reload();
   }
   if (FILE) {
-    // BLANK: the previous load of this tab already showed the notice. A second empty load in a row is taken as really
-    // empty storage (site data cleared while the tab stayed open): Chromium's random empty load is about 1 in 20–40.
-    if (hadStored) tryStore(() => { sessionStorage.setItem(HAD, '1'); sessionStorage.removeItem(BLANK); });
-    else if (tryStore(() => sessionStorage.getItem(HAD), null) === '1') {
-      if (tryStore(() => sessionStorage.getItem(BLANK), null) === '1') tryStore(() => { sessionStorage.removeItem(HAD); sessionStorage.removeItem(BLANK); });
-      else { tryStore(() => sessionStorage.setItem(BLANK, '1')); blankNotice(); }
-    }
+    // (a stale marker, e.g. site data cleared while the tab stayed open, is left only through "Start fresh here")
+    if (hadStored) tryStore(() => sessionStorage.setItem(HAD, '1'));
+    else if (tryStore(() => sessionStorage.getItem(HAD), null) === '1') blankNotice();
     const bc = tryStore(() => new BroadcastChannel('polyglotcv-storage'), null);
     if (bc) {
       const storedNow = () => tryStore(() => C.hasStored(), false);
@@ -955,7 +953,7 @@
     /** The CV being viewed, as plain JSON Resume (a copy). */
     get model() { return C.materialize(doc, activeCv); },
     /** Replaces the master ("Use as master (keep my CVs)"); a CV the model's settings describe is added and shown. */
-    set model(m) { const x = C.useAsMaster(doc, m); doc = x.doc; switchTo(x.cvId || activeCv); },
+    set model(m) { const x = C.useAsMaster(doc, m); setDoc(x.doc); switchTo(x.cvId || activeCv); },
     /** The whole master CV as plain JSON Resume (a copy), sensitive and ◇ data included: never export it (the master
      * view's exports are `model`). */
     get master() { return C.materialize(doc, null, { raw: true }); },

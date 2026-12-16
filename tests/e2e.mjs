@@ -2212,11 +2212,17 @@ if (process.env.PCV_PAGE) {
         ['editing the master (agents)', async () => p.evaluate(() => window.PCV.app.editMaster((m) => Object.assign(m, { basics: Object.assign(m.basics, { name: 'Edited Master' }) }))), async () => await storedName(p) === 'Edited Master'],
         ['the data choice', async () => p.evaluate(() => { window.PCV.app.embed = !window.PCV.app.embed; }), async () => true],
       ];
+      // a third save arrives while the Undo is offered (this tab has nothing unsaved): it is shown, and the Undo goes
+      paths.push(['a third tab’s save', async () => { await writeElsewhere(p, 'Third Tab'); await p.evaluate(() => window.dispatchEvent(new Event('focus'))); },
+        async () => await storedName(p) === 'Third Tab' && await p.evaluate(() => window.PCV.app.master.basics.name) === 'Third Tab']);
       for (const [what, act, kept] of paths) {
         const ready = await setupUndo(), n = await cvCount();
-        await act(); await p.waitForTimeout(400);
+        await act();
+        // (dialogs resolve in a later task: poll until the change is saved, up to 5 s)
+        let ok = false;
+        for (let t = 0; t < 50 && !(ok = await kept(n)); t++) await p.waitForTimeout(100);
         const gone = !await p.locator('#storage-undo').count();
-        check(ready && gone && await kept(n), `the Undo of “Load the other tab’s version” goes after ${what}, which stays saved`);
+        check(ready && gone && ok, `the Undo of “Load the other tab’s version” goes after ${what}, which stays saved`);
       }
       await uc.close();
     }
@@ -2294,24 +2300,29 @@ if (process.env.PCV_PAGE) {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(once); await ctx.addInitScript(welcomed);
       const p = await open(ctx, FILE);
       await tap(p, '#storage-blank button:has-text("Start fresh here")');
+      await p.waitForSelector('dialog[open]', { timeout: 5000 }).catch(() => {});
       const q = await p.evaluate(() => { const d = document.querySelector('dialog[open]'); return d ? d.textContent : ''; });
-      check(/not loaded/.test(q), '“Start fresh here” asks first and says a saved CV is then not loaded: ' + q);
+      check(/not loaded/.test(q) && /may not be kept/.test(q) && /reload/i.test(q), '“Start fresh here” asks first: a saved CV is then not loaded, edits may not be kept, a reload is the right choice if it just didn’t load: ' + q);
       await shot(p, 'storage-blank-fresh-ask.png');
       await tap(p, 'dialog[open] button:has-text("Start fresh here")');
+      // (the dialog closes, and the choice takes effect, in a later task: wait for it before typing)
+      await p.waitForFunction(() => !document.querySelector('#storage-blank') && !document.querySelector('dialog[open]'), null, { timeout: 5000 }).catch(() => {});
       await p.fill('#f-basics-name', 'Fresh Start'); await hide(p);
       const r = await p.evaluate(() => [!!document.querySelector('#storage-blank'), document.querySelector('#saved').textContent, sessionStorage.getItem('polyglotcv:blank')]);
       check(!r[0] && r[1] === 'Saved in this browser' && await storedName(p) === 'Fresh Start', '… then the notice goes and edits are saved: ' + JSON.stringify(r));
       await ctx.close();
+      // a second empty load in a row is not taken as empty storage: only "Start fresh here" leaves this state
       const c2 = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await c2.addInitScript(once);
       const p2 = await open(c2, FILE);
       const first = await p2.locator('#storage-blank').count();
-      await p2.waitForTimeout(1500); // (a person reads the notice first; sessionStorage writes reach the next load)
+      await p2.evaluate(() => sessionStorage.setItem('probe', '1')); await p2.waitForTimeout(1500);
       await p2.reload(); await p2.waitForFunction(() => window.PCV && window.PCV.app);
-      const second = await p2.evaluate(() => [!!document.querySelector('#storage-blank'), document.querySelector('#welcome').open, sessionStorage.getItem('polyglotcv:had')]);
-      check(first === 1 && !second[0] && second[1] && second[2] === null, 'two empty loads in a row in one tab: storage is taken as really empty: no notice, the welcome, marker cleared: ' + JSON.stringify(second));
-      await tap(p2, '#welcome button[value="skip"]');
-      await p2.fill('#f-basics-name', 'Really Empty'); await hide(p2);
-      check(await storedName(p2) === 'Really Empty', '… and edits are saved again');
+      const kept = await p2.evaluate(() => sessionStorage.getItem('probe') === '1');
+      if (kept) { // (file:// sessionStorage is itself now and then lost on reload: then there is nothing to check)
+        await p2.fill('#f-basics-name', 'Second Empty'); await hide(p2);
+        const second = await p2.evaluate(() => [!!document.querySelector('#storage-blank'), document.querySelector('#saved').textContent, localStorage.getItem('polyglotcv:v2')]);
+        check(first === 1 && second[0] && /not kept/.test(second[1]) && second[2] === null, 'a second empty load in a row still shows the notice and saves nothing: ' + JSON.stringify(second));
+      } else console.log('  (sessionStorage lost on this reload: second-load check skipped)');
       await c2.close();
     }
     {
