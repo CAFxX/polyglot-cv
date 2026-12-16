@@ -1118,6 +1118,71 @@ const sk = await page.evaluate(() => {
 check(JSON.stringify(sk.skill) === JSON.stringify(['Alpha', 'Beta · Gamma', 'Delta', 'Zeta']) && sk.runs === 2, 'hResume skills grouped like the PDF; mf2 parser returns each p-skill');
 check(JSON.stringify(sk.back) === JSON.stringify([{ name: 'Alpha', level: '', keywords: [] }, { name: 'Beta · Gamma', level: '', keywords: [] }, { name: 'Delta', level: 'Expert', keywords: ['k1', 'k · 2'] }, { name: 'Zeta', level: '', keywords: [] }]), 'hResume grouped skills re-import losslessly (microformats only)');
 
+// hResume vertical rhythm is optical (js/resume-css.js): measured from the descender line of the text above (baseline
+// + 0.22 em) to the cap height of the text below, every gap of a kind is the same wherever it is — paragraphs, an
+// attribution or a meta line after text; entries (jobs, references, skill and language rows); the space above and
+// below every section rule, whatever ends or starts the section.
+const rhythm = await page.evaluate(async () => {
+  const { PCV } = window, M = PCV.model;
+  const m = M.sample('all');
+  m.work[0].summary = 'Analysis of bus, cycling and road-safety data.\n\nSecond paragraph: monthly reporting to residents and councillors, written in plain language with every figure sourced.';
+  m.skills.push({ name: 'Writing' }, { name: 'Teaching' });
+  m.references = [
+    { name: 'Jordan Example, Head of Transport Planning', reference: 'Robin makes complicated data clear.\n\nTheir reports are the ones councillors actually read: short, sourced and honest about uncertainty.' },
+    { name: 'Sam Sample, Director', reference: 'A careful analyst and a generous colleague.' },
+  ];
+  const host = document.createElement('div');
+  host.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden';
+  host.innerHTML = PCV.render.render(M.normalize(m));
+  document.body.append(host);
+  await document.fonts.ready;
+  const PT = 0.75, cv = document.createElement('canvas').getContext('2d');
+  const texts = (el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() && n.parentElement.closest('data,h2') === (el.closest('h2') || null) ? 1 : 2) }); const a = []; let n; while ((n = w.nextNode())) a.push(n); return a; };
+  // baseline of the first / last line of el (a zero-size inline-block marker sits on the baseline), cap height and size of its font
+  const line = (el, last) => {
+    const ts = texts(el), n = last ? ts[ts.length - 1] : ts[0], mk = document.createElement('span');
+    mk.style.cssText = 'display:inline-block;width:0;height:0';
+    if (last) n.after(mk); else n.before(mk);
+    const base = mk.getBoundingClientRect().bottom; mk.remove();
+    const cs = getComputedStyle(n.parentElement), fs = parseFloat(cs.fontSize);
+    cv.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    return { base, fs, cap: cv.measureText('H').actualBoundingBoxAscent };
+  };
+  const gap = (a, b) => { const x = line(a, true), y = line(b, false); return ((y.base - y.cap) - (x.base + 0.22 * x.fs)) * PT; };
+  const sec = (k) => host.querySelector(`[data-section="${k}"]`);
+  const refs = sec('references').querySelectorAll('.pcv-ref');
+  const work = sec('work').querySelectorAll('.pcv-entry'), wp = work[0].querySelectorAll('.p-description > p');
+  const edu = sec('education').querySelector('.pcv-entry');
+  const para = {
+    'work p→p': gap(wp[0], wp[1]), 'reference p→p': gap(refs[0].children[0], refs[0].children[1]),
+    'reference text→attribution': gap(refs[0].children[1], refs[0].querySelector('footer')),
+    'education text→grade': gap(edu.querySelector('.p-description > p:not(.pcv-meta)'), edu.querySelector('.pcv-meta')),
+  };
+  const rows = (k) => sec(k).querySelectorAll('.pcv-rows > li');
+  const entry = {
+    'work entries': gap(work[0], work[1]), 'references': gap(refs[0], refs[1]),
+    'skill rows': gap(rows('skills')[0], rows('skills')[1]), 'language rows': gap(rows('languages')[0], rows('languages')[1]),
+    'interest rows': gap(rows('interests')[0], rows('interests')[1]),
+  };
+  const secs = [...host.querySelectorAll('.pcv-section')], rule = { above: {}, below: {} };
+  secs.forEach((s, i) => {
+    const kids = [...s.children].filter((c) => c.tagName !== 'H2');
+    if (i < secs.length - 1) { const x = line(kids[kids.length - 1], true); rule.above[s.dataset.section] = (secs[i + 1].getBoundingClientRect().top - (x.base + 0.22 * x.fs)) * PT; }
+    if (i) {
+      const top = Math.min(...[s.querySelector('h2'), kids[0]].map((el) => { const y = line(el, false); return y.base - y.cap; }));
+      rule.below[s.dataset.section] = (top - s.getBoundingClientRect().top - parseFloat(getComputedStyle(s).borderTopWidth)) * PT;
+    }
+  });
+  host.remove();
+  return { para, entry, rule };
+});
+const spread = (o) => { const v = Object.values(o); return Math.max(...v) - Math.min(...v); };
+const fmt = (o) => Object.entries(o).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ');
+console.log('\n== hResume optical rhythm (pt)\n  paragraphs: ' + fmt(rhythm.para) + '\n  entries: ' + fmt(rhythm.entry) + '\n  above rules: ' + fmt(rhythm.rule.above) + '\n  below rules: ' + fmt(rhythm.rule.below));
+check(Object.values(rhythm.para).every((v) => v > 6) && spread(rhythm.para) < 0.75, 'hResume: paragraph gaps (between paragraphs, before an attribution or a meta line) are real and the same everywhere: ' + fmt(rhythm.para));
+check(Object.values(rhythm.entry).every((v) => v > Math.max(...Object.values(rhythm.para)) + 2) && spread(rhythm.entry) < 1, 'hResume: the gap between entries (jobs, references, skill / language / interest rows) is the same everywhere, larger than a paragraph gap: ' + fmt(rhythm.entry));
+check(spread(rhythm.rule.above) < 0.75 && spread(rhythm.rule.below) < 0.75 && Object.keys(rhythm.rule.above).length > 8, 'hResume: every section rule has the same space above (from the last text, list or attribution) and below');
+
 // Validation of every generated file. In the browser (js/validate.js) always; with the reference validators when
 // configured (each optional, like PDFA_CHECK):
 //   JSONRESUME_VALIDATOR=<node_modules/resume-schema>   official JSON Resume validator (z-schema), schema v1.0.0
