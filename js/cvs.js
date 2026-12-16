@@ -5,6 +5,7 @@
  *           overrides, application, reviewed } (see createCV); primaryName 'name' | 'altName', nameSplit { name?, altName? }
  *           with a split of that name (js/names.js), 'none' or 'custom'
  *   nameSplit  the master's own choice of split per name (same shape), used by the master view and by CVs without one
+ *   embedData  the export choice of the whole document: false = PDF, Word and Markdown files carry no machine-readable data
  *   i18n    master text in other languages: { lang: { path: { text, from } } }; lang = a language + script key ("ja-jpan",
  *           see langOf), path as below, from = the master text the translation was made from (a plain string `text` is
  *           also accepted; it has no `from` and never goes stale). The master's own text is in its primary language (the
@@ -54,7 +55,7 @@
     documentDate: '', calendar: 'gregorian', jpOrder: 'chronological', blind: false, signature: true, signaturePlace: '' });
   const SETTING_KEYS = Object.keys(SETTING_DEFAULTS());
   /** meta.polyglotcv keys of a doc that are not settings. */
-  const DOC_KEYS = ['cvs', 'i18n', 'nameSplit', 'backup', 'backupSchemeAdded'];
+  const DOC_KEYS = ['cvs', 'i18n', 'nameSplit', 'embedData', 'backup', 'backupSchemeAdded'];
 
   /* ---------- ids ---------- */
   const B36 = '0123456789abcdefghijklmnopqrstuvwxyz';

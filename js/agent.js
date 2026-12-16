@@ -40,15 +40,20 @@
   const plain = (ws) => (ws || []).map((w) => (typeof w === 'string' ? { message: w } : w.path ? { message: w.message, path: w.path } : { message: w.message }));
   /** The active CV (or the master) with its internal ids: what format warnings need to name fields. */
   const withIds = () => C.materialize(PCV.app.doc, PCV.app.activeCv, { ids: true });
-  async function exportOne(id, layout) {
-    const app = PCV.app, model = app.model;
+  /** embed: do the pdf, docx and md files carry the machine-readable data (default: the person's choice in the app). */
+  async function exportOne(id, layout, embed) {
+    const app = PCV.app, model = app.model, attachments = typeof embed === 'boolean' ? embed : app.embed;
     if (id === 'pdf') {
-      const { bytes, warnings, pages } = await app.makePDF({ layout, compress: 'max' });
-      return { format: 'pdf', mime: 'application/pdf', pages, warnings: plain(warnings), base64: b64(bytes) };
+      const { bytes, warnings, pages } = await app.makePDF({ layout, compress: 'max', attachments });
+      return { format: 'pdf', mime: 'application/pdf', pages, embed: attachments, warnings: plain(warnings), base64: b64(bytes) };
     }
     if (id === 'docx') {
-      const { bytes, warnings } = await app.makeDOCX({ layout, compress: 'max' });
-      return { format: 'docx', mime: PCV.docx.mime, warnings: plain(warnings), base64: b64(bytes) };
+      const { bytes, warnings } = await app.makeDOCX({ layout, compress: 'max', attachments });
+      return { format: 'docx', mime: PCV.docx.mime, embed: attachments, warnings: plain(warnings), base64: b64(bytes) };
+    }
+    if (id === 'md') {
+      const { text } = app.makeMD({ layout, embed: attachments });
+      return { format: 'md', mime: PCV.markdown.mime, embed: attachments, text };
     }
     const f = PCV.formats[id]; if (!f || f.importOnly) throw new Error('Unknown format: ' + id);
     const text = f.export(model);
@@ -59,7 +64,7 @@
   const cvsOf = () => (PCV.app.doc.meta.polyglotcv.cvs || []);
 
   function tools() {
-    const fmtEnum = () => [...DATA_FORMATS(), 'pdf', 'docx'];
+    const fmtEnum = () => [...DATA_FORMATS(), 'pdf', 'docx', 'md'];
     return [
       {
         name: 'get_instructions', title: 'How to use Polyglot CV',
@@ -84,7 +89,7 @@
         description: 'Lists exportable data formats (id, label, file name, MIME type), import-only formats and PDF layouts.',
         inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true },
         execute: async () => ({
-          export: DATA_FORMATS().map((id) => ({ id, label: PCV.formats[id].label, filename: PCV.formats[id].filename, mime: PCV.formats[id].mime })).concat([{ id: 'pdf', label: 'PDF/A-3a + PDF/UA-1 (tagged) with every format attached', mime: 'application/pdf' }, { id: 'docx', label: 'Word document (.docx, ISO/IEC 29500) in the same layout, with every format as a Custom XML part', mime: PCV.docx.mime }]),
+          export: DATA_FORMATS().map((id) => ({ id, label: PCV.formats[id].label, filename: PCV.formats[id].filename, mime: PCV.formats[id].mime })).concat([{ id: 'pdf', label: 'PDF/A-3a + PDF/UA-1 (tagged) with every format attached', mime: 'application/pdf' }, { id: 'docx', label: 'Word document (.docx, ISO/IEC 29500) in the same layout, with every format as a Custom XML part', mime: PCV.docx.mime }, { id: 'md', label: 'Markdown (CommonMark + GFM) with the same content and order, every format in a fenced code block at the end', mime: PCV.markdown.mime }]),
           importOnly: Object.values(PCV.formats).filter((f) => f.importOnly).map((f) => ({ id: f.id, label: f.label })),
           layouts: LAYOUTS().map((id) => ({ id, label: PCV.layouts[id].label })),
         }),
@@ -128,13 +133,13 @@
       },
       {
         name: 'import_resume', title: 'Import a file',
-        description: 'Imports a resume from text (JSON Resume, Europass XML, HR Open JSON, schema.org JSON-LD, hResume HTML, a Polyglot CV backup) or base64 (PDF or ZIP made by this app, a Europass PDF, a LinkedIn data export ZIP) as the content of the master resume, like the app\'s "Use as master (keep my CVs)": the derived CVs, translations, the master\'s settings and the CV that is open are kept, and the file\'s language becomes the master\'s when the file names one. No CV is created (a backup\'s own CVs are not added): create_cv for that.',
+        description: 'Imports a resume from text (JSON Resume, Europass XML, HR Open JSON, schema.org JSON-LD, hResume HTML, a Markdown file made by this app with its data, a Polyglot CV backup) or base64 (PDF or ZIP made by this app, a Europass PDF, a LinkedIn data export ZIP) as the content of the master resume, like the app\'s "Use as master (keep my CVs)": the derived CVs, translations, the master\'s settings and the CV that is open are kept, and the file\'s language becomes the master\'s when the file names one. No CV is created (a backup\'s own CVs are not added): create_cv for that.',
         inputSchema: { type: 'object', properties: { text: { type: 'string' }, base64: { type: 'string' }, filename: { type: 'string' } } },
         annotations: { consequentialHint: true },
         execute: async ({ text, base64, filename }) => {
           let r;
           if (base64) { const bytes = U.b64ToBytes(base64); r = await PCV.app.importFile(filename || 'upload', bytes); }
-          else if (typeof text === 'string') r = PCV.app.importText(text, filename || '');
+          else if (typeof text === 'string') r = await PCV.app.importText(text, filename || '');
           else throw new Error('Give text or base64.');
           const s = U.isObj(r.model) && U.isObj(r.model.meta) && U.isObj(r.model.meta.polyglotcv) ? r.model.meta.polyglotcv : {};
           PCV.app.setMaster(r.backup ? C.migrate(r.model) : r.model, { locale: typeof s.locale === 'string' ? s.locale : undefined });
@@ -212,16 +217,17 @@
       {
         name: 'export_format', title: 'Export (returns the file)',
         description: 'Generates one format from the resume that is open (the master or the derived CV; a CV file holds only that CV) and returns it (text, or base64 for "pdf" and "docx"), with format warnings and the validation result. Does not download anything.',
-        inputSchema: { type: 'object', properties: { format: { type: 'string', description: 'A format id from list_formats, "pdf" or "docx"' }, layout: { type: 'string', description: 'Layout id (pdf and docx only)' } }, required: ['format'] },
+        inputSchema: { type: 'object', properties: { format: { type: 'string', description: 'A format id from list_formats, "pdf", "docx" or "md" (Markdown)' }, layout: { type: 'string', description: 'Layout id (pdf, docx and md only)' },
+          embed: { type: 'boolean', description: 'pdf, docx and md: true = with the five machine-readable files embedded, false = without (no attachments, parts, data blocks or end note); default: the person\'s choice in the app' } }, required: ['format'] },
         annotations: { readOnlyHint: true, untrustedContentHint: true },
-        execute: async ({ format, layout }) => { if (!fmtEnum().includes(format)) throw new Error('Unknown format: ' + format); return exportOne(format, layout); },
+        execute: async ({ format, layout, embed }) => { if (!fmtEnum().includes(format)) throw new Error('Unknown format: ' + format); return exportOne(format, layout, embed); },
       },
       {
         name: 'download', title: 'Download a file',
-        description: 'Saves a file to the user\'s device: one format, "pdf", "docx" (Word), or "zip" (PDF, Word document and every format).',
-        inputSchema: { type: 'object', properties: { format: { type: 'string' } }, required: ['format'] },
+        description: 'Saves a file to the user\'s device: one format, "pdf", "docx" (Word), "md" (Markdown), or "zip" (PDF, Word document, Markdown file and every format on its own).',
+        inputSchema: { type: 'object', properties: { format: { type: 'string' }, embed: { type: 'boolean', description: 'pdf, docx, md and the documents in the zip: with (true) or without (false) the machine-readable files; default: the person\'s choice in the app. The zip always holds the data files on their own.' } }, required: ['format'] },
         annotations: { consequentialHint: true },
-        execute: async ({ format }) => { await PCV.app.download(format); return { ok: true }; },
+        execute: async ({ format, embed }) => { await PCV.app.download(format, { embed }); return { ok: true }; },
       },
     ];
   }

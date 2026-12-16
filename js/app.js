@@ -187,8 +187,7 @@
       act('New CV for an application…', newCV),
       ...(cv ? [h('hr', { role: 'separator' }), h('div', { class: 'menu-group', role: 'presentation' }, 'This CV'),
         act('Duplicate', () => switchTo(C.duplicateCV(doc, cv.id))), act('Rename…', () => renameCV(cv)), act('Delete…', () => deleteCV(cv), 'danger')] : []));
-    $('#export-pdf span').textContent = `${layoutLabel(current().meta.polyglotcv.layout || 'default')} · PDF/A-3 with every format below embedded`;
-    $('#export-docx span').textContent = `${layoutLabel(current().meta.polyglotcv.layout || 'default')} · Word document with every format below embedded`;
+    if (panel && !panel.hidden) renderExport(); // (the CV's title and layout)
   }
 
   /* ---------- CVs: new, rename, delete ---------- */
@@ -265,7 +264,7 @@
    * adds to its warnings, and only while the content is unchanged. */
   async function makePDF(opts = {}) {
     const model = current(), snap = JSON.stringify(model);
-    const res = await PCV.pdf.build(C.materialize(doc, activeCv, { ids: true }), Object.assign({ data: model }, opts));
+    const res = await PCV.pdf.build(C.materialize(doc, activeCv, { ids: true }), Object.assign({ data: model, attachments: embedOn() }, opts));
     if (!opts.layout || opts.layout === (M.settings(model).layout || 'default')) { pdfWarnings = { snap, list: res.typesetWarnings }; renderWarnings(); }
     return res;
   }
@@ -293,14 +292,14 @@
   }
   async function renderPDF() {
     if (pdfBusy) { schedulePDF(500); return; }
-    const key = JSON.stringify(C.materialize(doc, activeCv, { ids: true })); // everything the PDF is made from
+    const key = JSON.stringify(C.materialize(doc, activeCv, { ids: true })) + embedOn(); // everything the PDF is made from
     if (key === pdf.key) { showPDF(); return; }
     pdfBusy = true; $('#pdf-status').textContent = 'Typesetting…';
     try {
       const { bytes, pages } = await makePDF({ compress: 'fast' });
       Object.assign(pdf, { key, bytes, n: pdf.n + 1, pages });
       labelPreview();
-      $('#pdf-status').textContent = `${pages} page${pages > 1 ? 's' : ''} · ${(bytes.length / 1024).toFixed(0)} KB · 5 data files embedded`;
+      $('#pdf-status').textContent = `${pages} page${pages > 1 ? 's' : ''} · ${(bytes.length / 1024).toFixed(0)} KB · ${embedOn() ? '5 data files embedded' : 'no data files embedded'}`;
       showPDF();
     } catch (e) { console.error(e); pdf.key = null; $('#pdf-status').textContent = 'PDF error: ' + e.message; }
     finally { pdfBusy = false; }
@@ -354,71 +353,155 @@
     const out = n.replace(/[^A-Za-z0-9 ._'-]+/g, ' ').trim().replace(/\s+/g, '-').slice(0, 60);
     return /[A-Za-z]/.test(out) ? out : 'resume';
   }
+  /* The machine-readable data inside the PDF, the Word document and the Markdown file (the five data files, the end note
+   * naming their standards) is the person's choice, kept with the document (meta.polyglotcv.embedData: false = leave it
+   * out; never in a CV's exports) and the same for every CV. The ZIP's own data files do not depend on it. */
+  const embedOn = () => doc.meta.polyglotcv.embedData !== false;
+  function setEmbed(on) {
+    if (on) delete doc.meta.polyglotcv.embedData; else doc.meta.polyglotcv.embedData = false;
+    save(); pdf.key = null; schedulePDF(300); renderExport();
+  }
+  const layoutOf = (engine) => { const id = current().meta.polyglotcv.layout; return engine[id] ? id : 'default'; };
+  const suffix = (id) => (id === 'default' ? '' : '-' + id);
   /** The exported PDF of the CV being viewed (in its layout, maximum compression) and its file name. */
-  async function exportedPDF() {
-    const id = PCV.layouts[current().meta.polyglotcv.layout] ? current().meta.polyglotcv.layout : 'default';
-    const { bytes } = await makePDF({ compress: 'max', layout: id });
-    return { bytes, name: fileBase() + (id === 'default' ? '' : '-' + id) + '.pdf' };
-  }
-  async function exportPDF() {
-    toast('Typesetting PDF…');
-    try { const { bytes, name } = await exportedPDF(); U.download(name, bytes, 'application/pdf'); await checkFiles(exportsOf(FORMAT_IDS)); }
-    catch (e) { console.error(e); toast('PDF failed: ' + e.message, 'error'); }
-  }
-  /** Devices that can share files (Web Share with files: phones, tablets, some desktops) get "Share PDF…". */
-  const canShareFiles = (() => { try { return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [new File([new Uint8Array(1)], 'resume.pdf', { type: 'application/pdf' })] })); } catch (e) { return false; } })();
-  async function sharePDF() {
-    toast('Typesetting PDF…');
-    let data;
-    try { const { bytes, name } = await exportedPDF(); data = { files: [new File([bytes], name, { type: 'application/pdf' })], title: M.displayName(current().basics) || 'Resume' }; }
-    catch (e) { console.error(e); toast('PDF failed: ' + e.message, 'error'); return; }
-    const share = async () => { try { await navigator.share(data); return true; } catch (e) { if (e.name === 'NotAllowedError') return false; if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message, 'error'); return true; } };
-    // Typesetting can outlast the tap that allows sharing: then one more tap shares the ready PDF.
-    if (!await share() && await ask({ id: 'share-ready', title: 'Your PDF is ready', text: data.files[0].name, buttons: [['share', 'Share PDF…', 'primary']] })) await share();
-    checkFiles(exportsOf(FORMAT_IDS));
+  async function exportedPDF(embed = embedOn()) {
+    const id = layoutOf(PCV.layouts);
+    const { bytes } = await makePDF({ compress: 'max', layout: id, attachments: embed });
+    return { bytes, name: fileBase() + suffix(id) + '.pdf' };
   }
   /** The Word document of the CV being viewed (in its layout, the same content and embedded files as the PDF) and its
    *  file name. */
-  async function exportedDOCX() {
-    const id = PCV.docxLayouts[current().meta.polyglotcv.layout] ? current().meta.polyglotcv.layout : 'default';
-    const { bytes } = await PCV.docx.build(C.materialize(doc, activeCv, { ids: true }), { data: current(), layout: id, compress: 'max' });
-    return { bytes, name: fileBase() + (id === 'default' ? '' : '-' + id) + '.docx' };
+  async function exportedDOCX(embed = embedOn()) {
+    const id = layoutOf(PCV.docxLayouts);
+    const { bytes } = await PCV.docx.build(C.materialize(doc, activeCv, { ids: true }), { data: current(), layout: id, compress: 'max', attachments: embed });
+    return { bytes, name: fileBase() + suffix(id) + '.docx' };
   }
-  async function exportDOCX() {
-    toast('Writing the Word document…');
-    try { const { bytes, name } = await exportedDOCX(); U.download(name, bytes, PCV.docx.mime); await checkFiles(exportsOf(FORMAT_IDS)); }
-    catch (e) { console.error(e); toast('Word export failed: ' + e.message, 'error'); }
+  /** The Markdown file of the CV being viewed (its layout's content and order; the data files at the end unless left out). */
+  function exportedMD(embed = embedOn()) {
+    const { text, layout } = PCV.markdown.build(current(), { embed });
+    return { text, name: fileBase() + suffix(layout) + '.md' };
   }
-  async function exportZip() {
-    toast('Preparing all formats…');
-    try {
-      const files = FORMAT_IDS.map((id) => ({ name: PCV.formats[id].filename, data: PCV.formats[id].export(current()) }));
-      const texts = Object.fromEntries(FORMAT_IDS.map((id, i) => [id, files[i].data]));
-      const { bytes } = await makePDF({ compress: 'max' });
-      const word = await exportedDOCX();
-      files.unshift({ name: fileBase() + '.pdf', data: bytes }, { name: fileBase() + '.docx', data: word.bytes });
-      await window.zopfli.ready;
-      U.download(fileBase() + '-resume.zip', U.zip(files, { deflate: (d) => window.zopfli.deflateRawSync(d), comment: `${PCV.GENERATOR} — ${files.length} files` }), 'application/zip');
-      await checkFiles(texts);
-    } catch (e) { console.error(e); toast('Export failed: ' + e.message, 'error'); }
+  /** Everything as one ZIP: the PDF, the Word document and the Markdown file (with or without their embedded data, as
+   *  chosen), plus each data file on its own (always). */
+  async function exportedZip(embed = embedOn()) {
+    const files = FORMAT_IDS.map((id) => ({ name: PCV.formats[id].filename, data: PCV.formats[id].export(current()) }));
+    const texts = Object.fromEntries(FORMAT_IDS.map((id, i) => [id, files[i].data]));
+    const pdfFile = await exportedPDF(embed), word = await exportedDOCX(embed), md = exportedMD(embed);
+    files.unshift({ name: pdfFile.name, data: pdfFile.bytes }, { name: word.name, data: word.bytes }, { name: md.name, data: md.text });
+    await window.zopfli.ready;
+    const blob = U.zip(files, { deflate: (d) => window.zopfli.deflateRawSync(d), comment: `${PCV.GENERATOR} — ${files.length} files` });
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), name: fileBase() + '-resume.zip', texts };
   }
-  const downloadFormat = (id) => { const f = PCV.formats[id], text = f.export(current()); U.download(fileBase() + '-' + f.filename, text, f.mime + ';charset=utf-8'); return checkFiles({ [id]: text }); };
+
+  /** Every package the Export panel offers: id, name, what it is, MIME type, extension; make(embed) → { data, name, texts? }
+   *  (data: bytes or text). `embeds`: carries the machine-readable data unless left out. */
+  const PACKAGES = [
+    { id: 'pdf', name: 'PDF', mime: 'application/pdf', ext: '.pdf', embeds: true, busy: 'Typesetting PDF…', make: async (e) => { const r = await exportedPDF(e); return { data: r.bytes, name: r.name }; } },
+    { id: 'docx', name: 'Word', mime: PCV.docx.mime, ext: '.docx', embeds: true, busy: 'Writing the Word document…', make: async (e) => { const r = await exportedDOCX(e); return { data: r.bytes, name: r.name }; } },
+    { id: 'md', name: 'Markdown', mime: PCV.markdown.mime, ext: '.md', embeds: true, text: true, make: async (e) => { const r = exportedMD(e); return { data: r.text, name: r.name }; } },
+    { id: 'zip', name: 'All files', mime: 'application/zip', ext: '.zip', busy: 'Preparing all files…', make: async (e) => { const r = await exportedZip(e); return { data: r.bytes, name: r.name, texts: r.texts }; } },
+    ...FORMAT_IDS.map((id) => ({ id, name: id === 'hresume' ? 'Web page (hResume)' : PCV.formats[id].label, mime: PCV.formats[id].mime, ext: '.' + PCV.formats[id].filename.split('.').pop(), text: true, data: true,
+      make: async () => { const text = PCV.formats[id].export(current()); return { data: text, name: fileBase() + '-' + PCV.formats[id].filename, texts: { [id]: text } }; } })),
+  ];
+  const pkg = (id) => PACKAGES.find((p) => p.id === id);
+  const mimeOf = (p) => (p.text ? p.mime + ';charset=utf-8' : p.mime);
+  /** How a package can be shared on this device: 'file' (Web Share with files of its type), 'text' (its text, where
+   *  only text can be shared: phones that refuse .md or .json files), or null. */
+  function shareMode(p) {
+    if (!navigator.share) return null;
+    try { if (navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'resume' + p.ext, { type: p.mime })] })) return 'file'; } catch (e) { /* no file sharing */ }
+    try { if (p.text && (!navigator.canShare || navigator.canShare({ text: 'resume', title: 'resume' }))) return 'text'; } catch (e) { /* no sharing */ }
+    return null;
+  }
+  /** Downloads (how: 'download') or shares (how: 'share') a package of the CV being viewed; embed: whether the PDF, Word
+   *  and Markdown files carry the machine-readable data (default: the person's choice). */
+  async function deliver(id, how = 'download', embed = embedOn()) {
+    const p = pkg(id);
+    if (!p) throw new Error('Unknown format: ' + id);
+    if (p.busy) toast(p.busy);
+    let file;
+    try { file = await p.make(embed); }
+    catch (e) { console.error(e); toast(`${p.name} failed: ${e.message}`, 'error'); return; }
+    if (how === 'share') await shareFile(p, file);
+    else U.download(file.name, file.data, mimeOf(p));
+    await checkFiles(file.texts || exportsOf(FORMAT_IDS), how === 'share');
+  }
+  async function shareFile(p, file) {
+    const title = M.displayName(current().basics) || 'Resume';
+    const data = shareMode(p) === 'file' ? { files: [new File([file.data], file.name, { type: p.mime })], title } : { text: file.data, title };
+    const share = async () => { try { await navigator.share(data); return true; } catch (e) { if (e.name === 'NotAllowedError') return false; if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message, 'error'); return true; } };
+    // Making the file can outlast the tap that allows sharing: then one more tap shares the ready file.
+    if (!await share() && await ask({ id: 'share-ready', title: `Your ${p.name} file is ready`, text: file.name, buttons: [['share', `Share ${p.name}`, 'primary']] })) await share();
+  }
+  const downloadFormat = (id) => deliver(id, 'download');
+
+  /* ---------- the Export panel: every package with Download (and Share where the device can share it), and the choice
+   * of machine-readable data. A non-modal dialog under the Export button (a sheet on phones); Tab, arrow keys, Escape. */
+  const panel = $('#export-panel'), exportBtn = $('#export-btn');
+  let dataOpen = false;
+  function renderExport() {
+    if (!panel) return;
+    const keep = document.activeElement && panel.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    const embed = embedOn(), layout = layoutLabel(layoutOf(PCV.layouts));
+    const cv = activeRecord(), title = cv ? cv.title : 'Master CV';
+    const inside = embed ? '5 data files inside' : 'no data inside';
+    const detail = { pdf: `${layout} layout, ${inside}`, docx: `${layout} layout, ${inside}`, md: `Plain text, ${embed ? '5 data files at the end' : 'no data inside'}`,
+      zip: embed ? 'PDF, Word, Markdown and the 5 data files' : 'PDF, Word and Markdown without data, and the 5 data files on their own' };
+    const row = (p) => {
+      const mode = shareMode(p), did = 'export-d-' + p.id;
+      return h('li', { class: 'pkg', 'data-pkg': p.id },
+        h('div', { class: 'pkg-text' }, h('span', { class: 'pkg-name' }, p.name, h('span', { class: 'pkg-ext' }, p.ext)), h('span', { class: 'pkg-detail', id: did }, detail[p.id] || PCV.formats[p.id].filename)),
+        h('div', { class: 'pkg-actions' },
+          mode ? h('button', { type: 'button', class: 'btn ghost pkg-share', 'data-key': 'share-' + p.id, id: 'export-share-' + p.id, 'aria-label': mode === 'file' ? `Share ${p.name}` : `Share ${p.name} as text`, 'aria-describedby': did, onclick: () => { closeExport(true); deliver(p.id, 'share'); } }, mode === 'file' ? 'Share' : 'Share text') : null,
+          h('button', { type: 'button', class: 'btn pkg-download', 'data-key': 'download-' + p.id, id: 'export-' + p.id, 'aria-label': `Download ${p.name}`, 'aria-describedby': did, onclick: () => { closeExport(true); deliver(p.id, 'download'); } }, 'Download')));
+    };
+    const docs = PACKAGES.filter((p) => p.embeds), data = PACKAGES.filter((p) => p.data);
+    const toggle = h('input', { type: 'checkbox', role: 'switch', id: 'export-embed', 'data-key': 'embed', checked: embed, 'aria-describedby': 'export-embed-note', onchange: (e) => setEmbed(e.target.checked) });
+    panel.replaceChildren(
+      h('div', { class: 'export-head' }, h('h2', { id: 'export-title' }, 'Export ', h('span', { class: 'export-cv' }, `“${title}”`)),
+        h('button', { type: 'button', class: 'icon export-close', 'data-key': 'close', 'aria-label': 'Close', onclick: () => closeExport(true) }, '✕')),
+      h('section', { class: 'export-docs', 'aria-labelledby': 'export-docs-h' },
+        h('h3', { id: 'export-docs-h', class: 'export-group' }, 'Documents'),
+        h('ul', { class: 'pkgs' }, docs.map(row)),
+        h('label', { class: 'embed', for: 'export-embed' }, toggle, h('span', { class: 'embed-text' }, h('b', null, 'Include machine-readable data'),
+          h('span', { id: 'export-embed-note' }, 'JSON Resume, Europass, HR Open, schema.org and hResume inside the PDF, Word and Markdown files, so they can be imported again without loss. Applies to every CV.')))),
+      h('section', { class: 'export-all', 'aria-labelledby': 'export-all-h' },
+        h('h3', { id: 'export-all-h', class: 'export-group' }, 'Everything'),
+        h('ul', { class: 'pkgs' }, row(pkg('zip')))),
+      h('section', { class: 'export-data' },
+        h('h3', { class: 'export-group' }, h('button', { type: 'button', class: 'export-more', id: 'export-data-btn', 'data-key': 'data', 'aria-expanded': String(dataOpen), 'aria-controls': 'export-data',
+          onclick: () => { dataOpen = !dataOpen; renderExport(); } }, h('span', { class: 'caret', 'aria-hidden': 'true' }), 'Data files', h('span', { class: 'export-count' }, ` (${data.length})`))),
+        h('ul', { class: 'pkgs', id: 'export-data', hidden: !dataOpen }, data.map(row))));
+    const back = keep && panel.querySelector(`[data-key="${keep}"]`);
+    if (back) back.focus();
+  }
+  const exportOpen = () => !panel.hidden;
+  function openExport() {
+    closeMenus(false);
+    renderExport();
+    panel.hidden = false; exportBtn.setAttribute('aria-expanded', 'true');
+    (panel.querySelector('.pkg-download') || panel).focus();
+  }
+  function closeExport(refocus) {
+    if (!panel || panel.hidden) return;
+    panel.hidden = true; exportBtn.setAttribute('aria-expanded', 'false');
+    if (refocus) exportBtn.focus();
+  }
+  exportBtn.addEventListener('click', (e) => { e.stopPropagation(); if (exportOpen()) closeExport(false); else openExport(); });
+  exportBtn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); openExport(); } });
+  panel.addEventListener('click', (e) => e.stopPropagation());
+  panel.addEventListener('keydown', (e) => {
+    const all = [...panel.querySelectorAll('button, input')].filter((x) => !x.closest('[hidden]'));
+    const i = all.indexOf(document.activeElement);
+    const go = (j) => { e.preventDefault(); all[(j + all.length) % all.length].focus(); };
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeExport(true); }
+    else if (e.key === 'ArrowDown') go(i + 1); else if (e.key === 'ArrowUp') go(i - 1);
+    else if (e.key === 'Home') go(0); else if (e.key === 'End') go(-1);
+  });
+  // a non-modal dialog: leaving it (Tab past its end, a click elsewhere) closes it
+  panel.addEventListener('focusout', (e) => { if (e.relatedTarget && !panel.contains(e.relatedTarget) && e.relatedTarget !== exportBtn) closeExport(false); });
+
   const item = (title, detail, run, id) => h('button', { type: 'button', role: 'menuitem', tabindex: '-1', id, onclick: () => { closeMenus(true); run(); } }, h('b', null, title), h('span', null, detail));
-  const dataMenu = h('div', { id: 'export-data', class: 'submenu', role: 'menu', 'aria-label': 'Data only', hidden: true },
-    FORMAT_IDS.map((id) => item(PCV.formats[id].label, PCV.formats[id].filename, () => downloadFormat(id))));
-  const dataBtn = h('button', { type: 'button', role: 'menuitem', tabindex: '-1', id: 'export-data-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'export-data',
-    onclick: () => openSubmenu(dataMenu.hidden) }, h('b', null, 'Data only'), h('span', null, 'One standard format, as its own file ▸'));
-  function openSubmenu(open, focus) {
-    dataMenu.hidden = !open; dataBtn.setAttribute('aria-expanded', String(open));
-    if (open && focus) dataMenu.querySelector('[role=menuitem]').focus();
-  }
-  $('#export-menu').append(
-    item('PDF', '', exportPDF, 'export-pdf'),
-    item('Word (.docx)', '', exportDOCX, 'export-docx'),
-    ...(canShareFiles ? [item('Share PDF…', 'Send the PDF to an app: mail, messages, cloud storage', sharePDF, 'export-share')] : []),
-    item('Everything (.zip)', 'The PDF and the Word document plus each format below as its own file', exportZip, 'export-zip'),
-    dataBtn, dataMenu,
-  );
 
   /* ---------- ⋯: import, backup, samples, source, about ---------- */
   $('#more-menu').append(
@@ -513,7 +596,7 @@
     return importText(U.dec(bytes).replace(/^﻿/, ''), name);
   }
   async function importFrom(files, container) {
-    const rank = (f) => { const base = f.name.split('/').pop(); const i = PREFER.indexOf(base); return i < 0 ? (/\.pdf$/i.test(base) ? 50 : /\.docx$/i.test(base) ? 51 : 99) : i; };
+    const rank = (f) => { const base = f.name.split('/').pop(); const i = PREFER.indexOf(base); return i < 0 ? (/\.pdf$/i.test(base) ? 50 : /\.docx$/i.test(base) ? 51 : /\.(md|markdown)$/i.test(base) ? 52 : 99) : i; };
     const sorted = files.slice().sort((a, b) => rank(a) - rank(b));
     for (const f of sorted) {
       try { const r = await importFile(f.name, f.data); return Object.assign({}, r, { source: `${r.source} (from ${container}: ${f.name})` }); }
@@ -526,13 +609,22 @@
     let json = null;
     try { json = JSON.parse(text); } catch (e) { /* not JSON */ }
     if (json && C.isBackup(json)) return { model: json, source: 'Polyglot CV backup', backup: true };
+    if (!json && PCV.markdown.detect(text, name)) return importMarkdown(text);
     const order = json ? ['jsonld', 'hropen', 'jsonresume'] : /^\s*(<\?xml|<(\w+:)?Candidate)/.test(text) ? ['europass', 'hresume'] : ['hresume', 'europass'];
     for (const id of order) {
       const f = PCV.formats[id];
       if (f.detect(text, json)) return { model: f.import(text, json), source: f.label };
     }
     if (json) return { model: PCV.formats.jsonresume.import(text, json), source: 'JSON (treated as JSON Resume)' };
-    throw new Error(`Unrecognised file${name ? ' “' + name + '”' : ''}. Supported: JSON Resume, Europass XML, HR Open JSON, JSON-LD, hResume HTML, PDF/DOCX/ZIP exported by this app.`);
+    throw new Error(`Unrecognised file${name ? ' “' + name + '”' : ''}. Supported: JSON Resume, Europass XML, HR Open JSON, JSON-LD, hResume HTML, PDF/DOCX/Markdown/ZIP exported by this app.`);
+  }
+  /** A Markdown file: the data files it carries in fenced code blocks (ours: lossless from resume.json). Its text is not
+   *  read: a CV cannot be told apart from any other text there. */
+  async function importMarkdown(text) {
+    const files = PCV.markdown.extract(text);
+    if (!files.length) throw new Error('This Markdown file carries no embedded resume data. (Only Markdown files exported by this app with “Include machine-readable data” on can be imported; to use another file, copy its text into the form.)');
+    const r = await importFrom(files.map((f) => ({ name: f.name, data: U.enc(f.data) })), 'Markdown');
+    return Object.assign(r, { notices: (r.notices || []).concat('Read from the data at the end of the Markdown file; changes made to its text are not imported.') });
   }
   async function doImport(file) {
     let r;
@@ -559,7 +651,7 @@
       if (how === 'master') { const x = C.useAsMaster(doc, r.model); doc = x.doc; switchTo(x.cvId || activeCv); }
       else if (how === 'cv') switchTo(C.addAsCV(doc, r.model, { title: 'Imported · ' + name }));
       else replaceAll(r.model, true);
-      toast('Imported from ' + r.source + (/JSON Resume|PDF|DOCX|ZIP/.test(r.source) ? '' : ' — check the result: other formats carry less detail than JSON Resume.') + (r.notices || []).map((n) => ' ' + n).join(''));
+      toast('Imported from ' + r.source + (/JSON Resume|PDF|DOCX|ZIP|Markdown/.test(r.source) ? '' : ' — check the result: other formats carry less detail than JSON Resume.') + (r.notices || []).map((n) => ' ' + n).join(''));
     } catch (e) { console.error(e); toast(e.message, 'error'); }
   }
   $('#import-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) doImport(f); e.target.value = ''; });
@@ -569,13 +661,12 @@
 
   /* ---------- menus (button + role=menu list; click, Escape, arrow keys, outside click; one submenu level) ---------- */
   function closeMenus(refocus) {
-    openSubmenu(false);
     document.querySelectorAll('.menu > button[aria-expanded="true"]').forEach((b) => { b.setAttribute('aria-expanded', 'false'); if (refocus) b.focus(); });
   }
   document.querySelectorAll('.menu').forEach((menu) => {
     const btn = menu.querySelector(':scope > button'), list = menu.querySelector('.menu-list');
     const items = () => [...list.querySelectorAll('[role^=menuitem]')].filter((x) => !x.closest('[hidden]'));
-    const open = (focusIdx) => { closeMenus(false); btn.setAttribute('aria-expanded', 'true'); if (focusIdx != null) items().at(focusIdx).focus(); };
+    const open = (focusIdx) => { closeMenus(false); closeExport(false); btn.setAttribute('aria-expanded', 'true'); if (focusIdx != null) items().at(focusIdx).focus(); };
     btn.addEventListener('click', (e) => { e.stopPropagation(); if (btn.getAttribute('aria-expanded') === 'true') closeMenus(false); else open(); });
     btn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); open(e.key === 'ArrowDown' ? 0 : -1); } });
     list.addEventListener('click', (e) => e.stopPropagation());
@@ -584,14 +675,12 @@
       const go = (j) => { e.preventDefault(); all[(j + all.length) % all.length].focus(); };
       if (e.key === 'ArrowDown') go(i + 1); else if (e.key === 'ArrowUp') go(i - 1);
       else if (e.key === 'Home') go(0); else if (e.key === 'End') go(-1);
-      else if (e.key === 'ArrowRight' && document.activeElement === dataBtn) { e.preventDefault(); openSubmenu(true, true); }
-      else if (e.key === 'ArrowLeft' && dataMenu.contains(document.activeElement)) { e.preventDefault(); openSubmenu(false); dataBtn.focus(); }
       else if (e.key === 'Escape') { e.preventDefault(); closeMenus(true); }
       else if (e.key === 'Tab') closeMenus(false);
     });
   });
-  document.addEventListener('click', () => closeMenus(false));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeMenus(true); });
+  document.addEventListener('click', () => { closeMenus(false); closeExport(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { if (exportOpen()) closeExport(true); else closeMenus(true); } });
 
   /* ---------- installed app: offline cache, files opened with the app, files shared to it ---------- */
   if (/^https?:$/.test(location.protocol) && 'serviceWorker' in navigator) {
@@ -686,9 +775,16 @@
     switchTo, refresh: () => { C.ensureIds(doc); refreshAll(); },
     importFile, importText, makePDF,
     /** The Word document of the CV being viewed (opts: { layout, compress }): { bytes, warnings }. */
-    makeDOCX: (opts = {}) => PCV.docx.build(C.materialize(doc, activeCv, { ids: true }), Object.assign({ data: current() }, opts)),
+    makeDOCX: (opts = {}) => PCV.docx.build(C.materialize(doc, activeCv, { ids: true }), Object.assign({ data: current(), attachments: embedOn() }, opts)),
     /** The latest preview PDF of the CV being viewed: { n: how many were built so far, bytes }. */
     get previewPDF() { return { n: pdf.n, bytes: pdf.bytes }; },
-    download: async (fmt) => (fmt === 'pdf' ? exportPDF() : fmt === 'docx' ? exportDOCX() : fmt === 'zip' ? exportZip() : PCV.formats[fmt] && !PCV.formats[fmt].importOnly ? downloadFormat(fmt) : Promise.reject(new Error('Unknown format: ' + fmt))),
+    /** The Markdown file of the CV being viewed (opts: { layout, embed }): { text, layout }. */
+    makeMD: (opts = {}) => PCV.markdown.build(current(), Object.assign({ embed: embedOn() }, opts)),
+    /** Saves a file of the CV being viewed: 'pdf', 'docx', 'md', 'zip' or a data format id; opts.embed: whether the PDF,
+     *  Word and Markdown files carry the machine-readable data (default: the person's choice, `embed`). */
+    download: async (fmt, opts = {}) => (pkg(fmt) ? deliver(fmt, 'download', typeof opts.embed === 'boolean' ? opts.embed : embedOn()) : Promise.reject(new Error('Unknown format: ' + fmt))),
+    /** The person's choice: do the PDF, Word and Markdown files carry the machine-readable data? */
+    get embed() { return embedOn(); },
+    set embed(on) { setEmbed(!!on); },
   };
 })();

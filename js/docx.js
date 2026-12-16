@@ -597,7 +597,8 @@
     return { xml: HEAD + `<pcv:file xmlns:pcv="${FILE_NS}" name="${X(f.name)}" mime="${X(f.mime)}" standard="${X(f.description)}" relationship="${X(f.relationship)}" generator="${X(PCV.GENERATOR)}">${cdata(f.data)}</pcv:file>`, ns: FILE_NS };
   }
 
-  /** opts: { layout, data (the model whose files are embedded; default `model`), compress: 'max' | default }.
+  /** opts: { layout, data (the model whose files are embedded; default `model`), attachments (false: no Custom XML parts and
+   *  no end note), compress: 'max' | default }.
    *  → { bytes, warnings: [{ message, path? }] } */
   async function build(model, opts = {}) {
     const m = U.clean(withoutEmpty(model));
@@ -720,9 +721,9 @@
     /* metadata: title, creator, language, generator */
     const b = m.basics || {}, nameText = M.displayName(b);
     const title = [nameText, b.label].filter(Boolean).join(' — ') || 'Resume';
-    const keywords = ['resume', 'CV', 'JSON Resume', 'Europass', 'HR Open', 'hResume', ...(m.skills || []).map((k) => k.name).filter(Boolean)];
+    const keywords = ['resume', 'CV', ...(files.length ? ['JSON Resume', 'Europass', 'HR Open', 'hResume'] : []), ...(m.skills || []).map((k) => k.name).filter(Boolean)];
     const now = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace(/\.\d+Z$/, 'Z');
-    add('docProps/core.xml', HEAD + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${X(title)}</dc:title><dc:subject>${X(b.summary ? b.summary.slice(0, 500) : 'Curriculum vitae')}</dc:subject>${nameText ? `<dc:creator>${X(nameText)}</dc:creator>` : ''}<cp:keywords>${X(keywords.join(', '))}</cp:keywords><dc:description>${X(PCV.GENERATOR + ': ' + files.map((f) => f.standard).join(', '))}</dc:description>${docLang ? `<dc:language>${X(docLang)}</dc:language>` : ''}<cp:lastModifiedBy>${X(PCV.GENERATOR)}</cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`);
+    add('docProps/core.xml', HEAD + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${X(title)}</dc:title><dc:subject>${X(b.summary ? b.summary.slice(0, 500) : 'Curriculum vitae')}</dc:subject>${nameText ? `<dc:creator>${X(nameText)}</dc:creator>` : ''}<cp:keywords>${X(keywords.join(', '))}</cp:keywords><dc:description>${X(PCV.GENERATOR + (files.length ? ': ' + files.map((f) => f.standard).join(', ') : ''))}</dc:description>${docLang ? `<dc:language>${X(docLang)}</dc:language>` : ''}<cp:lastModifiedBy>${X(PCV.GENERATOR)}</cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`);
     add('docProps/app.xml', HEAD + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>${X(PCV.GENERATOR)}</Application><DocSecurity>0</DocSecurity></Properties>`);
     const props = [['Generator', PCV.GENERATOR], ['PolyglotCV.Layout', layoutId], ...items.map(({ n, f }) => [`PolyglotCV.File.${n}`, `customXml/item${n}.xml: ${f.name} (${f.mime}; ${f.description})`])];
     add('docProps/custom.xml', HEAD + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">${props.map(([k, v], i) => `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${i + 2}" name="${X(k)}"><vt:lpwstr>${X(v)}</vt:lpwstr></property>`).join('')}</Properties>`);

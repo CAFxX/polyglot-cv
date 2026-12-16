@@ -2281,6 +2281,66 @@ test('characters XML cannot hold (\v, \f, other C0 controls, lone surrogates) ar
   assert(back.find((f) => f.name === 'resume.json').data.includes('Linebreak andform feed and  lone'), 'the text without them');
 });
 
+/* ---------- Markdown (js/markdown.js) ---------- */
+test('markdown: escaping keeps every Markdown-significant character literal, and only where it would mean something', () => {
+  const md = PCV.markdown, one = (t, o) => { const d = md.build({ basics: { name: t }, meta: { polyglotcv: { locale: 'en' } } }, { embed: false }).text; return d.split('\n')[0]; };
+  eq(one('Plain name'), '# Plain name');
+  eq(one('*a* _b_ `c` ~d~ $e$'), '# \\*a\\* \\_b\\_ \\`c\\` \\~d\\~ \\$e\\$', 'pairs are escaped');
+  eq(one('C++, R&D, 50 % – $90,000 snake_case'), '# C++, R&D, 50 % – $90,000 snake_case', 'a lone pair character stays as it is');
+  eq(one('<b> [x](y) a | b &amp; #tag C# x #'), '# \\<b> \\[x\\](y) a | b \\&amp; \\#tag C# x \\#', 'HTML, links, references, tags and closing #');
+  eq(one('Acme [UK] (Ltd)'), '# Acme [UK] (Ltd)', 'brackets that cannot make a link');
+  eq(md.esc('[ ] task'), '\ufdd5 \ufdd6 task'); eq(md.build({ basics: { name: 'x', summary: '[ ] task [x] done' }, meta: { polyglotcv: { locale: 'en' } } }, { embed: false }).text.split('\n')[4], '\\[ \\] task \\[x\\] done', 'a task box at the start of a line');
+  eq(one('see [//] and [a]: b'), '# see \\[//\\] and \\[a\\]: b', 'a reference to the generator line, a definition');
+  eq(one('==m== %%c%% :smile:'), '# \\=\\=m\\=\\= \\%\\%c\\%\\% \\:smile:', 'Obsidian highlights and comments, emoji shortcodes');
+  eq(md.esc('- item'), '\\- item'); eq(md.esc('+ item'), '\\+ item'); eq(md.esc('> q'), '\\> q'); eq(md.esc('1. one'), '1\\. one'); eq(md.esc('2) two'), '2\\) two');
+  eq(md.esc('+44 20'), '+44 20', 'not a list marker'); eq(md.esc('2021.'), '2021\\.'); eq(md.esc('==='), '\\=\\==', 'no setext underline, no highlight'); eq(md.esc('    code'), 'code', 'leading spaces dropped');
+  eq(md.esc('a\\b \\* end\\'), 'a\\b \\\\﷐ end\\\\', 'a backslash before punctuation or at the end is escaped');
+  eq(md.esc('line\nbreak\ttab'), 'line break tab');
+  eq(md.esc('a﷐b'), 'ab', 'noncharacters are dropped');
+});
+test('markdown: a fenced code block is longer than any backtick run inside, and extract() reads every block back exactly', () => {
+  const md = PCV.markdown;
+  for (const t of ['plain', 'a ` b', '```', 'x\n````\ny', '`'.repeat(9) + '\n```json resume.json\n``````````']) {
+    const f = md.fence(t, 'json resume.json'), fence = f.split('\n')[0].match(/^`+/)[0];
+    assert(fence.length >= 3 && !(t.match(/`+/g) || []).some((r) => r.length >= fence.length), 'fence longer than every run: ' + JSON.stringify(t));
+    eq(md.extract('# CV\n\n' + f + '\n')[0], { name: 'resume.json', data: t });
+  }
+  eq(md.extract('```json resume.json\n{}\n```\n'.replace(/\n/g, '\r\n'))[0].data, '{}', 'CRLF files read too');
+  eq(md.extract('```json resume.json\n{} never closed\n'), [], 'an unclosed block is not data');
+  eq(md.extract('```json\n{}\n```\n'), [], 'a block that names no file is not data');
+});
+test('markdown: the data at the end are the five files the PDF attaches; without them, nothing but the CV', () => {
+  const md = PCV.markdown, m = PCV.model.sample('all'), T = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, '').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, '');
+  const withData = md.build(m), without = md.build(m, { embed: false });
+  eq(T(md.extract(withData.text)), T(PCV.pdf.attachmentsFor(m).map((f) => ({ name: f.name, data: f.data }))));
+  eq(withData.files, ['resume.json', 'attachment.xml', 'hr-open-candidate.json', 'schema-org-person.jsonld', 'hresume.html']);
+  assert(withData.text.startsWith(without.text.trimEnd() + '\n\n* * *\n\n'), 'the same CV, then a thematic break');
+  assert(!/```|\[\/\/\]|\* \* \*/.test(without.text) && md.extract(without.text).length === 0 && without.files.length === 0, 'no data, no end note, no generator line');
+  assert(/\n\[\/\/\]: # "Polyglot CV [^"]+"\n$/.test(withData.text), 'the generator as a link reference definition at the very end');
+  assert(!/\r/.test(withData.text) && withData.text.endsWith('\n'), 'LF line ends, a final newline');
+});
+test('markdown: every layout renders the same sections as its PDF, in its order, and the national forms in their own words', () => {
+  const md = PCV.markdown, heads = (t) => t.split('\n* * *\n')[0].split('\n').filter((l) => /^#{1,4} /.test(l));
+  eq(md.layouts.slice().sort(), Object.keys(PCV.layouts).sort(), 'one Markdown rendering per PDF layout');
+  const en = PCV.model.sample('en'), L = PCV.i18n.labels(en), s = PCV.model.settings(en);
+  const h2 = heads(md.build(en).text).filter((l) => /^## /.test(l)).map((l) => l.slice(3));
+  eq(h2, s.order.filter((k) => !(s.hidden || []).includes(k) && (k === 'summary' ? en.basics.summary : (en[k] || []).length)).map((k) => L[k]), 'default: the CV’s section order');
+  const ja = PCV.model.sample('ja'), jh = heads(md.build(ja, { layout: 'jp-rirekisho' }).text);
+  eq(jh.slice(0, 3), ['# 履歴書', '## 学歴・職歴', '## 免許・資格']);
+  assert(/\| 年 \| 月 \| 学歴・職歴 \|/.test(md.build(ja, { layout: 'jp-rirekisho' }).text), '履歴書: the year | month | text table');
+  eq(heads(md.build(PCV.model.sample('de'), { layout: 'de-lebenslauf' }).text)[0], '# Lebenslauf');
+  eq(heads(md.build(PCV.model.sample('ko'), { layout: 'kr-standard' }).text)[0], '# 응시원서[이력서 포함]', '이력서: the form’s title (brackets that make no link stay as they are)');
+});
+test('embedData: the export choice is kept with the document (backups too) and never in a CV export', () => {
+  const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en'));
+  doc.meta.polyglotcv.embedData = false;
+  const id = C.createCV(doc, { layout: 'default', locale: 'en' });
+  assert(!('embedData' in C.materialize(doc, null).meta.polyglotcv) && !('embedData' in C.materialize(doc, id).meta.polyglotcv), 'not in the master’s or a CV’s export');
+  eq(C.migrate(JSON.parse(C.backup(doc))).meta.polyglotcv.embedData, false, 'a backup keeps it');
+  C.setMasterContent(doc, PCV.model.sample('de'), { settings: PCV.model.sample('de').meta.polyglotcv });
+  eq(doc.meta.polyglotcv.embedData, false, 'replacing the master’s content keeps it');
+});
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => {

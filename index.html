@@ -30,11 +30,11 @@
     <button id="more-btn" class="btn ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More: import, backup, samples, source, about" title="Import, backup, samples, source, about">⋯</button>
     <div id="more-menu" class="menu-list" role="menu" aria-label="More"></div>
   </div>
-  <div class="menu">
-    <button id="export-btn" class="btn primary" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu">Export <span aria-hidden="true">▾</span></button>
-    <div id="export-menu" class="menu-list" role="menu" aria-label="Export"></div>
+  <div class="export-wrap">
+    <button id="export-btn" class="btn primary" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="export-panel">Export <span aria-hidden="true">▾</span></button>
+    <div id="export-panel" class="export-panel" role="dialog" aria-labelledby="export-title" hidden></div>
   </div>
-  <input id="import-input" type="file" hidden accept=".json,.jsonld,.xml,.html,.htm,.pdf,.docx,.zip,application/json,application/ld+json,application/xml,text/xml,text/html,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip">
+  <input id="import-input" type="file" hidden accept=".json,.jsonld,.xml,.html,.htm,.md,.markdown,.pdf,.docx,.zip,application/json,application/ld+json,application/xml,text/xml,text/html,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip,text/markdown">
 </header>
 <div class="editing-bar">
   <span id="editing-title" class="editing-title" role="status" aria-live="polite">Editing: Master CV</span>
@@ -139,6 +139,7 @@
 <script src="js/docx-layouts/kr-standard.js"></script>
 <script src="js/docx-layouts/us-federal.js"></script>
 <script src="js/docx-layouts/de-lebenslauf.js"></script>
+<script src="js/markdown.js"></script>
 <script src="js/editor.js"></script>
 <script src="js/app.js"></script>
 <script src="js/agent-docs.js"></script>

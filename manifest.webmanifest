@@ -21,6 +21,7 @@
       "application/json": [".json"],
       "application/ld+json": [".jsonld"],
       "application/xml": [".xml"],
+      "text/markdown": [".md"],
       "application/pdf": [".pdf"],
       "application/zip": [".zip"],
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
@@ -31,7 +32,7 @@
     "action": "./share-target",
     "method": "POST",
     "enctype": "multipart/form-data",
-    "params": { "files": [{ "name": "file", "accept": ["application/json", "application/ld+json", "application/xml", "text/xml", "application/pdf", "application/zip", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/html", ".json", ".jsonld", ".xml", ".pdf", ".zip", ".docx", ".html"] }] }
+    "params": { "files": [{ "name": "file", "accept": ["application/json", "application/ld+json", "application/xml", "text/xml", "application/pdf", "application/zip", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/html", "text/markdown", ".json", ".jsonld", ".xml", ".pdf", ".zip", ".docx", ".html", ".md"] }] }
   },
   "launch_handler": { "client_mode": "focus-existing" }
 }

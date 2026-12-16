@@ -906,6 +906,8 @@
   /** opts.compress: 'max' (exports: Zopfli), 'fast' (preview: the browser's native zlib, in parallel), or default.
    * opts.data: the model whose files are embedded, when `model` carries the internal ids of the app (PCV.cvs.materialize
    * with { ids: true }: then warnings name entries by id; ids are never embedded or printed).
+   * opts.attachments: false leaves the machine-readable files out (no attachments, no AF, no end note); the PDF stays
+   * PDF/A-3a + PDF/UA-1.
    * → { bytes, pages, warnings, typesetWarnings }: warnings = { message, path? }, all of them; typesetWarnings = those only
    * typesetting finds (page counts, overflow, fonts, a photo that cannot be loaded), without the layout's data checks. */
   async function build(model, opts = {}) {
@@ -1100,7 +1102,7 @@
     doc.setTitle(title, { showInWindowTitleBar: true });
     if (nameText) doc.setAuthor(nameText);
     const subject = b.summary ? b.summary.slice(0, 500) : 'Curriculum vitae';
-    const keywords = ['resume', 'CV', 'JSON Resume', 'Europass', 'HR Open', 'hResume', ...(m.skills || []).map((k) => k.name).filter(Boolean)];
+    const keywords = ['resume', 'CV', ...(files.length ? ['JSON Resume', 'Europass', 'HR Open', 'hResume'] : []), ...(m.skills || []).map((k) => k.name).filter(Boolean)];
     doc.setSubject(subject);
     doc.setKeywords(keywords);
     doc.setCreator(PCV.GENERATOR);

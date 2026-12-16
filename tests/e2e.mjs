@@ -651,6 +651,138 @@ const docxFiles = [];
   if (soffice) console.log(`  LibreOffice (${(spawnSync(soffice, ['--version'], { encoding: 'utf8' }).stdout || '').trim()}): ${plusOne.length} document(s) with another page count than the PDF${plusOne.length ? ': ' + plusOne.join(', ') : ''}; DOCX checks took ${Math.round((Date.now() - t0) / 1000)} s`);
 }
 
+// Markdown (js/markdown.js), for every sample in its own layout and the English, Arabic and "Everything" samples in every
+// layout:
+//  - UTF-8 with LF line ends; the CV first, then (after a thematic break) the end note and the five files the PDF attaches,
+//    each in a fenced code block that holds it byte for byte (markdown-it, CommonMark's own rules and pandoc read it back
+//    exactly); without the data it is the same CV text and nothing else;
+//  - no raw HTML, only headings, paragraphs, lists, pipe tables, links, the break and the code blocks;
+//  - the CV's text as a plain text reader, markdown-it and pandoc read it holds every value the layout prints, whole, in
+//    order (tests/pdf-text.mjs checkText);
+//  - importing it restores the CV exactly; without the data, importing says so;
+//  - adversarial text (every character Markdown reads as syntax) prints as written in every renderer.
+console.log('\n== Markdown: content and order, embedded data, renderers, escaping, re-import');
+const nodataPdfs = [];
+{
+  const { spawnSync } = await import('node:child_process');
+  const { expectations, checkText } = await import('./pdf-text.mjs');
+  const req = createRequire(import.meta.url);
+  let MarkdownIt = null; try { MarkdownIt = req('markdown-it'); } catch (e) { console.log('  (markdown-it not installed: its readings are skipped)'); }
+  const pandoc = !spawnSync('pandoc', ['--version']).error;
+  if (process.env.CI) check(!!MarkdownIt && pandoc, `CI: markdown-it (${!!MarkdownIt}) and pandoc (${pandoc}) are installed`);
+  if (!pandoc) console.log('  (pandoc not installed: its readings are skipped)');
+  const dir = join(out, 'md'); mkdirSync(dir, { recursive: true });
+  const ALLOWED = new Set(['h1', 'h2', 'h3', 'h4', 'p', 'ul', 'li', 'a', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'pre', 'code']);
+  const unent = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&#(\d+);/g, (x, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&');
+  /** HTML → its text, a line per block (what a reader of the rendered page gets). */
+  const textOf = (html) => unent(html.replace(/<\/(p|h\d|li|th|td|tr|pre)>|<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, ''));
+  const tagsOf = (html) => [...new Set([...html.matchAll(/<([a-z][a-z0-9]*)\b/g)].map((x) => x[1]))];
+  const codeOf = (html) => [...html.matchAll(/<pre[^>]*><code[^>]*>([\s\S]*?)<\/code><\/pre>/g)].map((x) => unent(x[1]));
+  const mdGfm = MarkdownIt && new MarkdownIt({ html: true }), mdCm = MarkdownIt && new MarkdownIt('commonmark', { html: true });
+  const pandocHtml = (file) => spawnSync('pandoc', ['-f', 'gfm', '-t', 'html', '--no-highlight', file], { encoding: 'utf8' }).stdout || '';
+  const pandocPlain = (file) => spawnSync('pandoc', ['-f', 'gfm', '-t', 'plain', '--wrap=none', file], { encoding: 'utf8' }).stdout || '';
+  const ALL = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
+  const cases = [...['en', 'ar', 'ja', 'ko', 'de', 'us', 'all'].map((s) => [s, null]), ...['en', 'ar', 'all'].flatMap((s) => ALL.map((l) => [s, l]))]
+    .filter(([s, l], i, a) => a.findIndex(([s2, l2]) => s2 === s && (l2 || null) === (l || null)) === i);
+  for (const [sample, lay] of cases) {
+    const r = await page.evaluate(async ({ sample, lay, ex }) => {
+      const { PCV } = window, m = PCV.model.sample(sample), layout = lay || PCV.model.settings(m).layout || 'default';
+      const strip = (o) => { const c = JSON.parse(JSON.stringify(PCV.model.forExport(o))); delete c.meta.lastModified; return JSON.stringify(c); };
+      const md = PCV.markdown.build(m, { layout }), plain = PCV.markdown.build(m, { layout, embed: false });
+      const imported = await PCV.app.importText(md.text, 'cv.md');
+      let plainErr = ''; try { await PCV.app.importText(plain.text, 'cv.md'); } catch (e) { plainErr = e.message; }
+      const fn = new Function('return (' + ex + ')')();
+      return { layout, rtl: PCV.model.direction(m) === 'rtl', exp: fn(m, layout), text: md.text, plain: plain.text, att: PCV.pdf.attachmentsFor(m).map((f) => [f.name, f.data]),
+        back: PCV.markdown.extract(md.text).map((f) => [f.name, f.data]), same: strip(imported.model) === strip(m), source: imported.source, plainErr, generator: PCV.GENERATOR,
+        note: String(PCV.i18n.labels(m).embedded).replace(/\bPDF\b/gi, 'Markdown') };
+    }, { sample, lay, ex: expectations.toString() });
+    const name = `${sample}-${r.layout}`, f = join(dir, name + '.md'), fp = join(dir, name + '-nodata.md');
+    writeFileSync(f, r.text); writeFileSync(fp, r.plain);
+    const exp = Object.assign({}, r.exp, { labels: [] }); // (headings are not set in capitals here)
+    const cv = r.text.slice(0, r.text.indexOf('\n* * *\n'));
+    // (each export has its own time stamp: the file and the PDF attachments it is compared with are made moments apart)
+    const T = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, 'pcv-ID').replace(/\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?/g, 'TIME');
+    check(!/\r/.test(r.text) && r.text.endsWith('\n') && Buffer.from(r.text, 'utf8').toString('utf8') === r.text && r.text.startsWith(r.plain.trimEnd() + '\n\n* * *\n\n') && !/```|\[\/\/\]/.test(r.plain),
+      `${name}: UTF-8, LF; the CV first, then a thematic break and the data; without the data the same CV and nothing else`);
+    check(T(r.back) === T(r.att) && r.text.includes(`${r.note}: JSON Resume · Europass · HR Open · schema.org · hResume`) && r.text.trimEnd().endsWith(`[//]: # "${r.generator}"`),
+      `${name}: the five data files exactly as the PDF attaches them (${r.back.map((x) => x[0]).join(', ')}), the end note, the generator`);
+    if (!lay) check(r.same && /Markdown/.test(r.source), `${name}: importing the Markdown file restores the CV exactly (via ${r.source})`);
+    if (!lay && sample === 'en') check(/no embedded resume data/.test(r.plainErr), 'a Markdown file without the data gets a clear message: ' + r.plainErr);
+    const readings = [['plain text', cv.replace(/^\|.*\|$/gm, (l) => (/^\|(\s*---\s*\|)+$/.test(l) ? '' : l.replace(/^\|\s*|\s*\|$/g, '').replace(/\s+\|\s+/g, ' ')))]]; // (a table row's cells, as a reader takes them)
+    if (mdGfm) {
+      for (const [label, it] of [['markdown-it', mdGfm], ['CommonMark', mdCm]]) {
+        const toks = it.parse(r.text, {}), html = it.render(r.text), tags = tagsOf(html);
+        const raw = toks.filter((t) => t.type === 'html_block' || (t.children || []).some((c) => c.type === 'html_inline'));
+        const fences = toks.filter((t) => t.type === 'fence').map((t) => [t.info.split(' ')[1], t.content]);
+        check(!raw.length && tags.every((t) => ALLOWED.has(t) || (label === 'CommonMark' && t === 'p')), `${name} (${label}): no raw HTML; only ${tags.join(' ')}`);
+        check(T(fences) === T(r.back.map(([n, d]) => [n, d + '\n'])), `${name} (${label}): every code block holds its file byte for byte`);
+      }
+      readings.push(['markdown-it', textOf(mdGfm.render(r.plain))]);
+    }
+    if (pandoc) {
+      const pc = JSON.stringify(codeOf(pandocHtml(f)));
+      check(pc === JSON.stringify(r.back.map(([, d]) => d + '\n')) || pc === JSON.stringify(r.back.map(([, d]) => d)), `${name} (pandoc -f gfm): every code block holds its file byte for byte`);
+      readings.push(['pandoc', pandocPlain(fp)]);
+    }
+    for (const [label, text] of readings) {
+      const problems = checkText(text, exp, { rtl: false });
+      check(!problems.length, `${name} (${label}): every value the layout prints, whole and in order` + (problems.length ? ' — ' + problems.slice(0, 5).join(' | ') : ''));
+    }
+  }
+
+  // Adversarial text: everything Markdown (CommonMark, GFM, Obsidian, pandoc) reads as syntax prints as written
+  const ADV = ['*star* **bold** _under_ __dunder__ a*b*c', '`code` ``two`` ```three```', '~~strike~~ ~one~ ~~~', '$x^2$ and $$y$$ cost $5', '# hash heading', '## not a heading #', '> quote', '- dash item', '+ plus item', '* star item',
+    '1. ordered', '2) ordered', '<b>bold</b> <script>alert(1)</script> <!-- c --> <https://example.com>', '&amp; &#169; &copy; & plain', '[link](https://example.com) ![img](x.png) [ref] [^1] [//]: # "x"', 'a | b | c',
+    'C:\\Users\\*name*\\ back\\slash \\* \\_', '==mark== %%comment%%', ':smile: :+1:', '#tag', '```fence', '~~~tilde', '---', '===', '***', '___', 'https://example.com/a_b_c_', 'www.example.com',
+    'مرحبا *بالعالم* | ١٢٣', '日本語＊テキスト｜全角_下線_ と **強調**', '😀 emoji 👩🏽‍💻', '1\\. escaped', '    four spaces', 'trailing spaces   ', 'snake_case_name and C++ and R&D', 'Acme [UK] (Ltd) [sic]', '[ ] task [x] done', '[[wiki link]] and [a] [b]'];
+  const adv = await page.evaluate((ADV) => {
+    const { PCV } = window, out = {};
+    for (const layout of ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard']) {
+      const m = PCV.model.sample('en');
+      m.basics.name = ADV[0]; m.basics.label = ADV[1]; m.basics.summary = ADV.join(' ');
+      m.work[0].name = ADV[2]; m.work[0].position = ADV[3]; m.work[0].highlights = ADV.slice(4);
+      m.skills = ADV.slice(10, 14).map((name) => ({ name }));
+      m.meta.polyglotcv.layout = layout;
+      out[layout] = PCV.markdown.build(m, { layout, embed: false }).text;
+    }
+    return out;
+  }, ADV);
+  const norm = (t) => t.replace(/\s+/g, ' ').trim();
+  for (const [layout, text] of Object.entries(adv)) {
+    const f = join(dir, 'adversarial-' + layout + '.md'); writeFileSync(f, text);
+    const renders = [];
+    if (mdGfm) renders.push(['markdown-it', mdGfm.render(text)], ['CommonMark', mdCm.render(text)]);
+    if (pandoc) renders.push(['pandoc', pandocHtml(f)]);
+    for (const [label, html] of renders) {
+      const tags = tagsOf(html), all = norm(textOf(html));
+      const links = [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map((x) => unent(x[1])).filter((u) => !/example\.(org|com|net)|\.example/.test(u) || /a_b_c|x\.png/.test(u));
+      const missing = layout === 'default' ? ADV.map(norm).filter((a) => !all.includes(a)) : [ADV[0], ADV[2], ADV[3]].filter((a) => !['jp-rirekisho', 'kr-standard'].includes(layout) || a !== ADV[3]).map(norm).filter((a) => !all.includes(a));
+      check(tags.every((t) => ALLOWED.has(t) || (label === 'pandoc' && t === 'span')) && !links.length && !missing.length, `adversarial text, ${layout} (${label}): prints as written, no emphasis, code, strikethrough, math, HTML or links of its own (${tags.join(' ')})` + (missing.length ? ' — missing: ' + missing.slice(0, 4).join(' ‖ ') : '') + (links.length ? ' — links: ' + links.join(' ') : ''));
+    }
+  }
+  // fences: a file with backtick runs of every length (and a line that looks like a fence) cannot close its block
+  const fenced = await page.evaluate(() => { const t = 'a ` b `` c ``` d\n```\n````json x.json\n``````````\nend'; return { t, md: window.PCV.markdown.fence(t, 'text x.txt') }; });
+  if (mdGfm) check(mdGfm.parse(fenced.md, {}).filter((x) => x.type === 'fence').map((x) => x.content).join('|') === fenced.t + '\n' && await page.evaluate((md) => window.PCV.markdown.extract(md)[0].data, fenced.md) === fenced.t, 'a code block is fenced with more backticks than any run inside: the file reads back exactly');
+
+  // Without the data: the PDF (no attachments, no AF, no end note) stays PDF/A-3a + PDF/UA-1 (PDFA_CHECK below); the DOCX
+  // (no Custom XML parts) stays valid (DOCX_CHECK below)
+  for (const layout of ALL) {
+    const r = await page.evaluate(async (layout) => {
+      const { PCV } = window, U = PCV.util, m = PCV.model.sample('all'), L = PCV.i18n.labels(m);
+      const pdf = await PCV.pdf.build(m, { layout, attachments: false, compress: 'max' }), docx = await PCV.docx.build(m, { layout, attachments: false });
+      const doc = await PDFLib.PDFDocument.load(pdf.bytes, { updateMetadata: false });
+      const files = await U.unzip(docx.bytes), xml = U.dec(files.find((f) => f.name === 'word/document.xml').data);
+      return { pdf: Array.from(pdf.bytes), docx: Array.from(docx.bytes), att: (await PCV.pdf.extract(pdf.bytes)).length, af: !!doc.catalog.get(PDFLib.PDFName.of('AF')), names: !!doc.catalog.get(PDFLib.PDFName.of('Names')),
+        parts: files.filter((f) => /^customXml\//.test(f.name)).length, docxNote: xml.includes('JSON Resume'), label: L.embedded };
+    }, layout);
+    const fp = join(out, `nodata-all-${layout}.pdf`), fd = join(out, `nodata-all-${layout}.docx`);
+    writeFileSync(fp, Buffer.from(r.pdf)); writeFileSync(fd, Buffer.from(r.docx)); nodataPdfs.push(fp); docxFiles.push(fd);
+    const txt = spawnSync('pdftotext', [fp, '-'], { encoding: 'utf8' }).stdout || '';
+    check(r.att === 0 && !r.af && !r.names && !txt.includes(r.label) && !/JSON Resume · Europass/.test(txt.replace(/\s+/g, ' ')), `${layout}: the PDF without data has no attachments, no AF array and no end note`);
+    check(r.parts === 0 && !r.docxNote, `${layout}: the Word document without data has no Custom XML parts and no end note`);
+  }
+}
+
 // LinkedIn "Get a copy of your data" export (synthetic, with the real headers)
 // (The Twitter handle contains a dot, which X does not allow, so the https://x.com/… URL the importer builds
 // cannot point at a real account.)
@@ -772,6 +904,11 @@ const mcp = await page.evaluate(async () => {
   const jr = await call('export_format', { format: 'jsonresume' });
   const pdf = await call('export_format', { format: 'pdf', layout: 'de-lebenslauf' });
   const docx = await call('export_format', { format: 'docx', layout: 'de-lebenslauf' });
+  const md = await call('export_format', { format: 'md', layout: 'de-lebenslauf' }), mdNo = await call('export_format', { format: 'md', embed: false });
+  const pdfNo = await call('export_format', { format: 'pdf', embed: false }), docxNo = await call('export_format', { format: 'docx', embed: false });
+  const noDataAt = async () => ({ md: PCV.markdown.extract(md.text).length, mdNo: PCV.markdown.extract(mdNo.text).length, mdHead: md.text.split('\n')[0], pdfNo: (await PCV.pdf.extract(PCV.util.b64ToBytes(pdfNo.base64))).length,
+    docxNo: (await PCV.docx.extract(PCV.util.b64ToBytes(docxNo.base64))).length, flags: [md.embed, mdNo.embed, pdfNo.embed, docxNo.embed], mdListed: formats.export.some((x) => x.id === 'md'),
+    schemaEmbed: T.get('export_format').inputSchema.properties.embed.type + '|' + T.get('download').inputSchema.properties.embed.type });
   const formats = await call('list_formats');
   // master / derived CVs
   await call('switch_cv', { id: null });
@@ -810,7 +947,7 @@ const mcp = await page.evaluate(async () => {
   await call('set_settings', { locale: 'fr' });
   const masterLocale = window.PCV.app.master.meta.polyglotcv.locale;
   window.PCV.app.doc = before;
-  return { cvTools: { numInText, nullVal, boolVal, summaryAfterRefusals, cleared: cleared.ok, afterClear, noCvTailor, created: /^cv-/.test(created.id), createdId: created.id, stillMaster, tailored: tailored.ok, wholeEntry, wholeList, unknownCv, inCvSummary: inCv.basics.summary, masterSummary, cvAccent: cvSettings.accent, cvLayout: cvSettings.layout, masterAccent, jrLocale: jrCv.meta.polyglotcv.locale, jrCvs: 'cvs' in jrCv.meta.polyglotcv, jrIds: JSON.stringify(jrCv).includes('"_ids"') || JSON.stringify(jrCv).includes('"id":'), warnShape: wl.length > 0 && wl.every((w) => typeof w.message === 'string' && (w.path === undefined || typeof w.path === 'string')), listed: list.cvs.filter((c) => c.id === created.id).map((c) => [c.title, c.applyingTo, c.layout, c.locale]), total: list.cvs.length, docTotal, listActive: list.active, masterLabel, cvLabel, noCvLayout, masterLocale }, names, guide: guide.includes('Never split or reorder a name'), schema: !!(schema.allOf && schema.$schema), label: m.basics.label, skills: m.skills.length, bad, jrValid: jr.validation && jr.validation.ok, pdf: pdf.base64.slice(0, 8), docx: docx.base64.slice(0, 4) + docx.mime, docxListed: formats.export.some((x) => x.id === 'docx'), layouts: formats.layouts.length, annotated: [...T.values()].filter((t) => t.annotations && t.annotations.consequentialHint).length };
+  return { cvTools: { numInText, nullVal, boolVal, summaryAfterRefusals, cleared: cleared.ok, afterClear, noCvTailor, created: /^cv-/.test(created.id), createdId: created.id, stillMaster, tailored: tailored.ok, wholeEntry, wholeList, unknownCv, inCvSummary: inCv.basics.summary, masterSummary, cvAccent: cvSettings.accent, cvLayout: cvSettings.layout, masterAccent, jrLocale: jrCv.meta.polyglotcv.locale, jrCvs: 'cvs' in jrCv.meta.polyglotcv, jrIds: JSON.stringify(jrCv).includes('"_ids"') || JSON.stringify(jrCv).includes('"id":'), warnShape: wl.length > 0 && wl.every((w) => typeof w.message === 'string' && (w.path === undefined || typeof w.path === 'string')), listed: list.cvs.filter((c) => c.id === created.id).map((c) => [c.title, c.applyingTo, c.layout, c.locale]), total: list.cvs.length, docTotal, listActive: list.active, masterLabel, cvLabel, noCvLayout, masterLocale }, names, guide: guide.includes('Never split or reorder a name'), schema: !!(schema.allOf && schema.$schema), label: m.basics.label, skills: m.skills.length, bad, jrValid: jr.validation && jr.validation.ok, pdf: pdf.base64.slice(0, 8), docx: docx.base64.slice(0, 4) + docx.mime, noData: await noDataAt(), docxListed: formats.export.some((x) => x.id === 'docx'), layouts: formats.layouts.length, annotated: [...T.values()].filter((t) => t.annotations && t.annotations.consequentialHint).length };
 });
 console.log('\n== WebMCP tools', JSON.stringify(mcp));
 check(mcp.names.length === 15 && mcp.guide && mcp.schema && mcp.layouts === 6, 'WebMCP: 15 tools registered; guide, schema and layouts served');
@@ -829,6 +966,9 @@ check(mcp.names.length === 15 && mcp.guide && mcp.schema && mcp.layouts === 6, '
 check(mcp.label === 'Bridge Engineer' && mcp.skills === 3 && /Test failed/.test(mcp.bad || ''), 'WebMCP: set_model + apply_patch (RFC 6902, all-or-nothing)');
 check(mcp.jrValid === true && mcp.pdf === 'JVBERi0x' && mcp.annotated >= 5, 'WebMCP: export_format returns validated files and PDFs; mutating tools are marked consequential');
 check(mcp.docx === 'UEsDapplication/vnd.openxmlformats-officedocument.wordprocessingml.document' && mcp.docxListed, 'WebMCP: list_formats lists "docx"; export_format returns the Word document (base64)');
+{ const n = mcp.noData;
+  check(n.mdListed && n.md === 5 && /^# Lebenslauf$/.test(n.mdHead) && n.mdNo === 0 && n.pdfNo === 0 && n.docxNo === 0 && JSON.stringify(n.flags) === '[true,false,false,false]' && n.schemaEmbed === 'boolean|boolean',
+    'WebMCP: list_formats lists "md"; export_format returns the Markdown file (in a layout), and with embed: false the PDF, Word and Markdown files carry no data: ' + JSON.stringify(n)); }
 
 // Residuals: get_model { master: true } is the base for set_model / apply_patch (private data kept); indexed apply_patch
 // paths with a CV open need master: true; with no master language no export claims 'en' (Europass, which requires one: und).
@@ -1245,17 +1385,27 @@ await page.waitForFunction(() => document.querySelector('#page [data-section="wo
 check(await page.locator('#page [data-section="work"] h2').textContent() === 'Expérience professionnelle', 'a CV in French localizes the headings');
 check(/mars 2020/.test(await page.locator('#page').innerText()), 'dates follow the CV’s locale (mars 2020)');
 check((await page.locator('#page h1').innerText()) === 'Ngũgĩ wa Thiong’o', 'the CV prints the master’s text');
-// Export: exactly PDF · Word (.docx) · Everything (.zip) · Data only ▸ the five formats, for the CV being viewed
+// Export: a panel (non-modal dialog) with every package of the CV being viewed: Documents (PDF, Word, Markdown) with the
+// machine-readable data switch, Everything (ZIP), Data files (the five formats, closed at first); each with Download
 await page.click('#export-btn');
-const top = await page.locator('#export-menu > [role=menuitem] b').allInnerTexts();
-check(top.join('|') === 'PDF|Word (.docx)|Everything (.zip)|Data only', 'Export menu: ' + top.join(' · '));
-check(await page.locator('#export-data').isHidden(), 'Data only is a submenu, closed at first');
+check(await page.locator('#export-panel').isVisible() && await page.getAttribute('#export-btn', 'aria-expanded') === 'true' && await page.getAttribute('#export-btn', 'aria-haspopup') === 'dialog'
+  && await page.getAttribute('#export-panel', 'role') === 'dialog' && /Export/.test(await page.locator('#export-panel').getAttribute('aria-labelledby').then((id) => page.locator('#' + id).innerText())), 'Export opens a labelled dialog (aria-expanded true)');
+const pkgNames = async (sel) => (await page.locator(sel + ' .pkg .pkg-name').allInnerTexts()).map((t) => t.replace(/\s*\.\w+$/, ''));
+check((await pkgNames('.export-docs')).join('|') === 'PDF|Word|Markdown' && (await pkgNames('.export-all')).join('|') === 'All files', 'Export panel: Documents PDF · Word · Markdown, Everything: All files (.zip)');
+check(await page.evaluate(() => document.activeElement.id === 'export-pdf'), 'the panel opens with Download PDF focused');
+check(await page.locator('#export-data').isHidden() && await page.getAttribute('#export-data-btn', 'aria-expanded') === 'false', 'Data files are closed at first');
 await page.click('#export-data-btn');
-const dataItems = await page.locator('#export-data [role=menuitem] b').allInnerTexts();
-const dataLabels = await page.evaluate(() => ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume'].map((id) => window.PCV.formats[id].label));
-check(dataItems.join('|') === dataLabels.join('|'), 'Data only ▸ ' + dataItems.join(', '));
+const dataItems = await pkgNames('#export-data');
+const dataLabels = await page.evaluate(() => ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume'].map((id) => (id === 'hresume' ? 'Web page (hResume)' : window.PCV.formats[id].label)));
+check(dataItems.join('|') === dataLabels.join('|') && await page.getAttribute('#export-data-btn', 'aria-expanded') === 'true', 'Data files ▸ ' + dataItems.join(', '));
+const rowsDl = await page.evaluate(() => [...document.querySelectorAll('#export-panel .pkg')].map((r) => [r.dataset.pkg, !!r.querySelector('.pkg-download'), (r.querySelector('.pkg-download') || {}).getAttribute && r.querySelector('.pkg-download').getAttribute('aria-label'), r.querySelectorAll('.pkg-share').length]));
+check(rowsDl.length === 9 && rowsDl.every((r) => r[1] && /^Download /.test(r[2])), 'every package has a Download button: ' + rowsDl.map((r) => r[2]).join(', '));
+check(rowsDl.every((r) => r[3] === 0), 'where nothing can be shared (no Web Share), no package offers Share');
+const sw = page.locator('#export-embed');
+check(await sw.getAttribute('role') === 'switch' && await sw.isChecked() && /Include machine-readable data/.test(await page.locator('label[for="export-embed"]').innerText()), 'the data switch: “Include machine-readable data”, a labelled switch, on by default');
+await page.click('#export-data-btn'); // (closed again for the next tests)
 await page.keyboard.press('Escape');
-check(await page.locator('#export-menu').isHidden(), 'Escape closes the export menu');
+check(await page.locator('#export-panel').isHidden() && await page.evaluate(() => document.activeElement.id === 'export-btn'), 'Escape closes the export panel and returns focus to Export');
 const hidden = await page.evaluate(() => {
   const { PCV } = window, d = PCV.app.doc, w = d.work[1];
   PCV.cvs.setShown(d, PCV.app.activeCv, w.id, false);
@@ -1268,6 +1418,7 @@ const dl = page.waitForEvent('download', { predicate: (x) => x.suggestedFilename
 await page.click('#export-btn');
 await page.click('#export-pdf');
 const d = await dl;
+check(await page.locator('#export-panel').isHidden(), 'the export panel closes after Download');
 check(/\.pdf$/.test(d.suggestedFilename()) && !/-default/.test(d.suggestedFilename()), 'Export → PDF downloads ' + d.suggestedFilename());
 await d.saveAs(join(out, 'exported.pdf'));
 {
@@ -1293,7 +1444,7 @@ await d.saveAs(join(out, 'exported.pdf'));
   const l = spawnSync('unzip', ['-v', join(out, 'exported.zip')], { encoding: 'utf8' });
   check(t.status === 0 && /No errors/.test(t.stdout), 'Export → ZIP is valid for Info-ZIP unzip');
   check(/Defl:/.test(l.stdout) && /Polyglot CV \d/.test(l.stdout), 'ZIP entries are Deflate-compressed and the archive comment names the app version');
-  check(/\.pdf\n/.test(l.stdout) && /\.docx\n/.test(l.stdout), 'Everything (.zip) holds the PDF and the Word document');
+  check(/\.pdf\n/.test(l.stdout) && /\.docx\n/.test(l.stdout) && /\.md\n/.test(l.stdout) && ['resume.json', 'europass-cv.xml', 'hr-open-candidate.json', 'schema-org-person.jsonld', 'hresume.html'].every((n) => l.stdout.includes(n)), 'Everything (.zip) holds the PDF, the Word document, the Markdown file and the five data files');
 }
 {
   const dw = page.waitForEvent('download', { timeout: 60000 });
@@ -1306,22 +1457,70 @@ await d.saveAs(join(out, 'exported.pdf'));
   }, Array.from(readFileSync(join(out, 'exported.docx'))));
   check(/\.docx$/.test(w.suggestedFilename()) && emb.summary === 'Résumé en français.' && emb.locale === 'fr', `Export → Word (.docx) downloads ${w.suggestedFilename()}: the CV being viewed, read back from its Custom XML parts (${emb.source})`);
 }
-check(await page.locator('#export-menu').isHidden(), 'export menu closes after choosing an item');
-for (let i = 0; i < 5; i++) { // Data only: each format on its own
+{ // Markdown: the CV's text, then its data; read back losslessly
+  const dm = page.waitForEvent('download', { timeout: 30000 });
+  await page.click('#export-btn');
+  await page.click('#export-md');
+  const md = await dm; await md.saveAs(join(out, 'exported.md'));
+  const text = readFileSync(join(out, 'exported.md'), 'utf8');
+  const back = await page.evaluate(async (t) => { const r = await window.PCV.app.importText(t, 'x.md'); return { summary: r.model.basics.summary, locale: r.model.meta.polyglotcv.locale, source: r.source, notices: r.notices }; }, text);
+  check(/\.md$/.test(md.suggestedFilename()) && /^# Ngũgĩ wa Thiong’o\n/.test(text) && /```json resume\.json\n/.test(text) && back.summary === 'Résumé en français.' && back.locale === 'fr' && /Markdown/.test(back.source),
+    `Export → Markdown downloads ${md.suggestedFilename()}: the CV first, its data at the end, read back (${back.source}; ${back.notices.join(' ')})`);
+}
+const dataIds = ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume'];
+for (let i = 0; i < 5; i++) { // Data files: each format on its own
   const dl2 = page.waitForEvent('download', { timeout: 10000 });
   await page.click('#export-btn');
-  await page.click('#export-data-btn');
-  await page.click(`#export-data [role=menuitem] >> nth=${i}`);
+  if (await page.locator('#export-data').isHidden()) await page.click('#export-data-btn');
+  await page.click('#export-' + dataIds[i]);
   const f = await dl2;
-  check(f.suggestedFilename().length > 5, 'Export → Data only → ' + dataItems[i] + ' downloads ' + f.suggestedFilename());
+  check(f.suggestedFilename().endsWith(await page.evaluate((id) => window.PCV.formats[id].filename, dataIds[i])), 'Export → Data files → ' + dataItems[i] + ' downloads ' + f.suggestedFilename());
 }
+// keyboard: ArrowDown on Export opens the panel; arrows move through its controls; Space switches; Escape closes
 await page.focus('#export-btn'); await page.keyboard.press('ArrowDown');
-check(await page.evaluate(() => document.activeElement.getAttribute('role') === 'menuitem'), 'export menu opens with the keyboard');
+check(await page.evaluate(() => document.activeElement.id === 'export-pdf'), 'the export panel opens with the keyboard (focus on Download PDF)');
+await page.keyboard.press('ArrowDown');
+const second = await page.evaluate(() => document.activeElement.id);
+await page.keyboard.press('End');
+const last = await page.evaluate(() => document.activeElement.id);
+await page.keyboard.press('Home');
+const firstK = await page.evaluate(() => document.activeElement.getAttribute('aria-label'));
+check(second === 'export-docx' && /^export-/.test(last) && firstK === 'Close', `arrow keys, Home and End move through the panel (${second}, ${last}, ${firstK})`);
+await page.focus('#export-embed'); await page.keyboard.press('Space');
+const offState = await page.evaluate(() => ({ el: document.querySelector('#export-embed').checked, doc: window.PCV.app.doc.meta.polyglotcv.embedData, stored: JSON.parse(localStorage.getItem(window.PCV.cvs.STORAGE_KEY)).meta.polyglotcv.embedData, detail: document.querySelector('#export-d-pdf').textContent, focus: document.activeElement.id }));
+check(!offState.el && offState.doc === false && offState.stored === false && /no data inside/.test(offState.detail) && offState.focus === 'export-embed', 'Space on the switch turns the data off: kept with the document (saved in this browser), the rows say so, focus stays: ' + JSON.stringify(offState));
 await page.keyboard.press('Escape');
-check(await page.locator('#export-menu').isHidden(), 'Escape closes the export menu (keyboard)');
+check(await page.locator('#export-panel').isHidden(), 'Escape closes the export panel (keyboard)');
+{ // without the data: PDF without attachments, DOCX without Custom XML parts, Markdown without its data; the ZIP keeps the data files
+  const get = async (id) => { const w = page.waitForEvent('download', { timeout: 60000 }); await page.click('#export-btn'); await page.click('#export-' + id); const f = await w; const p = join(out, 'nodata-' + f.suggestedFilename()); await f.saveAs(p); return p; };
+  const pPdf = await get('pdf'), pDocx = await get('docx'), pMd = await get('md'), pZip = await get('zip');
+  docxFiles.push(pDocx);
+  const r = await page.evaluate(async ([a, b, c, z]) => {
+    const { PCV } = window, U = PCV.util;
+    const pdfFiles = await PCV.pdf.extract(new Uint8Array(a)), parts = (await U.unzip(new Uint8Array(b))).map((f) => f.name);
+    const zip = await U.unzip(new Uint8Array(z)), inner = zip.find((f) => /\.pdf$/.test(f.name));
+    const err = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
+    return { pdf: pdfFiles.length, docx: parts.filter((n) => /^customXml\//.test(n)).length, md: PCV.markdown.extract(c).length, mdFence: /```/.test(c),
+      zipNames: zip.map((f) => f.name), zipPdf: (await PCV.pdf.extract(inner.data)).length,
+      errPdf: await err(() => PCV.app.importFile('x.pdf', new Uint8Array(a))), errDocx: await err(() => PCV.app.importFile('x.docx', new Uint8Array(b))), errMd: await err(() => PCV.app.importText(c, 'x.md')) };
+  }, [Array.from(readFileSync(pPdf)), Array.from(readFileSync(pDocx)), readFileSync(pMd, 'utf8'), Array.from(readFileSync(pZip))]);
+  check(r.pdf === 0 && r.docx === 0 && r.md === 0 && !r.mdFence, `with the switch off, Download PDF / Word / Markdown carry no data (PDF attachments ${r.pdf}, Custom XML parts ${r.docx}, Markdown data blocks ${r.md})`);
+  check(r.zipPdf === 0 && ['resume.json', 'europass-cv.xml', 'hr-open-candidate.json', 'schema-org-person.jsonld', 'hresume.html'].every((n) => r.zipNames.includes(n)), 'with the switch off, the ZIP still holds the five data files on their own (its PDF has none inside): ' + r.zipNames.join(', '));
+  check([r.errPdf, r.errDocx, r.errMd].every((e) => /carries no embedded resume data/.test(e)), 'importing a PDF, Word document or Markdown file made without the data says it carries none: ' + [r.errPdf, r.errDocx, r.errMd].join(' | '));
+  await page.click('[data-tab="preview"]');
+  await page.waitForFunction(() => /no data files embedded/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 60000 }).catch(() => {});
+  check(/no data files embedded/.test(await page.locator('#pdf-status').innerText()), 'the Preview follows the choice: ' + await page.locator('#pdf-status').innerText());
+}
+// (read back as the app does when it starts; a reload is tested in a page of its own below)
+check(await page.evaluate(() => window.PCV.cvs.load().meta.polyglotcv.embedData === false), 'the choice is kept in this browser: the stored document says embedData false');
+await page.click('#export-btn');
+check(!await page.locator('#export-embed').isChecked(), 'the switch shows the choice when the panel opens again');
+await page.click('#export-embed');
+check(await page.evaluate(() => window.PCV.app.embed && !('embedData' in window.PCV.app.doc.meta.polyglotcv)), 'switching it on again removes the choice from the document (the default)');
+await page.keyboard.press('Escape');
 check((await page.locator('.tabs [role=tab]').allInnerTexts()).join('|') === 'Preview|Formats' && await page.locator('#print').count() === 0, 'preview tabs: Preview · Formats (no Print: the PDF covers it)');
 await page.click('[data-tab="preview"]');
-await page.waitForFunction(() => /page/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 30000 });
+await page.waitForFunction(() => /5 data files embedded/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 30000 }).catch(() => {});
 check(/5 data files embedded/.test(await page.locator('#pdf-status').innerText()), 'Preview tab shows the PDF: ' + await page.locator('#pdf-status').innerText());
 check(await inked(page) && await page.locator('#pdf-view iframe').count() === 0, 'desktop: the Preview draws the PDF’s pages on canvases (PDF.js)');
 { // a rebuild keeps the place: scrolled to page 2, an edit leaves the view on page 2, with no blank page meanwhile
@@ -1707,35 +1906,65 @@ await page.locator('#page .pcv-resume').screenshot({ path: join(out, 'page-ar.pn
   }
 }
 
-// Share PDF… (where the device can share files): the export-quality PDF of the CV being viewed; and canvases even
-// where the browser has its own PDF viewer (it would jump back to page 1 on every rebuild)
+// Share (Web Share, where the device can share a package's file type): the export-quality file of the CV being viewed;
+// "Share text" for the text packages where only text can be shared; nothing where nothing can. And canvases even where
+// the browser has its own PDF viewer (it would jump back to page 1 on every rebuild).
 {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  await ctx.addInitScript(() => {
-    try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ }
-    Object.defineProperty(navigator, 'pdfViewerEnabled', { get: () => true });
-    navigator.canShare = (d) => !!(d && d.files && d.files.every((f) => f.type === 'application/pdf'));
-    navigator.share = async (d) => { window.__shared = { title: d.title, files: await Promise.all(d.files.map(async (f) => ({ name: f.name, type: f.type, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) }))) }; };
-  });
-  const sp = await ctx.newPage();
-  await sp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await sp.waitForFunction(() => window.PCV && window.PCV.app);
-  check(await inked(sp) && await sp.locator('#pdf-view iframe').count() === 0, 'with a built-in PDF viewer too, the Preview is drawn by PDF.js (keeps its place across rebuilds)');
-  await sp.click('#export-btn');
-  const top = await sp.locator('#export-menu > [role=menuitem] b').allInnerTexts();
-  check(top.join('|') === 'PDF|Word (.docx)|Share PDF…|Everything (.zip)|Data only', 'where files can be shared, Export offers “Share PDF…”: ' + top.join(' · '));
-  await sp.click('#export-share');
-  const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: 60000 }).then((h) => h.jsonValue(), () => null);
-  const f = shared && shared.files[0];
-  if (f) writeFileSync(join(out, 'shared.pdf'), Buffer.from(f.bytes));
-  const att = f && await sp.evaluate(async (b) => (await window.PCV.pdf.extract(new Uint8Array(b))).map((x) => x.name).join(), f.bytes);
-  const exp = f && await sp.evaluate(async () => (await window.PCV.app.makePDF({ compress: 'max' })).bytes.length);
-  check(!!f && shared.files.length === 1 && f.type === 'application/pdf' && /\.pdf$/.test(f.name) && /^%PDF/.test(Buffer.from(f.bytes.slice(0, 4)).toString()) && /resume\.json/.test(att) && Math.abs(f.bytes.length - exp) < 64,
-    'Share PDF… shares the exported PDF of the CV (max compression, data files embedded): ' + (f ? `${f.name}, ${f.bytes.length} B, ${att}` : 'nothing shared'));
-  await ctx.close();
+  /** A page whose navigator.canShare accepts files of these MIME types (and text when `text`); share() records what it gets. */
+  const sharePage = async (types, text) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(([types, text]) => {
+      try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ }
+      Object.defineProperty(navigator, 'pdfViewerEnabled', { get: () => true });
+      navigator.canShare = (d) => !!(d && (d.files ? d.files.every((f) => types.includes(f.type)) : text && typeof d.text === 'string'));
+      navigator.share = async (d) => { window.__shared = { title: d.title, text: d.text, files: d.files && await Promise.all(d.files.map(async (f) => ({ name: f.name, type: f.type, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) }))) }; };
+    }, [types, text]);
+    const sp = await ctx.newPage();
+    await sp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await sp.waitForFunction(() => window.PCV && window.PCV.app);
+    await sp.click('#export-btn'); await sp.click('#export-data-btn');
+    const shares = await sp.evaluate(() => [...document.querySelectorAll('#export-panel .pkg')].map((r) => [r.dataset.pkg, (r.querySelector('.pkg-share') || { textContent: '' }).textContent]).filter((x) => x[1]));
+    return { ctx, sp, shares };
+  };
+  { // only PDF files
+    const { ctx, sp, shares } = await sharePage(['application/pdf'], false);
+    check(await inked(sp) && await sp.locator('#pdf-view iframe').count() === 0, 'with a built-in PDF viewer too, the Preview is drawn by PDF.js (keeps its place across rebuilds)');
+    check(JSON.stringify(shares) === JSON.stringify([['pdf', 'Share']]), 'where only PDF files can be shared, only the PDF has Share: ' + JSON.stringify(shares));
+    await sp.click('#export-share-pdf');
+    const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: 60000 }).then((h) => h.jsonValue(), () => null);
+    const f = shared && shared.files && shared.files[0];
+    if (f) writeFileSync(join(out, 'shared.pdf'), Buffer.from(f.bytes));
+    const att = f && await sp.evaluate(async (b) => (await window.PCV.pdf.extract(new Uint8Array(b))).map((x) => x.name).join(), f.bytes);
+    const exp = f && await sp.evaluate(async () => (await window.PCV.app.makePDF({ compress: 'max' })).bytes.length);
+    check(!!f && shared.files.length === 1 && f.type === 'application/pdf' && /\.pdf$/.test(f.name) && /^%PDF/.test(Buffer.from(f.bytes.slice(0, 4)).toString()) && /resume\.json/.test(att) && Math.abs(f.bytes.length - exp) < 64,
+      'Share PDF shares the exported PDF of the CV (max compression, data files embedded): ' + (f ? `${f.name}, ${f.bytes.length} B, ${att}` : 'nothing shared'));
+    await ctx.close();
+  }
+  { // PDF, Word and ZIP files and text (as Android allows): the others share their text
+    const { ctx, sp, shares } = await sharePage(['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'], true);
+    const want = [['pdf', 'Share'], ['docx', 'Share'], ['md', 'Share text'], ['zip', 'Share'], ['jsonresume', 'Share text'], ['europass', 'Share text'], ['hropen', 'Share text'], ['jsonld', 'Share text'], ['hresume', 'Share text']];
+    check(JSON.stringify(shares) === JSON.stringify(want), 'Share appears exactly where the file type can be shared, “Share text” for text packages elsewhere: ' + shares.map((x) => x.join(': ')).join(', '));
+    check(await sp.getAttribute('#export-share-md', 'aria-label') === 'Share Markdown as text', 'its accessible name says it shares text: ' + await sp.getAttribute('#export-share-md', 'aria-label'));
+    await sp.click('#export-share-md');
+    const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: 30000 }).then((h) => h.jsonValue(), () => null);
+    check(!!shared && !shared.files && /^# /.test(shared.text) && /```json resume\.json/.test(shared.text), 'Share Markdown as text shares the Markdown file’s text');
+    await sp.evaluate(() => { window.__shared = null; });
+    await sp.click('#export-btn'); await sp.click('#export-share-docx');
+    const sd = await sp.waitForFunction(() => window.__shared, null, { timeout: 60000 }).then((h) => h.jsonValue(), () => null);
+    check(!!sd && sd.files && sd.files[0].type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' && /\.docx$/.test(sd.files[0].name), 'Share Word shares the .docx file: ' + (sd && sd.files ? sd.files[0].name : 'nothing'));
+    await ctx.close();
+  }
   const plain = await browser.newContext();
+  await plain.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
   const pp = await plain.newPage();
   await pp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await pp.waitForFunction(() => window.PCV && window.PCV.app);
-  check(await pp.locator('#export-share').isHidden(), 'where files cannot be shared, there is no Share PDF…');
+  await pp.click('#export-btn');
+  check(await pp.locator('#export-panel .pkg-share').count() === 0, 'where nothing can be shared, there is no Share');
+  // the data choice survives a reload (kept with the document in this browser)
+  await pp.click('#export-embed'); await pp.keyboard.press('Escape');
+  await pp.waitForTimeout(300);
+  await pp.reload(); await pp.waitForFunction(() => window.PCV && window.PCV.app);
+  await pp.click('#export-btn');
+  check(!await pp.locator('#export-embed').isChecked() && await pp.evaluate(() => window.PCV.app.embed === false), 'the data choice is remembered after a reload');
   await plain.close();
 }
 // The single file inlines everything: a lone copy, offline, still draws the Preview (PDF.js inlined)
@@ -1886,9 +2115,9 @@ if (process.env.PCV_PAGE) {
       for (const id of ['export-btn', 'more-btn', 'switcher-btn']) {
         const g = () => op.getAttribute('#' + id, 'aria-expanded'), pop = await op.getAttribute('#' + id, 'aria-haspopup'), a = await g();
         await op.click('#' + id); const b = await g(); await op.click('#' + id); const c = await g();
-        menus.push(pop === 'menu' && a === 'false' && b === 'true' && c === 'false');
+        menus.push(pop === (id === 'export-btn' ? 'dialog' : 'menu') && a === 'false' && b === 'true' && c === 'false');
       }
-      check(menus.every(Boolean), 'menu buttons (Export, ⋯, CV switcher) have aria-haspopup and a toggling aria-expanded');
+      check(menus.every(Boolean), 'menu buttons (Export: dialog; ⋯, CV switcher: menu) have aria-haspopup and a toggling aria-expanded');
     }
     await ctx.close();
   }
@@ -1920,6 +2149,19 @@ if (process.env.PCV_PAGE) {
     await mp.evaluate(() => { const { PCV } = window, a = PCV.app; a.switchTo(PCV.cvs.createCV(a.doc, { applyingTo: 'Touch Co' })); });
     const smallCv = await scan();
     check(!smallCv.length, `${dev}: a CV’s form and This CV panel: every control is at least 44×44 px` + (smallCv.length ? ': ' + smallCv.slice(0, 12).join('; ') : ''));
+    // the Export panel: a sheet within the screen, no page shift, every control 44 px
+    const y0 = await mp.evaluate(() => document.querySelector('#editor').getBoundingClientRect().top);
+    await mp.click('#export-btn'); await mp.click('#export-data-btn');
+    const ep = await mp.evaluate(() => {
+      const p = document.querySelector('#export-panel').getBoundingClientRect(), small = [];
+      for (const e of document.querySelectorAll('#export-panel button, #export-panel input')) {
+        let r = e.getBoundingClientRect();
+        if (e.matches('input')) { const lr = e.closest('label').getBoundingClientRect(); r = { width: lr.width, height: lr.height }; }
+        if (r.width < 43.5 || r.height < 43.5) small.push(`${e.id || e.className} ${Math.round(r.width)}×${Math.round(r.height)}`);
+      }
+      return { left: p.left, right: innerWidth - p.right, bottom: p.bottom <= innerHeight, small, y: document.querySelector('#editor').getBoundingClientRect().top };
+    });
+    check(ep.left >= 0 && ep.right >= 0 && ep.bottom && !ep.small.length && ep.y === y0, `${dev}: the Export panel fits the screen, moves nothing, every control is at least 44×44 px` + (ep.small.length ? ': ' + ep.small.join('; ') : ''));
     await ctx.close();
   }
 }
@@ -1993,7 +2235,7 @@ if (process.env.PCV_PAGE) {
 // both), e.g. tests/validators/pdfa-check.sh (veraPDF).
 if (process.env.PDFA_CHECK) {
   const { spawnSync } = await import('node:child_process');
-  for (const f of ['en/resume.pdf', 'ar/resume.pdf', 'ja/resume.pdf', 'ko/resume.pdf', 'de/resume.pdf', 'us/resume.pdf', 'all/resume.pdf', 'en-extras/resume.pdf', 'torture.pdf', 'exported.pdf', 'exported-rirekisho.pdf', 'no-language.pdf'].map((n) => join(out, n)).concat(layoutPdfs).filter(existsSync)) {
+  for (const f of ['en/resume.pdf', 'ar/resume.pdf', 'ja/resume.pdf', 'ko/resume.pdf', 'de/resume.pdf', 'us/resume.pdf', 'all/resume.pdf', 'en-extras/resume.pdf', 'torture.pdf', 'exported.pdf', 'exported-rirekisho.pdf', 'no-language.pdf'].map((n) => join(out, n)).concat(layoutPdfs, nodataPdfs).filter(existsSync)) {
     const r = spawnSync(process.env.PDFA_CHECK, [f], { encoding: 'utf8' });
     check(r.status === 0, `PDF/A-3a + PDF/UA-1 valid: ${f.slice(out.length + 1)}` + (r.status ? '\n' + r.stdout.trim() : ''));
   }
