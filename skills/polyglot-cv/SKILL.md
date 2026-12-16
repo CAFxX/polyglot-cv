@@ -1,6 +1,6 @@
 ---
 name: polyglot-cv
-description: Write, convert or check a resume/CV with Polyglot CV — JSON Resume, Europass CV XML, HR Open 4.3, schema.org JSON-LD, hResume, tagged PDF/A-3a + PDF/UA-1 and Word (.docx), including national layouts (Japanese 履歴書 and 職務経歴書, Korean standard resume, US federal resume, German Lebenslauf). Use when someone wants a resume in one of these formats, wants to move a resume between them, or imports a LinkedIn data export.
+description: Write, convert or check a resume/CV with Polyglot CV — JSON Resume, Europass CV XML, HR Open 4.3, schema.org JSON-LD, hResume, tagged PDF/A-3a + PDF/UA-1, Word (.docx) and Markdown, including national layouts (Japanese 履歴書 and 職務経歴書, Korean standard resume, US federal resume, German Lebenslauf). Use when someone wants a resume in one of these formats, wants to move a resume between them, or imports a LinkedIn data export.
 license: See the Polyglot CV repository
 ---
 

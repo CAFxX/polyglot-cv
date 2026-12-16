@@ -26,6 +26,7 @@ schema plus the extensions).
 | `meta.polyglotcv` | Settings: `locale` (BCP 47), `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout`, `documentDate`, `calendar`, `jpOrder` (chronological, reverse, career), `blind`, `signature`, `signaturePlace`, and `generator` (app version that wrote the file). |
 | `meta.polyglotcv.cvs[]` | Derived CVs of the master (master document and backups only): `{ id, title, applyingTo, createdFrom, settings{layout, locale, direction, paper, accent, showPhoto, addressDetail, order, hidden, headings, …}, primaryName, nameSplit, include{sensitive fields}, show{id: bool}, order{section: [ids]}, overrides{path: {value, masterAt}}, application{…}, reviewed[] }`. Paths name fields by id: `work[w-abc].highlights[h-xyz]`. |
 | `meta.polyglotcv.i18n` | Master text in other languages: `{ "ja-jpan": { path: { text, from } } }`; `from` is the master text it was translated from (a changed original marks the translation for review). |
+| `meta.polyglotcv.embedData` | The person's export choice (master document only): `false` = the PDF, DOCX and Markdown files carry no machine-readable data. Absent = they do. Never in a CV's export. |
 | `meta.polyglotcv.nameSplit` | The master's choice of family-name split per name (`name`, `altName`); never guessed. |
 
 A *document* (the master with its CVs, ids and translations; what "Back up everything" and the stored data hold) and a

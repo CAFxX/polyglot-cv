@@ -3,8 +3,9 @@
 Polyglot CV is a static web app (no backend, no login). One resume, kept in the browser, is exported as JSON Resume,
 Europass CV XML, HR Open Standards 4.3 JSON, schema.org JSON-LD, hResume HTML and a tagged PDF/A-3a + PDF/UA-1 document that carries
 all of them as attachments, in a default design or a national form layout (Japan 履歴書 / 職務経歴書, Korea standard
-resume, US federal resume, German Lebenslauf), and a Word document (.docx, `docx`) in the same layout that carries them
-as Custom XML parts. Nothing is sent to a server; only font files are downloaded.
+resume, US federal resume, German Lebenslauf), a Word document (.docx, `docx`) in the same layout that carries them
+as Custom XML parts, and a Markdown file (`md`) with the same content that carries them in fenced code blocks at its end
+(unless the person chose to leave the machine-readable data out). Nothing is sent to a server; only font files are downloaded.
 
 ## One master, many CVs
 The person keeps **one master CV**: everything about them, in their main language. For each job or country they make a

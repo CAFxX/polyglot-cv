@@ -27,6 +27,10 @@ into `dist/polyglot-cv.html`.
   subsetting and obfuscation, Custom XML parts with the PDF's five files, `extract` for import) and `js/docx-layouts/<id>.js`
   the same layouts as `PCV.docxLayouts[id] = { id, render(d) }` (they reuse the PDF layouts' words and rows: `T_`,
   `historyRows` …). Keep a DOCX layout in step with its PDF layout: same content, order and look.
+- `js/markdown.js` the Markdown export (one renderer per layout, same content and order as the PDF; `esc` escapes the
+  person's text, `fence` the data blocks, `extract` reads them back for import). Keep it in step with the layouts too.
+- The PDF, DOCX and Markdown engines take `attachments: false` / `embed: false` (the person's *Include machine-readable
+  data* choice, `meta.polyglotcv.embedData`): no data files and no end note.
 - `js/font-table.js` (generated) which Noto font covers each Unicode script, with mirrors and SRI hashes.
 - `js/editor.js` the form, `js/app.js` the shell, `js/preview.js` the Preview (the PDF drawn by PDF.js on canvases; PDF.js vendored in `js/vendor/pdfjs/`, inlined by the single-file build, loaded on first use), `js/agent.js` WebMCP tools (15; reads and exports act on the open CV, `set_model`/`apply_patch`/`import_resume` on the master; keep `agents/webmcp.md` in step), `js/validate.js` validators. `schemas/polyglot-cv.schema.json` describes the master document and a CV export; `tests/validators/schema-check.py` checks files against it.
 

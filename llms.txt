@@ -1,6 +1,6 @@
 # Polyglot CV
 
-> A static web app (no backend, no login; data stays in the browser) that turns one resume into JSON Resume, Europass CV XML, HR Open Standards 4.3 JSON, schema.org JSON-LD, hResume HTML and a tagged PDF/A-3a + PDF/UA-1 that embeds them all (and a Word .docx in the same layout that embeds them too), with national layouts (Japan 履歴書 / 職務経歴書, Korea standard resume, US federal resume, German Lebenslauf). It imports any of these, PDFs, Word documents and ZIPs it made, and LinkedIn data exports.
+> A static web app (no backend, no login; data stays in the browser) that turns one resume into JSON Resume, Europass CV XML, HR Open Standards 4.3 JSON, schema.org JSON-LD, hResume HTML and a tagged PDF/A-3a + PDF/UA-1 that embeds them all (and a Word .docx in the same layout and a Markdown file with the same content that embed them too), with national layouts (Japan 履歴書 / 職務経歴書, Korea standard resume, US federal resume, German Lebenslauf). It imports any of these, PDFs, Word documents, Markdown files and ZIPs it made, and LinkedIn data exports.
 
 One master CV (everything about the person) plus derived CVs for individual applications (selection, tailored text, translations, layout); every export is one CV, materialised, without the others. The canonical data is JSON Resume 1.0.0 with optional extensions. Never split or reorder a person's name, and never invent optional personal data; see the guide.
 

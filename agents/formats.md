@@ -9,9 +9,10 @@
 | `hresume` | hResume / microformats2 `h-resume` (HTML) | `…-hresume.html` | `hresume.html` | official microformats parser + HTML parser |
 | `pdf` | PDF/A-3a + PDF/UA-1 (tagged), every format above attached (`AFRelationship` Source/Alternative) | `….pdf` | — | veraPDF (PDF/A-3a and PDF/UA-1 profiles) in the test suite |
 | `docx` | Word document (ISO/IEC 29500 Transitional, `.docx`) in the CV's layout, every format above as a Custom XML part | `….docx` | — | Open XML SDK validator in the test suite; LibreOffice opens and converts it |
+| `md` | Markdown (CommonMark + GFM, UTF-8, LF): the CV's content in its layout's order, every format above in a fenced code block at the end | `….md` | — | markdown-it, its CommonMark preset and pandoc in the test suite |
 | `linkedin` | LinkedIn "Get a copy of your data" ZIP | import only | — | — |
 
-- Importing a PDF, DOCX or ZIP made by the app is lossless (it reads `resume.json`). Other formats keep less; the app
+- Importing a PDF, DOCX, Markdown file or ZIP made by the app is lossless (it reads `resume.json`). Other formats keep less; the app
   reports what each one cannot hold (`get_warnings`).
 - There is no Europass JSON-LD or JSON CV format; the schema.org file is the JSON-LD deliverable.
 - With no language set (`meta.polyglotcv.locale` empty) no file claims one: hResume and the PDF's `dc:language` state
@@ -22,7 +23,8 @@
   parsers read it whole with or without the tags.
 - Every file names the app version: JSON Resume `meta.polyglotcv.generator`, HR Open `documentId.schemeVersionId`,
   Europass an XML comment, JSON-LD `jr:meta`, HTML `<meta name="generator">`, PDF Creator / `xmp:CreatorTool`,
-  DOCX `docProps/app.xml` `Application` and the `Generator` custom property, ZIP archive comment.
+  DOCX `docProps/app.xml` `Application` and the `Generator` custom property, Markdown its last line
+  (`[//]: # "Polyglot CV x.y.z"`, a link reference definition no renderer shows), ZIP archive comment.
 - The Word document (`docx`) has the PDF's layout, content, fonts (subset TrueType fonts embedded, obfuscated as ECMA-376
   requires) and end note. No standard defines how résumé data travels inside OOXML, so the app uses ECMA-376's generic
   Custom XML Data Storage (Part 1 §22.5): `customXml/item1.xml` … `item5.xml`, related from `word/document.xml`, each with
@@ -36,3 +38,16 @@
   floating objects (the photo is inline), complex fields or hidden text; the footer holds only the page number.
 - Layouts (`meta.polyglotcv.layout`, for the PDF and the DOCX): `default`, `jp-rirekisho` (MHLW 2021 履歴書 form), `jp-shokumu`
   (職務経歴書), `kr-standard` (표준이력서, blind hiring), `us-federal` (USAJOBS, 2-page limit), `de-lebenslauf`.
+- The Markdown file (`md`) has the same content and order as the PDF of its layout (national forms as headings, lists and,
+  for the 履歴書's year | month rows and the 이력서's short grids, pipe tables), no raw HTML, no emphasis and no hard
+  wrapping; every character of the person's text that Markdown would read as syntax is backslash-escaped where it would
+  mean something. After the CV: a thematic break (`* * *`), the end note naming the standards, and per file a line naming it
+  and a fenced code block with the info string `<language> <file name>` (```` ```json resume.json ````, `xml attachment.xml`,
+  `json hr-open-candidate.json`, `jsonld schema-org-person.jsonld`, `html hresume.html`) holding the file byte for byte as
+  the PDF attaches it; the fence is longer than any run of backticks inside. No YAML front matter (renderers without
+  front-matter support show it above the name). To read the data: take the fenced block whose info string ends in
+  `resume.json` (its text exactly, without the final line break).
+- Machine-readable data is the person's choice (`meta.polyglotcv.embedData`, on unless `false`; in the master document
+  only): without it the PDF has no attachments, no `AF` array and no end note (still PDF/A-3a + PDF/UA-1), the DOCX no
+  Custom XML parts and no end note, the Markdown file only the CV. Such files cannot be imported back. The ZIP always holds
+  the five data files on their own. `export_format` and `download` take `embed` to choose per call.

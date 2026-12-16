@@ -1,6 +1,6 @@
 # Polyglot CV
 
-> A static web app (no backend, no login; data stays in the browser) that turns one resume into JSON Resume, Europass CV XML, HR Open Standards 4.3 JSON, schema.org JSON-LD, hResume HTML and a tagged PDF/A-3a + PDF/UA-1 that embeds them all (and a Word .docx in the same layout that embeds them too), with national layouts (Japan 履歴書 / 職務経歴書, Korea standard resume, US federal resume, German Lebenslauf). It imports any of these, PDFs, Word documents and ZIPs it made, and LinkedIn data exports.
+> A static web app (no backend, no login; data stays in the browser) that turns one resume into JSON Resume, Europass CV XML, HR Open Standards 4.3 JSON, schema.org JSON-LD, hResume HTML and a tagged PDF/A-3a + PDF/UA-1 that embeds them all (and a Word .docx in the same layout and a Markdown file with the same content that embed them too), with national layouts (Japan 履歴書 / 職務経歴書, Korea standard resume, US federal resume, German Lebenslauf). It imports any of these, PDFs, Word documents, Markdown files and ZIPs it made, and LinkedIn data exports.
 
 One master CV (everything about the person) plus derived CVs for individual applications (selection, tailored text, translations, layout); every export is one CV, materialised, without the others. The canonical data is JSON Resume 1.0.0 with optional extensions. Never split or reorder a person's name, and never invent optional personal data; see the guide.
 
@@ -25,8 +25,9 @@ One master CV (everything about the person) plus derived CVs for individual appl
 Polyglot CV is a static web app (no backend, no login). One resume, kept in the browser, is exported as JSON Resume,
 Europass CV XML, HR Open Standards 4.3 JSON, schema.org JSON-LD, hResume HTML and a tagged PDF/A-3a + PDF/UA-1 document that carries
 all of them as attachments, in a default design or a national form layout (Japan 履歴書 / 職務経歴書, Korea standard
-resume, US federal resume, German Lebenslauf), and a Word document (.docx, `docx`) in the same layout that carries them
-as Custom XML parts. Nothing is sent to a server; only font files are downloaded.
+resume, US federal resume, German Lebenslauf), a Word document (.docx, `docx`) in the same layout that carries them
+as Custom XML parts, and a Markdown file (`md`) with the same content that carries them in fenced code blocks at its end
+(unless the person chose to leave the machine-readable data out). Nothing is sent to a server; only font files are downloaded.
 
 ## One master, many CVs
 The person keeps **one master CV**: everything about them, in their main language. For each job or country they make a
@@ -104,6 +105,7 @@ schema plus the extensions).
 | `meta.polyglotcv` | Settings: `locale` (BCP 47), `direction`, `paper`, `accent`, `headings`, `order`, `hidden`, `showPhoto`, `layout`, `documentDate`, `calendar`, `jpOrder` (chronological, reverse, career), `blind`, `signature`, `signaturePlace`, and `generator` (app version that wrote the file). |
 | `meta.polyglotcv.cvs[]` | Derived CVs of the master (master document and backups only): `{ id, title, applyingTo, createdFrom, settings{layout, locale, direction, paper, accent, showPhoto, addressDetail, order, hidden, headings, …}, primaryName, nameSplit, include{sensitive fields}, show{id: bool}, order{section: [ids]}, overrides{path: {value, masterAt}}, application{…}, reviewed[] }`. Paths name fields by id: `work[w-abc].highlights[h-xyz]`. |
 | `meta.polyglotcv.i18n` | Master text in other languages: `{ "ja-jpan": { path: { text, from } } }`; `from` is the master text it was translated from (a changed original marks the translation for review). |
+| `meta.polyglotcv.embedData` | The person's export choice (master document only): `false` = the PDF, DOCX and Markdown files carry no machine-readable data. Absent = they do. Never in a CV's export. |
 | `meta.polyglotcv.nameSplit` | The master's choice of family-name split per name (`name`, `altName`); never guessed. |
 
 A *document* (the master with its CVs, ids and translations; what "Back up everything" and the stored data hold) and a
@@ -124,9 +126,10 @@ application text and settings, without what it does not print) are both valid JS
 | `hresume` | hResume / microformats2 `h-resume` (HTML) | `…-hresume.html` | `hresume.html` | official microformats parser + HTML parser |
 | `pdf` | PDF/A-3a + PDF/UA-1 (tagged), every format above attached (`AFRelationship` Source/Alternative) | `….pdf` | — | veraPDF (PDF/A-3a and PDF/UA-1 profiles) in the test suite |
 | `docx` | Word document (ISO/IEC 29500 Transitional, `.docx`) in the CV's layout, every format above as a Custom XML part | `….docx` | — | Open XML SDK validator in the test suite; LibreOffice opens and converts it |
+| `md` | Markdown (CommonMark + GFM, UTF-8, LF): the CV's content in its layout's order, every format above in a fenced code block at the end | `….md` | — | markdown-it, its CommonMark preset and pandoc in the test suite |
 | `linkedin` | LinkedIn "Get a copy of your data" ZIP | import only | — | — |
 
-- Importing a PDF, DOCX or ZIP made by the app is lossless (it reads `resume.json`). Other formats keep less; the app
+- Importing a PDF, DOCX, Markdown file or ZIP made by the app is lossless (it reads `resume.json`). Other formats keep less; the app
   reports what each one cannot hold (`get_warnings`).
 - There is no Europass JSON-LD or JSON CV format; the schema.org file is the JSON-LD deliverable.
 - With no language set (`meta.polyglotcv.locale` empty) no file claims one: hResume and the PDF's `dc:language` state
@@ -137,7 +140,8 @@ application text and settings, without what it does not print) are both valid JS
   parsers read it whole with or without the tags.
 - Every file names the app version: JSON Resume `meta.polyglotcv.generator`, HR Open `documentId.schemeVersionId`,
   Europass an XML comment, JSON-LD `jr:meta`, HTML `<meta name="generator">`, PDF Creator / `xmp:CreatorTool`,
-  DOCX `docProps/app.xml` `Application` and the `Generator` custom property, ZIP archive comment.
+  DOCX `docProps/app.xml` `Application` and the `Generator` custom property, Markdown its last line
+  (`[//]: # "Polyglot CV x.y.z"`, a link reference definition no renderer shows), ZIP archive comment.
 - The Word document (`docx`) has the PDF's layout, content, fonts (subset TrueType fonts embedded, obfuscated as ECMA-376
   requires) and end note. No standard defines how résumé data travels inside OOXML, so the app uses ECMA-376's generic
   Custom XML Data Storage (Part 1 §22.5): `customXml/item1.xml` … `item5.xml`, related from `word/document.xml`, each with
@@ -151,6 +155,19 @@ application text and settings, without what it does not print) are both valid JS
   floating objects (the photo is inline), complex fields or hidden text; the footer holds only the page number.
 - Layouts (`meta.polyglotcv.layout`, for the PDF and the DOCX): `default`, `jp-rirekisho` (MHLW 2021 履歴書 form), `jp-shokumu`
   (職務経歴書), `kr-standard` (표준이력서, blind hiring), `us-federal` (USAJOBS, 2-page limit), `de-lebenslauf`.
+- The Markdown file (`md`) has the same content and order as the PDF of its layout (national forms as headings, lists and,
+  for the 履歴書's year | month rows and the 이력서's short grids, pipe tables), no raw HTML, no emphasis and no hard
+  wrapping; every character of the person's text that Markdown would read as syntax is backslash-escaped where it would
+  mean something. After the CV: a thematic break (`* * *`), the end note naming the standards, and per file a line naming it
+  and a fenced code block with the info string `<language> <file name>` (```` ```json resume.json ````, `xml attachment.xml`,
+  `json hr-open-candidate.json`, `jsonld schema-org-person.jsonld`, `html hresume.html`) holding the file byte for byte as
+  the PDF attaches it; the fence is longer than any run of backticks inside. No YAML front matter (renderers without
+  front-matter support show it above the name). To read the data: take the fenced block whose info string ends in
+  `resume.json` (its text exactly, without the final line break).
+- Machine-readable data is the person's choice (`meta.polyglotcv.embedData`, on unless `false`; in the master document
+  only): without it the PDF has no attachments, no `AF` array and no end note (still PDF/A-3a + PDF/UA-1), the DOCX no
+  Custom XML parts and no end note, the Markdown file only the CV. Such files cannot be imported back. The ZIP always holds
+  the five data files on their own. `export_format` and `download` take `embed` to choose per call.
 
 ---
 
@@ -175,8 +192,8 @@ Edge, some agent browsers), the page registers these 15 tools. The page holds on
 | `create_cv` | `{ layout?, locale?, applyingTo? }` | New derived CV starting from the master (shows every entry); returns its `id`. Does not open it. Consequential. |
 | `switch_cv` | `{ id }` (a CV id, or `null` for the master) | Open a CV. Reads, exports, `set_settings` and `tailor_field` then act on it. Consequential. |
 | `tailor_field` | `{ path, value }` or `{ path, clear: true }` | Write text for ONE field or list item of the open CV only (`basics.summary`, `work[<entry id>].summary`, `work[<entry id>].highlights[<item id>]`). `value` must be a string (a number only for number fields such as `hoursPerWeek`); `null`, booleans, objects and lists are refused. `clear: true` removes the tailoring (the master text shows again). Refused when the master is open (use `apply_patch`) and for a whole entry, a whole list or a section. Consequential. |
-| `export_format` | `{ format, layout? }` | Returns the open CV's file (text, or base64 for `pdf` and `docx`) with warnings and validation; `layout` applies to `pdf` and `docx`. The file holds only that CV's content: no `cvs`, no other CVs, no internal ids. |
-| `download` | `{ format }` (`pdf`, `docx`, `zip` or a format id) | Saves a file of the open CV on the person's device. Consequential. |
+| `export_format` | `{ format, layout?, embed? }` | Returns the open CV's file (text, or base64 for `pdf` and `docx`; `md` is text) with warnings and validation; `layout` applies to `pdf`, `docx` and `md`; `embed` (`pdf`, `docx`, `md`): `true` with the five machine-readable files, `false` without (no attachments, Custom XML parts, data blocks or end note), default the person's choice in the app. The file holds only that CV's content: no `cvs`, no other CVs, no internal ids. |
+| `download` | `{ format, embed? }` (`pdf`, `docx`, `md`, `zip` or a format id) | Saves a file of the open CV on the person's device; `embed` as for `export_format` (the ZIP always holds the data files on their own). Consequential. |
 
 To change the master: `get_model({ master: true })` → edit → `set_model({ model })`, or build `apply_patch` paths from it
 (with `master: true` while a derived CV is open).
@@ -742,6 +759,10 @@ Typical flow: `list_cvs` → `create_cv({ layout: "de-lebenslauf", locale: "de",
                     "type": "string"
                   },
                   "description": "Section heading overrides (merged into headings when a CV is exported)"
+                },
+                "embedData": {
+                  "type": "boolean",
+                  "description": "Export choice of the document: false = the PDF, Word document and Markdown file carry no machine-readable data (no attachments, Custom XML parts, data blocks or end note); absent or true = they carry all five files. Only in the master document, never in a CV's exports."
                 },
                 "nameSplit": {
                   "type": "object",
