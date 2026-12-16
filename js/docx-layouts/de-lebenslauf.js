@@ -16,6 +16,7 @@
     d.sect = { size: [PW, PH], margin: { top: mm(20), right: X1, bottom: mm(22), left: X0 }, footerDist: mm(8),
       footer: { parts: ['PAGE', ' / ', 'NUMPAGES'], style: st('sans', 7.5, MUTED), align: 'end' } };
     const lead = (sp) => sp.size * 1.38;
+    const PARA = 4; // a paragraph break in free text (the PDF layout's PARA)
     const P = U.parseDate;
     const mmjjjj = (x) => { const p = P(x); return !p ? String(x || '') : p.m ? `${String(p.m).padStart(2, '0')}/${p.y}` : String(p.y); };
     const range = (a, e) => (!a && !e ? '' : a && !e ? `${T_.since} ${mmjjjj(a)}` : !a ? mmjjjj(e) : mmjjjj(a) === mmjjjj(e) ? mmjjjj(a) : `${mmjjjj(a)} – ${mmjjjj(e)}`);
@@ -30,14 +31,18 @@
       if (!rows.length) rows = [{ text: '', style: BODY }];
       const paras = [];
       rows.forEach((r, i) => {
+        const afterText = r.bullet && i && rows[i - 1].para; // a list after a text: parted as paragraphs are (PARA)
         const lines = r.bullet ? [r.text] : String(r.text).replace(/\r\n?/g, '\n').split('\n');
         while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
+        let gap = 0; // blank lines: a paragraph break (PARA) before the next line
         lines.forEach((t, j) => {
-          const first = !i && !j, spans = [Object.assign({ text: t }, r.style)];
-          if (r.bullet) { paras.push(d.p(spans, { list: { numId }, ind: { start: DC + 11, hanging: 11 }, line: lead(r.style) })); return; }
+          if (j && !t.trim()) { gap = PARA; return; }
+          const first = !i && !j, spans = [Object.assign({ text: t }, r.style)], before = gap ? { before: gap } : {};
+          gap = 0;
+          if (r.bullet) { paras.push(d.p(spans, Object.assign({ list: { numId }, ind: { start: DC + 11, hanging: 11 }, line: lead(r.style) }, afterText && r === rows.find((x) => x.bullet) ? { before: PARA } : {}))); return; }
           // the date column keeps its place (left-to-right paragraph) where it holds something
           paras.push(d.p(first ? [Object.assign({ text: left || '', lang: o.label ? DE : undefined }, DATE), { tab: true }, ...spans] : spans,
-            Object.assign({ ind: first ? { start: DC, hanging: DC } : { start: DC }, tabs: first ? [{ type: 'start', pos: DC }] : null, line: lead(r.style), keepNext: first && rows.length + lines.length > 2, heading: first && r.heading ? 3 : 0 }, first ? { bidi: false } : {})));
+            Object.assign({ ind: first ? { start: DC, hanging: DC } : { start: DC }, tabs: first ? [{ type: 'start', pos: DC }] : null, line: lead(r.style), keepNext: first && rows.length + lines.length > 2, heading: first && r.heading ? 3 : 0 }, first ? { bidi: false } : {}, before)));
         });
       });
       return paras;
@@ -50,6 +55,7 @@
       entries.forEach((e, i) => { if (i) e[0] = d.before(e[0], 7); out.push(...e); });
     };
     const R = (text, style = BODY, heading) => ({ text, style, heading });
+    const Text = (text) => ({ text, style: BODY, para: true }); // a text of the entry (a list after it keeps a paragraph's distance)
     const bullets = (items) => (items || []).map((t) => ({ text: t, style: BODY, bullet: true }));
 
     /* Title and photo */
@@ -72,10 +78,10 @@
       const text = out.splice(top);
       out.push(d.table({ cols: [W - mm(41), mm(41)], rows: [{ cells: [{ content: text }, { content: d.p([], { align: 'end', bidi: false }).replace('</w:p>', d.picture(photo, w, h, { alt: d.photoAlt }) + '</w:p>') }] }] }));
     }
-    if (b.summary) section('summary', [d.lines(b.summary, BODY, { line: lead(BODY) })]);
+    if (b.summary) section('summary', [d.lines(b.summary, BODY, { line: lead(BODY), blank: PARA })]);
 
     section('work', newest(m.work, 'startDate', 'endDate').map((w) => entry(range(w.startDate, w.endDate), [
-      R(w.position || w.name || '', BOLD, true), R([w.position ? w.name : '', w.department, w.location].filter(Boolean).join(', '), SUB), R(w.summary), ...bullets(w.highlights)])));
+      R(w.position || w.name || '', BOLD, true), R([w.position ? w.name : '', w.department, w.location].filter(Boolean).join(', '), SUB), Text(w.summary), ...bullets(w.highlights)])));
     section('education', newest(m.education, 'startDate', 'endDate').map((e) => {
       const st2 = e.status === 'expected' ? ` (${T_.expected})` : e.status === 'withdrawn' || e.status === 'coursework' ? ` (${T_.withdrawn})` : e.status === 'enrolled' ? ` (${T_.enrolled})` : '';
       const t = ([e.studyType, e.area].filter(Boolean).join(' ') || e.institution || (e.summary ? '' : (e.courses || []).length ? T_.courses : '')) + st2;
@@ -91,12 +97,12 @@
     section('skills', [langs.length ? entry(T_.languages, [R(langs.join('\n'))], { label: true }) : null,
       ...U.skillRuns(m.skills).flatMap((r) => (r.plain ? [entry('', [R(r.items.map((k) => k.name).join(' · '))])]
         : r.items.map((k) => entry(k.name || '', [R([k.level, (k.keywords || []).join(', ')].filter(Boolean).join(' – ') || ' ')]))))]);
-    section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => entry(range(p.startDate, p.endDate), [R(p.name || '', BOLD, true), R([(p.roles || []).join(', '), p.entity].filter(Boolean).join(', '), SUB), R(p.description), ...bullets(p.highlights)])));
-    section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => entry(range(v.startDate, v.endDate), [R(v.position || v.organization || '', BOLD, true), R(v.position ? v.organization : '', SUB), R(v.summary), ...bullets(v.highlights)])));
+    section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => entry(range(p.startDate, p.endDate), [R(p.name || '', BOLD, true), R([(p.roles || []).join(', '), p.entity].filter(Boolean).join(', '), SUB), Text(p.description), ...bullets(p.highlights)])));
+    section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => entry(range(v.startDate, v.endDate), [R(v.position || v.organization || '', BOLD, true), R(v.position ? v.organization : '', SUB), Text(v.summary), ...bullets(v.highlights)])));
     section('awards', newest(m.awards, 'date', 'date').map((a) => entry(a.date ? mmjjjj(a.date) : '', [R(a.title || ''), R(a.awarder, SUB)])));
     section('publications', newest(m.publications, 'releaseDate', 'releaseDate').map((p) => entry(p.releaseDate ? mmjjjj(p.releaseDate) : '', [R(p.name || ''), R([p.publisher, p.url && d.bare(p.url)].filter(Boolean).join(', '), SUB)])));
     section('interests', [(m.interests || []).length ? d.lines(m.interests.map((i) => [i.name, (i.keywords || []).join(', ')].filter(Boolean).join(': ')).join(' · '), BODY, { line: lead(BODY) }) : null]);
-    section('references', (m.references || []).map((r) => [...d.lines(r.name, BOLD, { line: lead(BOLD), keepNext: true }), ...d.lines(r.reference, BODY, { line: lead(BODY) })]));
+    section('references', (m.references || []).map((r) => [...d.lines(r.name, BOLD, { line: lead(BOLD), keepNext: true }), ...d.lines(r.reference, BODY, { line: lead(BODY), blank: PARA })]));
 
     /* Ort, Datum, Unterschrift (optional) */
     if (s.signature !== false) {

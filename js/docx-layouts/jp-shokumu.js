@@ -28,7 +28,8 @@
       return (n >= 12 ? Math.floor(n / 12) + T_.years : '') + (n % 12) + T_.months;
     };
     const IB = { start: 4, end: 4 }; // the inner box of a ■ item
-    const textRows = (text, style, o = {}) => (text ? d.lines(text, style, Object.assign({ line: line(style), ind: IB }, o)) : []);
+    const PARA = 5; // a paragraph break in free text (the PDF layout's PARA)
+    const textRows = (text, style, o = {}) => (text ? d.lines(text, style, Object.assign({ line: line(style), ind: IB, blank: PARA }, o)) : []);
     const heading = (t) => d.p([Object.assign({ text: t, lang: JA }, HEAD)], { heading: 2, before: 15, after: 3, exact: 15.6, keepNext: true, border: { bottom: { width: 0.6, color: RULE_C, space: 3 } } });
     const section = (t, paras) => { if (!paras.length) return; out.push(heading(t), ...paras); };
     const numId = d.bulletList({ char: '・', face: 'serif', size: 10.5, indent: 4 + 10.5, hanging: 10.5 });
@@ -60,7 +61,7 @@
     const entry = (w, hl) => {
       const title = w.name || w.position || '';
       const body = [];
-      const bp = (text, style, o) => d.lines(text, style, Object.assign({ line: line(style), ind: { start: 8, end: 8 } }, o));
+      const bp = (text, style, o) => d.lines(text, style, Object.assign({ line: line(style), ind: { start: 8, end: 8 }, blank: PARA }, o));
       if (w.description) body.push(...bp(T_.business + w.description, BODY));
       const role = [w.department, w.name ? w.position : ''].filter(Boolean).join('　');
       if (role) body.push(...bp(role, BOLD));

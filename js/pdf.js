@@ -1024,7 +1024,8 @@
       /** Lay out text (a string styled by o.style, or spans) in box { x0, x1, top, bottom? } and draw it. In a string,
        *  each "\n" starts a new line (an empty line leaves a blank line).
        *  o: { style, align: 'start' | 'end' | 'center' | 'auto' (the text's own direction; default), valign: 'top' | 'middle' | 'bottom',
-       *       lead, pageDir ('ltr'), maxLines, fit (shrink down to o.minScale, default 0.7, until it fits), draw (false = measure only) }.
+       *       lead, pageDir ('ltr'), maxLines, fit (shrink down to o.minScale, default 0.7, until it fits), draw (false = measure only),
+       *       blank (pt: the height of a blank line, a paragraph break, instead of a whole empty line; several in a row count as one) }.
        *  Lines that do not fit above box.bottom are not drawn but returned in `rest`, so the layout can continue them elsewhere. */
       textBox(pg, text, box, o = {}) {
         const pageDir = o.pageDir || 'ltr', w = box.x1 - box.x0, minScale = o.minScale || 0.7, lead = o.lead || 1.38;
@@ -1037,7 +1038,8 @@
           const lines = [];
           for (const p of String(text).replace(/\r\n?/g, '\n').split('\n')) {
             const st2 = sc(base[0]), d = ctx.textDir(p);
-            if (!p.trim()) lines.push({ runs: [], width: 0, size: st2.size, height: st2.size * lead, dir: d });
+            if (!p.trim() && o.blank != null) { if (lines.length && lines[lines.length - 1].runs.length) lines.push({ runs: [], width: 0, size: st2.size, height: o.blank * k, dir: d }); }
+            else if (!p.trim()) lines.push({ runs: [], width: 0, size: st2.size, height: st2.size * lead, dir: d });
             else lines.push(...T.layout([Object.assign({}, st2, { text: p })], w, { dir: pageDir, lead }).lines.map((l) => Object.assign(l, { dir: d })));
           }
           while (lines.length && !lines[lines.length - 1].runs.length) lines.pop();

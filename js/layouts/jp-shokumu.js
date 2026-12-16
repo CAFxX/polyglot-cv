@@ -30,7 +30,8 @@
     const SHADE = [0.93, 0.94, 0.95], RULE_C = [0.45, 0.47, 0.5];
     const date = JP.docDate(s);
     const f = ctx.flow({ size: [PW, PH], top: mm(20), bottom: mm(22) });
-    const lay = (text, style, width, lead = 1.6) => ctx.textBox(null, text, { x0: 0, x1: width, top: 0 }, { style, lead, draw: false }).lines;
+    const PARA = 5; // a blank line in free text: a paragraph break of this many points (a whole empty line would part paragraphs more than entries)
+    const lay = (text, style, width, lead = 1.6) => ctx.textBox(null, text, { x0: 0, x1: width, top: 0 }, { style, lead, draw: false, blank: PARA }).lines;
     const range = (a, e) => (a || e ? `${a ? JP.dateText(a, cal, false) : ''}${T_.tilde}${e ? JP.dateText(e, cal, false) : T_.present}` : '');
     /** Length of a period as the pamphlet writes it ("2年0ヶ月"), counting both the first and the last month; '' unless both months are known. */
     const length = (a, e) => {

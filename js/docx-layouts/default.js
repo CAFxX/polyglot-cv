@@ -14,6 +14,7 @@
     const accent = hex(s.accent);
     const BODY = st('serif', 9.4, INK), SUB = st('serifItalic', 9.4, MUTED), META = st('sans', 8.2, MUTED), TITLE = st('serifSemi', 10.2, INK);
     const lead = (size, k = 1.38) => size * k;
+    const PARA_GAP = 3.7, ENTRY_GAP = 7.7, HEAD_GAP = 2.2; // the PDF layout's gaps between line boxes (8, 12 and 6.5 pt from descenders to capitals)
     const out = d.body;
     // (the name's line is taller in a word processor than the PDF's 1.15 lead: its natural height, so the page starts 4.5 pt higher)
     d.sect = { size: [PW, PH], margin: { top: MT - 4.5, right: MX, bottom: MB, left: MX }, footerDist: 30,
@@ -86,7 +87,7 @@
       const entries = [];
       const entry = (e) => entries.push(e);
       switch (key) {
-        case 'summary': entry({ body: rich(b.summary, BODY), gapAfter: 6 }); break;
+        case 'summary': entry({ body: rich(b.summary, BODY) }); break;
         case 'work': case 'volunteer': items.forEach((w) => {
           const org = key === 'work' ? w.name : w.organization;
           entry({ title: P(w.position || org || '', TITLE), dates: range(w.startDate, w.endDate), sub: subline(w.position ? org : '', w.location), body: [...rich(w.summary || w.description, BODY), ...list(w.highlights)] });
@@ -101,29 +102,29 @@
           entry({ title: P(title, TITLE), dates: range(e.startDate, e.endDate), sub: subline(title === e.institution ? '' : e.institution), body: [...rich(summary, BODY), ...metaB] });
         }); break;
         case 'projects': items.forEach((p) => entry({ title: P(p.name || '', TITLE), dates: range(p.startDate, p.endDate), sub: subline((p.roles || []).join(SEP), p.entity), body: [...rich(p.description, BODY), ...list(p.highlights), ...((p.keywords || []).length ? [{ spans: P(p.keywords.join('  ·  '), META) }] : []), ...(p.url ? [{ spans: [Object.assign({ text: bare(p.url), link: href(p.url) }, META)] }] : [])] })); break;
-        case 'certificates': items.forEach((c) => entry({ title: P(c.name || '', TITLE), dates: c.date ? U.fmtDate(c.date, locale) : '', sub: subline(c.issuer), body: c.url ? [{ spans: [Object.assign({ text: bare(c.url), link: href(c.url) }, META)] }] : [], gapAfter: 6 })); break;
-        case 'awards': items.forEach((a) => entry({ title: P(a.title || '', TITLE), dates: a.date ? U.fmtDate(a.date, locale) : '', sub: subline(a.awarder), body: rich(a.summary, BODY), gapAfter: 6 })); break;
-        case 'publications': items.forEach((p) => entry({ title: P(p.name || '', TITLE), dates: p.releaseDate ? U.fmtDate(p.releaseDate, locale) : '', sub: subline(p.publisher), body: [...rich(p.summary, BODY), ...(p.url ? [{ spans: [Object.assign({ text: bare(p.url), link: href(p.url) }, META)] }] : [])], gapAfter: 6 })); break;
+        case 'certificates': items.forEach((c) => entry({ title: P(c.name || '', TITLE), dates: c.date ? U.fmtDate(c.date, locale) : '', sub: subline(c.issuer), body: c.url ? [{ spans: [Object.assign({ text: bare(c.url), link: href(c.url) }, META)] }] : [] })); break;
+        case 'awards': items.forEach((a) => entry({ title: P(a.title || '', TITLE), dates: a.date ? U.fmtDate(a.date, locale) : '', sub: subline(a.awarder), body: rich(a.summary, BODY) })); break;
+        case 'publications': items.forEach((p) => entry({ title: P(p.name || '', TITLE), dates: p.releaseDate ? U.fmtDate(p.releaseDate, locale) : '', sub: subline(p.publisher), body: [...rich(p.summary, BODY), ...(p.url ? [{ spans: [Object.assign({ text: bare(p.url), link: href(p.url) }, META)] }] : [])] })); break;
         case 'skills': case 'interests': U.skillRuns(items).forEach((run) => {
-          if (run.plain) { entry({ body: [{ spans: inline(run.items.map((k) => k.name)) }], gapAfter: 5 }); return; }
-          run.items.forEach((k) => entry({ plainHead: true, title: [Object.assign({ text: k.name || '' }, st('serifSemi', 9.6, INK)), ...(k.level ? [Object.assign({ text: '   ' + k.level }, META)] : [])], body: (k.keywords || []).length ? [{ spans: P(k.keywords.join('  ·  '), st('serif', 9.2, MUTED)) }] : [], gapAfter: 5 }));
+          if (run.plain) { entry({ body: [{ spans: inline(run.items.map((k) => k.name)) }] }); return; }
+          run.items.forEach((k) => entry({ plainHead: true, title: [Object.assign({ text: k.name || '' }, st('serifSemi', 9.6, INK)), ...(k.level ? [Object.assign({ text: '   ' + k.level }, META)] : [])], body: (k.keywords || []).length ? [{ spans: P(k.keywords.join('  ·  '), st('serif', 9.2, MUTED)) }] : [] }));
         }); break;
         case 'languages': items.forEach((l) => {
           const lvl = l.native ? L.native : l.fluency;
           const dims = codes.CEFR_DIMS.filter(([k2]) => l.cefr && l.cefr[k2]).map(([k2]) => `${L[k2]} ${l.cefr[k2]}`);
-          entry({ plainHead: true, title: [Object.assign({ text: l.language || l.code || '' }, st('serifSemi', 9.6, INK)), ...(lvl ? [Object.assign({ text: '   ' + lvl }, META)] : [])], body: dims.length ? [{ spans: P(dims.join('  ·  '), st('sans', 7.9, MUTED)) }] : [], gapAfter: 5 });
+          entry({ plainHead: true, title: [Object.assign({ text: l.language || l.code || '' }, st('serifSemi', 9.6, INK)), ...(lvl ? [Object.assign({ text: '   ' + lvl }, META)] : [])], body: dims.length ? [{ spans: P(dims.join('  ·  '), st('sans', 7.9, MUTED)) }] : [] });
         }); break;
-        case 'references': items.forEach((r) => entry({ body: [...rich(r.reference, st('serifItalic', 9.4, INK)), { spans: P('— ' + (r.name || ''), META) }], gapAfter: 7 })); break;
+        case 'references': items.forEach((r) => entry({ body: [...rich(r.reference, st('serifItalic', 9.4, INK)), { spans: P('— ' + (r.name || ''), META) }] })); break;
         default: break;
       }
       // The heading: a Heading 2 paragraph of its own, at the heading column's place (its rule spans the page) (the PDF sets it beside the first line; a
       // paragraph of its own is what navigation panes, converters and résumé parsers recognise as a section title). Its rule
-      // sits as far from the text above as from the heading's capitals below (about 8 pt each, the PDF's gap above the
-      // rule), its line no taller than the font's own, so the heading stays close to the content it names. (A frame beside
+      // sits where the PDF's does: about 8 pt under the descenders of the text above and 11 pt over the capitals below
+      // (the heading's here), its line no taller than the font's own, so the heading stays close to the content it names. (A frame beside
       // the first line, as the PDF sets it, is lost in LibreOffice's text export and drawn after the page's text in its
       // PDFs; Google Docs has no frames.)
       out.push(d.p([hs], { heading: 2, keepNext: true, line: lead(7.6, 1.3), bidi: dir === 'rtl', before: ruleBefore, border: { top: rule } }));
-      ruleBefore = 6.5; rule = { width: 0.4, color: RULE, space: 6 };
+      ruleBefore = 6.5; rule = { width: 0.4, color: RULE, space: 8 };
       entries.forEach((e, ei) => {
         const paras = [];
         const dateSpans = e.dates ? [{ tab: true }, Object.assign({ text: e.dates }, META)] : [];
@@ -133,17 +134,22 @@
           paras.push({ spans: [...titleSpans, ...dateSpans], o: { heading: e.plainHead ? 0 : 3, ind: { start: CI }, tabs: TABS, keepNext: true, keepLines: true, line: lead(size) } });
         }
         if (e.sub) paras.push({ spans: e.sub, o: { ind: { start: CI }, keepNext: !!e.body.length, line: lead(9.4) } });
-        let bodyFirst = true;
-        (e.body || []).forEach((bl, bi) => {
+        let bodyFirst = true, prev = null;
+        (e.body || []).forEach((bl) => {
           if (bl.sep) { if (paras.length) paras[paras.length - 1].o.after = (paras[paras.length - 1].o.after || 0) + 7; return; }
-          const before = bodyFirst && paras.length ? 1.5 : bi && !bl.bullet ? 3 : 0;
-          bodyFirst = false;
+          // (as the PDF: HEAD_GAP under the entry's head; PARA_GAP between paragraphs, and around a list as a whole, not between its items)
+          const before = bodyFirst && paras.length ? HEAD_GAP : prev && !(bl.bullet && prev.bullet) ? PARA_GAP : 0;
+          bodyFirst = false; prev = bl;
           const size = Math.max(...bl.spans.map((x) => x.size || 9.4));
           if (bl.bullet) paras.push({ spans: bl.spans, o: { list: { numId }, ind: { start: CI + 10, hanging: 10 }, before, line: lead(size) } });
           else paras.push({ spans: bl.spans, o: { ind: { start: CI }, before, line: lead(size) } });
         });
         if (!paras.length) return;
-        paras[paras.length - 1].o.after = (paras[paras.length - 1].o.after || 0) + (ei < entries.length - 1 ? (e.gapAfter == null ? 9 : e.gapAfter) : 2);
+        const last = paras[paras.length - 1], next = entries[ei + 1];
+        // (between entries: as the PDF, from the descenders to the capitals; a word processor sets an entry title's line
+        // about 1 pt lower in its box than the PDF, and leaves less under a small sans line: measured in LibreOffice)
+        const fix = next ? (next.title && !next.plainHead && next.title.some((x) => x.text) ? -0.75 : 0) + (Math.max(...last.spans.map((x) => x.size || 0)) < 9 ? 0.5 : 0) : 0;
+        last.o.after = (last.o.after || 0) + (next ? ENTRY_GAP + fix : 2);
         paras.forEach((x) => out.push(d.p(x.spans, Object.assign({ bidi: dir === 'rtl' }, x.o))));
       });
     }

@@ -46,6 +46,11 @@ into `dist/polyglot-cv.html`.
 - Word documents stay plain and robust: paragraphs, tab stops, simple tables, real lists; line and row heights are minimums
   (`atLeast`), never exact, except for empty spacer paragraphs; no text boxes, frames, floating objects, alternate
   content, complex fields, hidden text or no-break spaces; document order is reading order.
+- Vertical spacing is optical: equal gaps of a kind (text → section rule, rule → next line, between entries, between
+  paragraphs / around a list / before a meta line, URL or attribution, an entry's head → its text) look equal on the page
+  whatever the lines' sizes. The default layout lays gaps from the ink above (`T.inkBottom`) to the capitals below
+  (`inkGap`); flow layouts part paragraphs by `PARA`, not a whole blank line (`textBox` / `d.lines` option `blank`).
+  `tests/optical.mjs` measures it on pixels (e2e, PDF and DOCX via LibreOffice).
 - Layouts tag what they draw (`ctx.tag`: `el(type, attrs, fn)`, `node` + `into` / `rows` for rows a flow draws later,
   `artifact` / `pagination`; `ctx.figure` for the photo): headings `H1`–`H3`, `Sect` / `Div`, `P`, lists
   `L > LI > Lbl + LBody`, form grids `Table > TR > TH (Scope) / TD` (regular: `ColSpan` / `RowSpan`, see `tag.spans`);
