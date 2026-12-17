@@ -582,7 +582,10 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
       const r = await page.evaluate(async ({ sample, lay, ex }) => {
         const { PCV } = window, U = PCV.util, m = PCV.model.sample(sample), layout = lay || PCV.model.settings(m).layout || 'default';
         const strip = (o) => { const c = JSON.parse(JSON.stringify(PCV.model.forExport(o))); delete c.meta.lastModified; return c; };
-        const docx = await PCV.docx.build(m, { layout, compress: 'max' }), pdf = await PCV.pdf.build(m, { layout });
+        // (maximum compression, as the app's downloads use, for the English and Japanese documents; it only changes how
+        // the ZIP entries are deflated, and Zopfli takes seconds per document, so the other cases use the default)
+        const max = !lay && (sample === 'en' || sample === 'ja');
+        const docx = await PCV.docx.build(m, { layout, compress: max ? 'max' : undefined }), pdf = await PCV.pdf.build(m, { layout });
         const files = await U.unzip(docx.bytes), text = (n) => { const f = files.find((x) => x.name === n); return f ? U.dec(f.data) : null; };
         const fromPdf = (await PCV.pdf.extract(pdf.bytes)).map((f) => [f.name, U.dec(f.data)]);
         const fromDocx = (await PCV.docx.extract(docx.bytes)).map((f) => [f.name, f.data]);

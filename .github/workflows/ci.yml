@@ -62,9 +62,10 @@ jobs:
           L=$RUNNER_TEMP/install; mkdir -p "$L"; pids=()
           lane() { local n=$1; shift; ( set -e; t=$SECONDS; "$@"; echo "($n: $((SECONDS - t)) s)" ) >"$L/$n.log" 2>&1 & pids+=("$!:$n"); }
           apt_tools() { # one apt-get install for the tools and Chromium's missing libraries (install-deps would update again)
+            sudo apt-get update -q >"$L/apt-update.log" 2>&1 & up=$!
             pw=$(npx playwright install-deps --dry-run chromium 2>/dev/null | sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' | tr '\n' ' ')
             echo "[$SECONDS s] Chromium needs: ${pw:-nothing}"
-            sudo apt-get update -q; echo "[$SECONDS s] updated"
+            wait $up; echo "[$SECONDS s] updated"
             sudo apt-get install -y --no-install-recommends libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui $pw
             echo "[$SECONDS s] installed"
           }
@@ -99,7 +100,7 @@ jobs:
       - name: Tests (single-file build with every reference validator; source build parity and build-dependent groups; unit)
         env:
           PCV_PAGE: ${{ github.workspace }}/dist/polyglot-cv.html
-          E2E_JOBS: 2
+          E2E_JOBS: 3
         run: |
           echo "$(nproc) CPUs, $(free -g | awk '/Mem:/{print $2}') GB"
           node tests/e2e.mjs test-out/dist --jobs "$E2E_JOBS" --source test-out/source \

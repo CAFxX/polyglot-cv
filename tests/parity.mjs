@@ -2,7 +2,8 @@
 // make the same files, byte for byte. Both run in headless Chromium with the same fixed clock and the same seeded
 // randomness (document ids, PDF file ids), then make every export: each sample (and an empty CV) in each layout, as
 // PDF, Word and Markdown, with the data and without it (PDF without attachments, Word without its Custom XML parts,
-// Markdown without data blocks), and its five data files; and one PDF with maximum compression (Zopfli: slow). Also the same app surface: the PCV modules,
+// Markdown without data blocks), and its five data files; and a PDF and a Word document with maximum compression (Zopfli:
+// slow). Also the same app surface: the PCV modules,
 // formats, layouts, WebMCP tools and their schemas, the agent docs. Any difference fails, and both files are written
 // to <outDir>/parity/{a,b}/ for a diff.
 // The full e2e suite (tests/e2e.mjs) runs on the single file; this check carries its export results over to the source
@@ -63,6 +64,7 @@ const exportsOf = (page, SAMPLES = SAMPLE_LIST, NODATA = NODATA_LIST) => page.ev
         window.__seed(17); out[k + '.md'] = await hex(PCV.markdown.build(model(s), { layout, embed: data }).text);
       }
       if (s === 'all' && layout === 'default') window.__seed(19), out[`${s}/${layout}/data-max.pdf`] = await hex((await PCV.pdf.build(model(s), { layout, compress: 'max' })).bytes);
+      if (s === 'all' && layout === 'default') window.__seed(29), out[`${s}/${layout}/data-max.docx`] = await hex((await PCV.docx.build(model(s), { layout, compress: 'max' })).bytes);
     }
   }
   const tools = [...window.__webmcpTools.values()].map((t) => JSON.stringify([t.name, t.description, t.inputSchema, t.annotations || null])).sort();
@@ -77,6 +79,7 @@ const fileOf = (page, key) => page.evaluate(async (key) => {
   const bytes = (x) => Array.from(typeof x === 'string' ? U.enc(x) : x);
   if (!b) { window.__seed(7); return bytes(PCV.formats[a].export(m)); }
   const [kind, ext] = b.split('.'), data = kind !== 'nodata';
+  if (kind === 'data-max' && ext === 'docx') { window.__seed(29); return bytes((await PCV.docx.build(m, { layout: a, compress: 'max' })).bytes); }
   if (kind === 'data-max') { window.__seed(19); return bytes((await PCV.pdf.build(m, { layout: a, compress: 'max' })).bytes); }
   if (ext === 'pdf') { window.__seed(11); return bytes((await PCV.pdf.build(m, { layout: a, attachments: data })).bytes); }
   if (ext === 'docx') { window.__seed(13); return bytes((await PCV.docx.build(m, { layout: a, attachments: data })).bytes); }
@@ -94,7 +97,7 @@ const differ = keys.filter((k) => ra.out[k] !== rb.out[k]);
 for (const k of differ.slice(0, 20)) { // (the first 20)
   for (const [side, p] of [['a', a.page], ['b', b.page]]) { const f = join(out, side, k.replace(/\//g, '_')); mkdirSync(join(out, side), { recursive: true }); writeFileSync(f, Buffer.from(await fileOf(p, k))); }
 }
-check(keys.length > 200 && !differ.length, `${keys.length} exports (${SAMPLE_LIST.length} CVs × ${JSON.parse(ra.surface).layouts.length} layouts × PDF, Word, Markdown, with and without the data; the data files; a PDF with maximum compression) are byte-identical` +
+check(keys.length > 200 && !differ.length, `${keys.length} exports (${SAMPLE_LIST.length} CVs × ${JSON.parse(ra.surface).layouts.length} layouts × PDF, Word, Markdown, with and without the data; the data files; a PDF and a Word document with maximum compression) are byte-identical` +
   (differ.length ? ` — ${differ.length} differ (written to ${out}/a and /b): ${differ.slice(0, 12).join(' ')}` : ''));
 check(ra.surface === rb.surface, 'the same modules, formats, layouts and WebMCP tools (names, descriptions, schemas)' + (ra.surface === rb.surface ? '' : `\n      ${ra.surface}\n      ${rb.surface}`));
 check(ra.agentDocs === rb.agentDocs, 'the same agent instructions (WebMCP get_instructions)');
