@@ -303,7 +303,7 @@ The app describes itself to agents in the current conventions:
 - **Agent Skill** (`skills/polyglot-cv/SKILL.md`, agentskills.io format) for agents that write or convert resumes.
 - **`AGENTS.md`** for coding agents working on this repository.
 - **schema.org `WebApplication`** metadata in the page head.
-- Domain-anchored discovery files (`/.well-known/agent-skills/index.json`, `/.well-known/ard.json`) can only be written for a known domain: run `node tools/build-well-known.mjs <domain>` when deploying at a domain root.
+- Domain-anchored discovery files (`/.well-known/agent-skills/index.json`, `/.well-known/ai-catalog.json`, plus `ard.json` with the same entries for compatibility) can only be written for a known domain: run `node tools/build-well-known.mjs <domain>` when deploying at a domain root.
 
 Regenerate the agent files after editing `agents/*.md` or the schema with `node tools/build-agent-files.mjs`.
 
@@ -317,8 +317,10 @@ Regenerate the agent files after editing `agents/*.md` or the schema with `node 
 CI publishes the app at **https://polyglotcv.atarimae.dev** after the tests pass on `main`:
 
 1. `node tools/build-single.mjs` builds the single-file app.
-2. `node tools/build-site.mjs polyglotcv.atarimae.dev` assembles `site/`: the app as `index.html` (and `polyglot-cv.html` for download), the agent files, `/.well-known/agent-skills/` and `/.well-known/ard.json` for that domain, `_headers`, and **a mirror of every font** the app can use (about 143 MiB, each file checked against its pinned SHA-384). The deployed app is marked `<meta name="pcv-fonts" content="same-origin">`: it loads fonts only from `fonts/mirror/` on its own origin and never contacts a third-party server. The downloadable single file (opened from `file://`), dev servers and deployments without the mirror use the public CDN mirrors instead. Before uploading, CI runs `tests/site-check.mjs`, which serves `site/` with every other host blocked, checks that the Preview draws the PDF (PDF.js inlined in the page, in a worker) and builds PDFs in every layout and many scripts.
+2. `node tools/build-site.mjs polyglotcv.atarimae.dev` assembles `site/`: the app as `index.html` (and `polyglot-cv.html` for download), the agent files, `/.well-known/agent-skills/`, `/.well-known/ai-catalog.json` (linked with `<link rel="ai-catalog">`) and `/.well-known/ard.json` for that domain, `robots.txt` (`User-agent: *`, `Allow: /`, a `Content-Signal` line whose values are the `CONTENT_SIGNAL` constant in `tools/build-site.mjs`, and the sitemap), `sitemap.xml` (generated from the files actually emitted), `_headers`, and **a mirror of every font** the app can use (about 143 MiB, each file checked against its pinned SHA-384). The deployed app is marked `<meta name="pcv-fonts" content="same-origin">`: it loads fonts only from `fonts/mirror/` on its own origin and never contacts a third-party server. The downloadable single file (opened from `file://`), dev servers and deployments without the mirror use the public CDN mirrors instead. Before uploading, CI runs `tests/site-check.mjs`, which serves `site/` with every other host blocked, checks that the Preview draws the PDF (PDF.js inlined in the page, in a worker) and builds PDFs in every layout and many scripts.
 3. `wrangler deploy` (configuration in `wrangler.jsonc`) uploads `site/` as Cloudflare static assets on a Worker named `polyglotcv`, with `polyglotcv.atarimae.dev` as its custom domain.
+
+**Cloudflare-managed robots.txt:** if the zone has Cloudflare's *Manage robots.txt* / AI Crawl Control feature on, Cloudflare serves its own robots.txt (a Content Signals comment block and its own rules) and prepends it to, or replaces, the file in `site/`. The built `robots.txt` only takes full effect when that feature is off or set to merge; check the live `/robots.txt` after the first deploy and change the zone setting in the Cloudflare dashboard if the two disagree.
 
 The deploy job needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a token with the *Edit Cloudflare Workers* permissions for the account and the `atarimae.dev` zone) and `CLOUDFLARE_ACCOUNT_ID`.
 

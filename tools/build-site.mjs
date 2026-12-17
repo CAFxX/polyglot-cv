@@ -3,11 +3,12 @@
 //   llms.txt, llms-full.txt, agents/, schemas/, skills/, AGENTS.md   agent-facing files
 //   fonts/mirror/<key>/<path>         every font the app can use, verified against its pinned SHA-384, so the
 //                                     deployed app loads fonts from its own origin (CDN mirrors stay as fallback)
-//   .well-known/agent-skills/, .well-known/ard.json   domain-anchored discovery files
+//   .well-known/agent-skills/, .well-known/ai-catalog.json, .well-known/ard.json   domain-anchored discovery files
+//   robots.txt, sitemap.xml           crawler policy (Content Signals) and the list of public URLs actually emitted
 //   _headers                          caching and security headers (Cloudflare static assets)
 // Usage: node tools/build-site.mjs <domain>     e.g. node tools/build-site.mjs polyglotcv.atarimae.dev
 // Font downloads are cached in .cache/fonts (npm tarballs from registry.npmjs.org, files from raw.githubusercontent.com).
-import { readFileSync, writeFileSync, mkdirSync, cpSync, existsSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, cpSync, existsSync, rmSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -16,13 +17,16 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const domain = process.argv[2];
 if (!domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) { console.error('usage: node tools/build-site.mjs <domain>'); process.exit(1); }
+// Content Signals (contentsignals.org) published in robots.txt: the owner's policy for what automated systems may do
+// with the site's content. Change the values here only.
+const CONTENT_SIGNAL = 'search=yes, ai-input=yes, ai-train=no';
 const site = join(root, 'site'), cache = join(root, '.cache', 'fonts');
 rmSync(site, { recursive: true, force: true });
 mkdirSync(site, { recursive: true }); mkdirSync(cache, { recursive: true });
 
 /* App and agent files */
 let html = readFileSync(join(root, 'dist', 'polyglot-cv.html'), 'utf8');
-html = html.replace('<link rel="describedby"', '<link rel="ard" href="/.well-known/ard.json" type="application/json">\n<link rel="describedby"');
+html = html.replace('<link rel="describedby"', '<link rel="ai-catalog" href="/.well-known/ai-catalog.json" type="application/json">\n<link rel="ard" href="/.well-known/ard.json" type="application/json">\n<link rel="describedby"');
 // Fonts only from this origin (the mirror below): the deployed app never contacts a CDN.
 html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="pcv-fonts" content="same-origin">');
 if (!html.includes('name="pcv-fonts"')) throw new Error('could not mark the build as same-origin fonts');
@@ -89,6 +93,25 @@ const r = spawnSync(process.execPath, [join(root, 'tools', 'build-well-known.mjs
 if (r.status) process.exit(r.status);
 cpSync(join(root, '.well-known'), join(site, '.well-known'), { recursive: true });
 
+/* robots.txt and sitemap.xml: the sitemap lists the public documents that were actually emitted into site/ */
+const origin = `https://${domain}`;
+writeFileSync(join(site, 'robots.txt'), `User-agent: *
+Content-Signal: ${CONTENT_SIGNAL}
+Allow: /
+
+Sitemap: ${origin}/sitemap.xml
+`);
+const urls = ['/', '/llms.txt', '/llms-full.txt', '/AGENTS.md'];
+for (const f of readdirSync(join(site, 'agents')).sort()) if (f.endsWith('.md')) urls.push('/agents/' + f);
+urls.push('/skills/polyglot-cv/SKILL.md', '/schemas/polyglot-cv.schema.json');
+for (const u of urls) if (u !== '/' && !existsSync(join(site, u))) throw new Error('sitemap: not emitted: ' + u);
+const xml = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+writeFileSync(join(site, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((u) => `  <url><loc>${xml(origin + u)}</loc></url>`).join('\n')}
+</urlset>
+`);
+
 /* Headers (Cloudflare static assets `_headers`) */
 writeFileSync(join(site, '_headers'), `/*
   X-Content-Type-Options: nosniff
@@ -105,6 +128,16 @@ writeFileSync(join(site, '_headers'), `/*
 
 /manifest.webmanifest
   Content-Type: application/manifest+json
+
+/.well-known/ai-catalog.json
+  Content-Type: application/json
+  Access-Control-Allow-Origin: *
+
+/robots.txt
+  Content-Type: text/plain; charset=utf-8
+
+/sitemap.xml
+  Content-Type: application/xml; charset=utf-8
 
 /llms.txt
   Content-Type: text/markdown; charset=utf-8

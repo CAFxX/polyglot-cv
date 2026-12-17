@@ -28,6 +28,30 @@ const external = [], errors = [];
 await ctx.route((u) => !u.href.startsWith(origin), (r) => { external.push(r.request().url()); return r.abort(); });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errors.push(e.message));
+// Discovery files: robots.txt, sitemap.xml and the AI catalog exist, parse, and are linked.
+const disc = [];
+{
+  const d = (ok, msg) => disc.push([ok, msg]);
+  const get = async (p) => (await ctx.request.get(origin + p)).text();
+  const robots = await get('/robots.txt');
+  d(/^User-agent: \*$/m.test(robots) && /^Allow: \/$/m.test(robots), 'robots.txt has "User-agent: *" and "Allow: /"');
+  d(/^Content-Signal: (?:(?:search|ai-input|ai-train)=(?:yes|no)(?:, |$)){1,3}$/m.test(robots.replace(/\r/g, '')) && /ai-train=(yes|no)/.test(robots), 'robots.txt has a well-formed Content-Signal line');
+  const sm = /^Sitemap: (https:\/\/\S+\/sitemap\.xml)$/m.exec(robots);
+  d(!!sm, 'robots.txt names the sitemap: ' + (sm && sm[1]));
+  const xml = await get('/sitemap.xml');
+  const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  d(/^<\?xml version="1\.0" encoding="UTF-8"\?>\s*<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/.test(xml) && xml.trim().endsWith('</urlset>') && locs.length >= 6 && new Set(locs).size === locs.length, `sitemap.xml is a sitemaps.org urlset with ${locs.length} distinct URLs`);
+  const bad = locs.filter((l) => { try { const u = new URL(l); return u.protocol !== 'https:' || (sm && u.origin !== new URL(sm[1]).origin) || (u.pathname !== '/' && !existsSync(join(dir, u.pathname))); } catch (e) { return true; } });
+  d(bad.length === 0 && locs.some((l) => l.endsWith('/llms.txt')) && locs.some((l) => l.endsWith('/AGENTS.md')), 'every sitemap URL is https, on the site origin, and a file that exists' + (bad.length ? ': ' + bad.join(' ') : ''));
+  let cat = null; try { cat = JSON.parse(await get('/.well-known/ai-catalog.json')); } catch (e) { /* reported below */ }
+  d(!!cat && typeof cat.specVersion === 'string' && cat.host && cat.host.identifier && cat.host.displayName && Array.isArray(cat.entries) && cat.entries.length > 0, 'ai-catalog.json parses: specVersion, host, entries');
+  d(!!cat && cat.entries.every((e) => /^urn:air:/.test(e.identifier) && e.type && (e.url || e.data) && Array.isArray(e.representativeQueries) && e.representativeQueries.length), 'every ai-catalog entry has an urn identifier, type, url and representativeQueries');
+  d(!!cat && cat.entries.every((e) => !e.url || new URL(e.url).origin === new URL(sm ? sm[1] : origin).origin && existsSync(join(dir, new URL(e.url).pathname))), 'ai-catalog entry URLs resolve to files in the site');
+  const ard = JSON.parse(await get('/.well-known/ard.json'));
+  d(!!cat && JSON.stringify(ard.entries) === JSON.stringify(cat.entries), 'ard.json (kept for compatibility) carries the same entries');
+  const hdr = readFileSync(join(dir, '_headers'), 'utf8');
+  d(/\/\.well-known\/ai-catalog\.json\n  Content-Type: application\/json\n  Access-Control-Allow-Origin: \*/.test(hdr), '_headers serves ai-catalog.json as application/json with CORS *');
+}
 await page.goto(origin + '/'); await page.waitForFunction(() => window.PCV && window.PCV.app);
 // The Preview: the PDF's pages drawn on canvases (headless Chromium has no built-in PDF viewer).
 const previewDrawn = await page.waitForFunction(() => [...document.querySelectorAll('#pdf-view canvas')].some((c) => {
@@ -49,9 +73,12 @@ const result = await page.evaluate(async () => {
   for (const [k, layout] of cases) { const w = await PCV.docx.build(PCV.model.sample(k), { layout, compress: 'max' }); out.push([`${k}/${layout}: Word document, ${Math.round(w.bytes.length / 1024)} KB, built`, w.bytes.length > 1000 ? 1 : 0, w.warnings.map((x) => x.message)]); }
   return { out, sameOriginOnly: PCV.pdf.sameOriginOnly };
 });
+const linked = await page.evaluate(() => { const l = document.querySelector('head link[rel="ai-catalog"]'); return l && l.getAttribute('href'); });
+disc.push([linked === '/.well-known/ai-catalog.json', 'index.html links <link rel="ai-catalog"> to /.well-known/ai-catalog.json']);
 await browser.close(); server.close();
 
 let failed = !result.sameOriginOnly;
+for (const [ok, msg] of disc) { failed ||= !ok; console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); }
 console.log(result.sameOriginOnly ? 'ok   fonts restricted to the same origin' : 'FAIL the build is not marked same-origin');
 const inlined = ![...served].some((p) => /pdfjs|pdf\.(worker\.)?min\.js/.test(p));
 const previewOk = previewDrawn && inlined && previewWorker; failed ||= !previewOk;
