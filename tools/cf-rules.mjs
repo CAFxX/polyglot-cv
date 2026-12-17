@@ -6,10 +6,12 @@
 //   node tools/cf-rules.mjs plan [siteDir]     print the rules; with a token, also the merged phases and Cloudflare's
 //                                              server-side validation (dry_run=true), changing nothing
 //   node tools/cf-rules.mjs apply [siteDir]    write the rules (validated with dry_run=true first)
+//   node tools/cf-rules.mjs remove             rollback: delete only this repository's rules (others stay)
 //   node tools/cf-rules.mjs verify [origin]    check the live site: HTML by default, Markdown for Accept: text/markdown,
 //                                              Vary: Accept on both, separate ETags and revalidation per variant
 //
-// Environment: CLOUDFLARE_API_TOKEN (Zone → Transform Rules: Edit; Zone → Zone: Read to look the zone up by name, or
+// Environment: CLOUDFLARE_API_TOKEN (Zone → Transform Rules: Edit and Account → Account Rulesets: Read, per Cloudflare's
+// docs; Zone → Zone: Read to look the zone up by name, or
 // set CLOUDFLARE_ZONE_ID instead). With siteDir, the configured pages are checked against the built site first.
 //
 // Other sites share the zone, so the script never touches their rules: it reads each phase's entry point ruleset,
@@ -25,7 +27,7 @@
 //   raw.http.request.uri.path (the path before the rewrite), so it covers both variants of a page and nothing else.
 // - Free plan: 10 active Transform Rules; this adds one URL rewrite rule per page and one response header rule.
 //   No regular expressions (not on Free): `contains` and `in {…}` only.
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -125,48 +127,90 @@ export function client(token, fetchImpl = fetch) {
     return { status: res.status, ok: res.ok && !!json && json.success !== false, json };
   };
 }
-const why = (r) => `HTTP ${r.status}: ${r.json && r.json.errors ? r.json.errors.map((e) => `[${e.code}] ${e.message}`).join('; ') : 'no JSON body'}`;
+// What the token most likely lacks, by the call that failed (Cloudflare's docs for Transform Rules via the API:
+// Transform Rules: Edit and Account Rulesets: Read; the zone lookup by name: Zone: Read).
+const PERMS = {
+  zone: 'Zone → Zone: Read (or set the CLOUDFLARE_ZONE_ID secret instead)',
+  rules: 'Zone → Transform Rules: Edit and Account → Account Rulesets: Read',
+};
+const why = (r, need) => `HTTP ${r.status}: ${r.json && r.json.errors && r.json.errors.length ? r.json.errors.map((e) => `[${e.code}] ${e.message}`).join('; ') : 'no error details'}` +
+  (need && (r.status === 401 || r.status === 403 || (r.json && (r.json.errors || []).some((e) => [9109, 10000].includes(e.code)))) ? ` — the API token most likely lacks ${PERMS[need]}` : '');
 
 export async function zoneId(api, c, env = process.env) {
   if (env.CLOUDFLARE_ZONE_ID) return env.CLOUDFLARE_ZONE_ID;
   const r = await api('GET', `/zones?name=${encodeURIComponent(c.zone)}`);
   const z = r.ok && r.json.result && r.json.result.find((x) => x.name === c.zone);
-  if (!z) throw new Error(`cannot look up the zone ${c.zone} (${why(r)}): give the token Zone → Zone: Read, or set the CLOUDFLARE_ZONE_ID secret`);
+  if (!z) throw new Error(`cannot look up the zone ${c.zone} (${why(r, 'zone')}${r.ok ? ` — the token sees no zone named ${c.zone}; it needs ${PERMS.zone}` : ''})`);
   return z.id;
 }
 
-/** Reads, merges and (unless dryRun) writes both phases. Returns what it did, per phase. */
-export async function apply(api, c, { dryRun = false, log = console.log, env = process.env } = {}) {
-  const zone = await zoneId(api, c, env), ours = buildRules(c), report = {};
-  // read both phases before writing either, so a permission problem changes nothing
+const entry = (zone, phase) => `/zones/${zone}/rulesets/phases/${phase}/entrypoint`;
+/** Reads every phase before anything is written, so a permission problem changes nothing (null: no entry point). */
+async function readPhases(api, zone, phases) {
   const current = {};
-  for (const phase of Object.keys(ours)) {
-    const r = await api('GET', `/zones/${zone}/rulesets/phases/${phase}/entrypoint`);
+  for (const phase of phases) {
+    const r = await api('GET', entry(zone, phase));
     if (r.status === 404) current[phase] = null;
     else if (r.ok && r.json.result) current[phase] = r.json.result.rules || [];
-    else throw new Error(`cannot read the ${phase} rules (${why(r)}): the token needs Zone → Transform Rules: Edit`);
+    else throw new Error(`cannot read the ${phase} rules (${why(r, 'rules')})`);
   }
-  // validate both phases before writing either: Cloudflare checks the whole list (expressions, fields, plan limits)
-  for (const phase of Object.keys(ours)) {
+  return current;
+}
+/** Cloudflare validates the whole list (expressions, fields, plan limits) without publishing it. A dry run answers
+ *  200 with `result: null` (or 204); anything else would mean the request was not treated as a dry run. */
+async function dryRun(api, zone, phase, rules) {
+  const r = await api('PUT', entry(zone, phase) + '?dry_run=true', { rules });
+  if (r.status === 204) return;
+  if (!r.ok) throw new Error(`Cloudflare rejected the ${phase} rules (dry run, nothing changed): ${why(r, 'rules')}`);
+  if (!r.json || r.json.result !== null) throw new Error(`the ${phase} dry run answered with a ruleset instead of result: null — Cloudflare may not have treated it as a dry run; check the zone's rules`);
+}
+/** Writes one phase and checks that every other rule survived and ours are exactly as wanted. */
+async function write(api, zone, phase, rules, foreign, ours, log) {
+  const put = await api('PUT', entry(zone, phase), { rules });
+  if (!put.ok) throw new Error(`writing the ${phase} rules failed: ${why(put, 'rules')}`);
+  const back = (put.json.result && put.json.result.rules) || [];
+  const lost = foreign.filter((f) => !back.some((b) => (f.id && b.id === f.id) || (f.ref && b.ref === f.ref)));
+  const mine = back.filter((b) => isOurs(b, ours.prefix)).map((b) => b.ref + ' ' + b.expression).sort();
+  const want = ours.rules.map((o) => o.ref + ' ' + o.expression).sort();
+  if (lost.length || JSON.stringify(mine) !== JSON.stringify(want)) throw new Error(`${phase}: after writing, ${lost.length} other rule(s) missing; ours ${JSON.stringify(mine)}, wanted ${JSON.stringify(want)}`);
+  log(`${phase}: written (ruleset ${put.json.result.id} version ${put.json.result.version}, ${back.length} rules)`);
+}
+
+/** Phases in the order they are written. Vary first: if writing stops halfway, a page may lack its Markdown
+ *  (harmless) but is never served as Markdown without Vary: Accept. remove goes the other way round. */
+export const WRITE_ORDER = [PHASES.headers, PHASES.rewrite];
+
+/** Reads, merges and (unless dryRun) writes both phases. Returns what it did, per phase. */
+export async function apply(api, c, { dryRun: plan = false, log = console.log, env = process.env } = {}) {
+  const zone = await zoneId(api, c, env), ours = buildRules(c), report = {};
+  const current = await readPhases(api, zone, WRITE_ORDER);
+  for (const phase of WRITE_ORDER) {
     const existing = current[phase] || [];
     const rules = mergeRules(existing, ours[phase], c.refPrefix);
     const foreign = existing.filter((r) => !isOurs(r, c.refPrefix));
-    log(`${phase}: ${current[phase] ? existing.length + ' rules' : 'no entry point yet'}, ${foreign.length} of them not ours (kept); ${dryRun ? 'would write' : 'writing'} ${rules.length}`);
-    const check = await api('PUT', `/zones/${zone}/rulesets/phases/${phase}/entrypoint?dry_run=true`, { rules });
-    if (!check.ok) throw new Error(`Cloudflare rejected the ${phase} rules (dry run, nothing changed): ${why(check)}`);
+    log(`${phase}: ${current[phase] ? existing.length + ' rules' : 'no entry point yet'}, ${foreign.length} of them not ours (kept); ${plan ? 'would write' : 'writing'} ${rules.length}`);
+    await dryRun(api, zone, phase, rules);
     report[phase] = { existing: existing.length, foreign, rules };
   }
-  if (dryRun) return report;
-  for (const [phase, { foreign, rules }] of Object.entries(report)) {
-    const put = await api('PUT', `/zones/${zone}/rulesets/phases/${phase}/entrypoint`, { rules });
-    if (!put.ok) throw new Error(`writing the ${phase} rules failed: ${why(put)}`);
-    const back = (put.json.result && put.json.result.rules) || [];
-    const lost = foreign.filter((f) => !back.some((b) => (f.id && b.id === f.id) || (f.ref && b.ref === f.ref)));
-    const mine = ours[phase].filter((o) => !back.some((b) => b.ref === o.ref && b.expression === o.expression));
-    if (lost.length || mine.length) throw new Error(`${phase}: after writing, ${lost.length} other rule(s) and ${mine.length} of ours are missing`);
-    log(`${phase}: written (ruleset ${put.json.result.id} version ${put.json.result.version})`);
-  }
+  if (plan) return report;
+  for (const phase of WRITE_ORDER) await write(api, zone, phase, report[phase].rules, report[phase].foreign, { prefix: c.refPrefix, rules: ours[phase] }, log);
   return report;
+}
+
+/** Rollback: removes only our rules (rewrite first, then Vary); every other rule stays. */
+export async function remove(api, c, { log = console.log, env = process.env } = {}) {
+  const zone = await zoneId(api, c, env), order = [...WRITE_ORDER].reverse(), plan = {};
+  const current = await readPhases(api, zone, order);
+  for (const phase of order) {
+    const existing = current[phase] || [];
+    if (!existing.some((r) => isOurs(r, c.refPrefix))) { log(`${phase}: none of ours, nothing to do`); continue; }
+    const rules = existing.filter((r) => !isOurs(r, c.refPrefix)).map(writable);
+    log(`${phase}: removing ${existing.length - rules.length} of ours, keeping ${rules.length}`);
+    await dryRun(api, zone, phase, rules);
+    plan[phase] = { rules, foreign: existing.filter((r) => !isOurs(r, c.refPrefix)) };
+  }
+  for (const phase of order) if (plan[phase]) await write(api, zone, phase, plan[phase].rules, plan[phase].foreign, { prefix: c.refPrefix, rules: [] }, log);
+  return plan;
 }
 
 /** Live checks of the negotiated pages (fetchImpl injectable for tests). Throws with every failure listed. */
@@ -214,23 +258,36 @@ async function verifyPage(origin, p, md, fetchImpl, log) {
 }
 
 /* CLI */
+/** In GitHub Actions: an annotation and a job summary line, so a failed (non-blocking) rules step is never silent. */
+function report(ok, cmd, msg) {
+  if (!process.env.GITHUB_ACTIONS) return;
+  const line = (t) => t.replace(/\r?\n/g, ' ');
+  if (!ok) console.log(`::error title=Zone rules (${cmd}) failed — the site is deployed, Markdown negotiation is not::${line(msg)}`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    try { appendFileSync(process.env.GITHUB_STEP_SUMMARY, ok ? `- ✅ zone rules \`${cmd}\`: ${line(msg)}\n` : `- ❌ **zone rules \`${cmd}\` failed** (the site itself is deployed): ${line(msg)}\n`); } catch (e) { /* no summary */ }
+  }
+}
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [cmd, arg] = process.argv.slice(2);
-  const c = loadConfig();
   try {
-    if (cmd === 'verify') await verify((arg || `https://${c.host}`).replace(/\/$/, ''), c);
-    else if (cmd === 'plan' || cmd === 'apply') {
-      if (arg) console.log(`site ${arg}: HTML pages ${checkSite(c, arg).join(' ')} all have their Markdown`);
-      const token = process.env.CLOUDFLARE_API_TOKEN;
+    const c = loadConfig();
+    const token = process.env.CLOUDFLARE_API_TOKEN;
+    let done;
+    if (cmd === 'verify') { await verify((arg || `https://${c.host}`).replace(/\/$/, ''), c); done = 'live site negotiates HTML/Markdown with Vary: Accept'; }
+    else if (cmd === 'plan' || cmd === 'apply' || cmd === 'remove') {
+      if (arg && cmd !== 'remove') console.log(`site ${arg}: HTML pages ${checkSite(c, arg).join(' ')} all have their Markdown`);
       if (!token) {
-        if (cmd === 'apply') throw new Error('CLOUDFLARE_API_TOKEN is not set');
+        if (cmd !== 'plan') throw new Error('CLOUDFLARE_API_TOKEN is not set');
         console.log('no CLOUDFLARE_API_TOKEN: the rules this repository owns (merged into the zone\'s phases on apply):');
         console.log(JSON.stringify(buildRules(c), null, 2));
-      } else {
-        const report = await apply(client(token), c, { dryRun: cmd === 'plan' });
-        if (cmd === 'plan') console.log(JSON.stringify(report, null, 2));
-        console.log(cmd === 'plan' ? 'plan: Cloudflare accepted the rules (dry run); nothing changed' : 'rules applied');
+        done = 'printed (no token)';
+      } else if (cmd === 'remove') { await remove(client(token), c); done = 'our rules removed; other rules kept'; }
+      else {
+        const rep = await apply(client(token), c, { dryRun: cmd === 'plan' });
+        if (cmd === 'plan') console.log(JSON.stringify(rep, null, 2));
+        done = cmd === 'plan' ? 'Cloudflare accepted the rules (dry run); nothing changed' : 'rules applied';
       }
-    } else { console.error('usage: node tools/cf-rules.mjs plan|apply [siteDir] | verify [origin]'); process.exit(2); }
-  } catch (e) { console.error('FAIL ' + e.message); process.exit(1); }
+    } else { console.error('usage: node tools/cf-rules.mjs plan|apply [siteDir] | remove | verify [origin]'); process.exit(2); }
+    console.log(done); report(true, cmd, done);
+  } catch (e) { console.error('FAIL ' + e.message); report(false, cmd, e.message); process.exit(1); }
 }

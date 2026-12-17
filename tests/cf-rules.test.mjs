@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadConfig, buildRules, mergeRules, apply, verify, checkSite, PHASES } from '../tools/cf-rules.mjs';
+import { loadConfig, buildRules, mergeRules, apply, remove, verify, checkSite, PHASES } from '../tools/cf-rules.mjs';
 
 const c = loadConfig();
 const quiet = () => {};
@@ -79,7 +79,7 @@ test('merge: an empty or missing phase gets just ours; a phase without ours gets
 });
 
 /** A mock of the Cloudflare API; records every call. */
-function mockApi({ phases = {}, zones = [{ id: 'Z1', name: 'atarimae.dev' }], fail = {} } = {}) {
+function mockApi({ phases = {}, zones = [{ id: 'Z1', name: 'atarimae.dev' }], fail = {}, dryRunWrites = false } = {}) {
   const calls = [], store = JSON.parse(JSON.stringify(phases));
   const api = async (method, path, body) => {
     calls.push({ method, path, body });
@@ -91,7 +91,7 @@ function mockApi({ phases = {}, zones = [{ id: 'Z1', name: 'atarimae.dev' }], fa
     if (method === 'GET') return store[m[2]] ? { status: 200, ok: true, json: { success: true, result: { id: 'R-' + m[2], rules: store[m[2]] } } } : { status: 404, ok: false, json: { success: false, errors: [{ code: 10003, message: 'not found' }] } };
     if (method === 'PUT') {
       for (const r of body.rules) assert.ok(!('version' in r) && !('last_updated' in r), 'read-only fields sent back');
-      if (m[3]) return { status: 200, ok: true, json: { success: true, result: null } };
+      if (m[3] && !dryRunWrites) return { status: 200, ok: true, json: { success: true, result: null } };
       store[m[2]] = body.rules.map((r, i) => ({ id: r.id || 'new' + i, version: '1', ...r }));
       return { status: 200, ok: true, json: { success: true, result: { id: 'R-' + m[2], version: '2', rules: store[m[2]] } } };
     }
@@ -106,7 +106,8 @@ test('apply: missing entry points are created; other rules survive; dry run befo
   assert.deepEqual(store[PHASES.rewrite].map((r) => r.ref), ['a1', 'other-site', c.refPrefix + 'rewrite-root']);
   assert.deepEqual(store[PHASES.headers].map((r) => r.ref), [c.refPrefix + 'vary-accept']);
   const puts = calls.filter((x) => x.method === 'PUT').map((x) => x.path.replace(/.*phases\//, ''));
-  assert.deepEqual(puts, [`${PHASES.rewrite}/entrypoint?dry_run=true`, `${PHASES.headers}/entrypoint?dry_run=true`, `${PHASES.rewrite}/entrypoint`, `${PHASES.headers}/entrypoint`]);
+  // Vary is written before the rewrite: a half-done run never serves Markdown without Vary: Accept
+  assert.deepEqual(puts, [`${PHASES.headers}/entrypoint?dry_run=true`, `${PHASES.rewrite}/entrypoint?dry_run=true`, `${PHASES.headers}/entrypoint`, `${PHASES.rewrite}/entrypoint`]);
   // idempotent: a second run keeps the same rules and ids
   const before = JSON.stringify(store);
   await apply(api, c, { log: quiet, env: {} });
@@ -133,6 +134,34 @@ test('apply: API errors fail loudly and change nothing', async () => {
   const { api: api2, calls } = mockApi({ zones: [] });
   await apply(api2, c, { log: quiet, env: { CLOUDFLARE_ZONE_ID: 'Z1' } });
   assert.ok(!calls.some((x) => x.path.startsWith('/zones?')));
+});
+
+test('apply: a 403 names the permission the token most likely lacks', async () => {
+  const { api } = mockApi({ fail: { [`GET /zones/Z1/rulesets/phases/${PHASES.headers}/entrypoint`]: 403 } });
+  await assert.rejects(apply(api, c, { log: quiet, env: {} }), /Transform Rules: Edit and Account → Account Rulesets: Read/);
+  const { api: api2 } = mockApi({ fail: { 'GET /zones?name=atarimae.dev': 403 } });
+  await assert.rejects(apply(api2, c, { log: quiet, env: {} }), /Zone → Zone: Read/);
+});
+
+test('plan: a dry run that answers with a ruleset (not result: null) fails, and nothing else is sent', async () => {
+  const { api, calls } = mockApi({ phases: { [PHASES.rewrite]: foreign }, dryRunWrites: true });
+  await assert.rejects(apply(api, c, { dryRun: true, log: quiet, env: {} }), /result: null/);
+  assert.equal(calls.filter((x) => x.method === 'PUT').length, 1);
+});
+
+test('remove: takes out only our rules, rewrite first, and keeps every other rule', async () => {
+  const { api, calls, store } = mockApi({ phases: { [PHASES.rewrite]: foreign } });
+  await apply(api, c, { log: quiet, env: {} });
+  calls.length = 0;
+  await remove(api, c, { log: quiet, env: {} });
+  assert.deepEqual(store[PHASES.rewrite].map((r) => r.ref), ['a1', 'other-site']);
+  assert.equal(store[PHASES.rewrite][1].description, 'someone else');
+  assert.deepEqual(store[PHASES.headers], []);
+  const puts = calls.filter((x) => x.method === 'PUT' && !x.path.includes('dry_run')).map((x) => x.path.replace(/.*phases\/|\/entrypoint/g, ''));
+  assert.deepEqual(puts, [PHASES.rewrite, PHASES.headers]);
+  calls.length = 0;
+  await remove(api, c, { log: quiet, env: {} }); // nothing of ours left: no writes
+  assert.ok(!calls.some((x) => x.method === 'PUT'));
 });
 
 test('apply: a write that loses another rule fails', async () => {

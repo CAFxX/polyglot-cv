@@ -4,6 +4,12 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      zone_rules:
+        description: "Markdown for agents zone rules on deploy: apply (default), or remove (rollback; deletes only this repository's rules)"
+        type: choice
+        options: [apply, remove]
+        default: apply
 
 permissions:
   contents: read
@@ -174,13 +180,6 @@ jobs:
           npx playwright install --with-deps chromium
           node tests/site-check.mjs site
           node tests/negotiation.mjs site index.html
-      # Markdown for agents: zone Transform Rules (tools/cf-rules.json), which wrangler cannot deploy. Validated by
-      # Cloudflare (dry run) before the site is deployed, written after it, then checked live.
-      - name: Validate the zone rules (Cloudflare dry run, changes nothing)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
-        run: node tools/cf-rules.mjs plan site
       - name: Deploy to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:
@@ -188,11 +187,6 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: '4.171.1'
           command: deploy
-      - name: Apply the zone rules (Markdown at the page URL for Accept text/markdown; Vary Accept)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
-        run: node tools/cf-rules.mjs apply site
       - name: Smoke test the live site
         run: |
           set -e
@@ -213,5 +207,23 @@ jobs:
           check /.well-known/ard.json json
           check /fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf font
           curl -sSI "$base/fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf" | grep -i 'cache-control: public, max-age=31536000, immutable'
-      - name: Markdown for agents, live (HTML by default, Markdown for Accept text/markdown, Vary, ETags, 304s)
-        run: node tools/cf-rules.mjs verify https://polyglotcv.atarimae.dev
+      # Markdown for agents: zone Transform Rules (tools/cf-rules.json; wrangler cannot deploy zone rules). Never blocks
+      # the site deploy above: a failure here (e.g. a permission the token lacks) leaves the job green but shows an
+      # error annotation and a line in the job summary. Rollback: run the workflow on main with zone_rules = remove,
+      # or locally: CLOUDFLARE_API_TOKEN=… node tools/cf-rules.mjs remove
+      - name: Zone rules (Markdown at the page URL for Accept text/markdown, Vary Accept), then the live check
+        id: rules
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          ZONE_RULES: ${{ inputs.zone_rules || 'apply' }}
+        run: |
+          if [ "$ZONE_RULES" = remove ]; then node tools/cf-rules.mjs remove; exit; fi
+          node tools/cf-rules.mjs apply site
+          node tools/cf-rules.mjs verify https://polyglotcv.atarimae.dev
+      - name: Report a failed zone rules step
+        if: steps.rules.outcome == 'failure'
+        run: |
+          echo "::warning title=Markdown for agents not active::The site is deployed, but the zone rules step failed; see its log and the job summary."
+          echo "- ⚠️ The site is deployed; the Markdown-for-agents zone rules step failed (see its log)." >> "$GITHUB_STEP_SUMMARY"
