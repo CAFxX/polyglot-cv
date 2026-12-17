@@ -55,18 +55,33 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Install tools
+        # Independent installs side by side (apt, Chromium, Python packages, veraPDF, the second pdftotext, the DOCX
+        # validator's build), each logged on its own; the step fails if any of them fails.
         run: |
           npm ci
-          npx playwright install --with-deps chromium
-          python -m pip install --quiet 'jsonschema[format]>=4.23' referencing 'pdfminer.six==20260107' 'python-docx>=1.1' 'docx2txt>=0.9'
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui
-          mvn -q -f tests/validators/verapdf-pom.xml dependency:copy-dependencies -DoutputDirectory="$VERAPDF_HOME/lib"
-          pdftotext -v
+          L=$RUNNER_TEMP/install; mkdir -p "$L"; pids=()
+          lane() { local n=$1; shift; ( set -e; t=$SECONDS; "$@"; echo "($n: $((SECONDS - t)) s)" ) >"$L/$n.log" 2>&1 & pids+=("$!:$n"); }
+          apt_tools() {
+            sudo apt-get update -q
+            sudo apt-get install -y --no-install-recommends libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui
+            npx playwright install-deps chromium
+          }
+          lane apt apt_tools
+          lane chromium npx playwright install chromium
+          lane pip python -m pip install --quiet 'jsonschema[format]>=4.23' referencing 'pdfminer.six==20260107' 'python-docx>=1.1' 'docx2txt>=0.9'
+          lane verapdf mvn -q -f tests/validators/verapdf-pom.xml dependency:copy-dependencies -DoutputDirectory="$VERAPDF_HOME/lib"
           # a second pdftotext major version (the runner's is 26.x): Ubuntu 24.04's poppler 24.02, read by e2e too
-          alt=$(bash tests/validators/poppler-alt.sh noble "$RUNNER_TEMP/poppler-noble")
-          echo "PDFTOTEXT_ALT=$alt" >> "$GITHUB_ENV"
-          tests/validators/docx-check.sh --version # builds the DOCX validator (NuGet) first: a failed build fails this step
+          lane poppler-alt bash -c 'bash tests/validators/poppler-alt.sh noble "$RUNNER_TEMP/poppler-noble" > "$RUNNER_TEMP/poppler-alt.path"'
+          # builds the DOCX validator (NuGet) first: a failed build fails this step
+          lane docx-check tests/validators/docx-check.sh --version
+          bad=0
+          for p in "${pids[@]}"; do
+            n=${p#*:}; if wait "${p%%:*}"; then r=ok; else r=FAILED; bad=1; fi
+            echo "::group::$n ($r)"; cat "$L/$n.log"; echo "::endgroup::"
+          done
+          [ $bad = 0 ]
+          echo "PDFTOTEXT_ALT=$(cat "$RUNNER_TEMP/poppler-alt.path")" >> "$GITHUB_ENV"
+          pdftotext -v; "$(cat "$RUNNER_TEMP/poppler-alt.path")" -v
 
       - name: Generated files are up to date
         run: |
@@ -76,16 +91,23 @@ jobs:
       - name: Build single-file app
         run: node tools/build-single.mjs
 
-      - name: Unit tests
-        run: node tests/unit.mjs
-
-      - name: Tests (source) with every reference validator
-        run: node tests/e2e.mjs test-out/source
-
-      - name: Tests (single-file build)
+      # The whole e2e suite runs once, on the single file, its groups in worker processes side by side (tests/e2e.mjs
+      # --jobs). The source build gets the build parity check (tests/parity.mjs: the same exports, byte for byte) and
+      # the groups whose behaviour depends on how the app is built (--subset build); the unit tests run alongside.
+      - name: Tests (single-file build, every reference validator; source build parity and build-dependent groups; unit)
         env:
-          PCV_PAGE: ${{ github.workspace }}/dist/polyglot-cv.html
-        run: node tests/e2e.mjs test-out/dist
+          E2E_JOBS: 3
+        run: |
+          L=$RUNNER_TEMP/tests; mkdir -p "$L"
+          ( t=$SECONDS; PCV_PAGE="$GITHUB_WORKSPACE/dist/polyglot-cv.html" node tests/e2e.mjs test-out/dist --jobs "$E2E_JOBS"; r=$?; echo "(e2e on the single file: $((SECONDS - t)) s)"; exit $r ) >"$L/dist.log" 2>&1 & dist=$!
+          ( set -e; t=$SECONDS; node tests/unit.mjs; echo "(unit: $((SECONDS - t)) s)"
+            t=$SECONDS; node tests/parity.mjs test-out; echo "(parity: $((SECONDS - t)) s)"
+            t=$SECONDS; node tests/e2e.mjs test-out/source --subset build --jobs 2; echo "(e2e build-dependent groups on the source: $((SECONDS - t)) s)" ) >"$L/source.log" 2>&1 & src=$!
+          bad=0
+          wait $src && r=ok || { r=FAILED; bad=1; }; echo "::group::unit, parity, source build ($r)"; cat "$L/source.log"; echo "::endgroup::"
+          wait $dist && r=ok || { r=FAILED; bad=1; }; echo "::group::e2e on the single file ($r)"; cat "$L/dist.log"; echo "::endgroup::"
+          tail -40 "$L/dist.log"
+          [ $bad = 0 ]
 
       - uses: actions/upload-artifact@v5
         with:
