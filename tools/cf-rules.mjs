@@ -244,16 +244,17 @@ async function verifyPage(origin, p, md, fetchImpl, log) {
   expect(html.vary.includes('accept') && any.vary.includes('accept'), `HTML response without Vary: Accept (${html.vary.join(', ')})`);
   expect(mdr.vary.includes('accept'), `Markdown response without Vary: Accept (${mdr.vary.join(', ')})`);
   expect(!/immutable/.test(html.cc + mdr.cc), `negotiated responses must not be immutable (${html.cc} / ${mdr.cc})`);
-  // separate validators: a cached copy of one variant never revalidates as the other
-  expect(html.etag && mdr.etag && html.etag !== mdr.etag, `ETags must differ per variant (${html.etag} / ${mdr.etag})`);
-  if (html.etag && mdr.etag && html.etag !== mdr.etag) {
-    const md304 = await get('text/markdown', { 'if-none-match': mdr.etag }), html304 = await get(BROWSER, { 'if-none-match': html.etag });
-    const cross = await get('text/markdown', { 'if-none-match': html.etag });
-    expect(md304.status === 304 && md304.vary.includes('accept'), `Markdown revalidation → ${md304.status} (want 304 with Vary: Accept)`);
-    expect(html304.status === 304 && html304.vary.includes('accept'), `HTML revalidation → ${html304.status} (want 304 with Vary: Accept)`);
-    expect(cross.status === 200 && /^text\/markdown/.test(cross.type), `the HTML ETag revalidated a Markdown request → ${cross.status} (want 200 Markdown)`);
+  // separate validators: a cached copy of one variant never revalidates as the other. A variant may have no ETag at all
+  // (Cloudflare sends none for this site's HTML, before and after the rules): it then always comes back whole, which is safe.
+  expect(html.etag || mdr.etag, 'neither variant has an ETag: Markdown revalidation would be lost');
+  expect(!(html.etag && mdr.etag && html.etag === mdr.etag), `ETags must differ per variant (${html.etag} / ${mdr.etag})`);
+  for (const [own, accept, want, other, otherAccept, otherWant] of [[html, BROWSER, /^text\/html/, mdr, 'text/markdown', /^text\/markdown/], [mdr, 'text/markdown', /^text\/markdown/, html, BROWSER, /^text\/html/]]) {
+    if (!own.etag || own.etag === other.etag) continue;
+    const name = want.source.includes('html') ? 'HTML' : 'Markdown', r304 = await get(accept, { 'if-none-match': own.etag }), cross = await get(otherAccept, { 'if-none-match': own.etag });
+    expect(r304.status === 304 && r304.vary.includes('accept'), `${name} revalidation → ${r304.status} (want 304 with Vary: Accept)`);
+    expect(cross.status === 200 && otherWant.test(cross.type), `the ${name} ETag revalidated the other variant → ${cross.status} ${cross.type} (want 200)`);
   }
-  if (!fails.length) log(`ok   ${p}: HTML (${html.etag}) and Markdown (${mdr.etag}), both Vary: Accept, 304s per variant`);
+  if (!fails.length) log(`ok   ${p}: HTML (ETag ${html.etag || 'none'}) and Markdown (ETag ${mdr.etag || 'none'}), both Vary: Accept, 304s per variant, none across`);
   return fails;
 }
 

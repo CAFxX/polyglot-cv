@@ -189,10 +189,12 @@ async function site(opts = {}) {
     const md = /text\/markdown/i.test(q.headers.accept || '') && !opts.noRewrite;
     let p = q.url === '/' ? (md ? '/index.md' : '/index.html') : q.url;
     if (!bodies[p]) { r.writeHead(404); return r.end(); }
-    const b = bodies[p], h = { 'content-type': p.endsWith('.md') ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8', etag: opts.sameEtag ? 'W/"same"' : etag(b), 'cache-control': 'public, max-age=0, must-revalidate' };
+    const b = bodies[p], h = { 'content-type': p.endsWith('.md') ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8', etag: opts.sameEtag ? 'W/"same"' : opts.noHtmlEtag && !p.endsWith('.md') ? undefined : opts.noEtag ? undefined : etag(b), 'cache-control': 'public, max-age=0, must-revalidate' };
     if (q.url === '/' && !(opts.noVaryOnMd && md)) h.vary = 'Accept-Encoding, Accept';
     else h.vary = 'Accept-Encoding';
-    if (q.headers['if-none-match'] === h.etag) { r.writeHead(304, h); return r.end(); }
+    if (h.etag === undefined) delete h.etag;
+    const tags = opts.crossEtag ? Object.values(bodies).map(etag) : [h.etag];
+    if (q.headers['if-none-match'] && tags.includes(q.headers['if-none-match'])) { r.writeHead(304, h); return r.end(); }
     r.writeHead(200, h); r.end(b);
   });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
@@ -204,7 +206,12 @@ test('verify: passes against a correctly negotiating site', async () => {
   try { await verify(s.origin, c, { tries: 1, log: quiet }); } finally { s.close(); }
 });
 
-for (const [opt, why] of [['noRewrite', /want 200 text\/markdown/], ['noVaryOnMd', /Markdown response without Vary/], ['sameEtag', /ETags must differ/]]) {
+test('verify: passes when the HTML has no ETag (as Cloudflare serves this site\'s HTML)', async () => {
+  const s = await site({ noHtmlEtag: true });
+  try { await verify(s.origin, c, { tries: 1, log: quiet }); } finally { s.close(); }
+});
+
+for (const [opt, why] of [['noRewrite', /want 200 text\/markdown/], ['noVaryOnMd', /Markdown response without Vary/], ['sameEtag', /ETags must differ/], ['noEtag', /neither variant has an ETag/], ['crossEtag', /revalidated the other variant/]]) {
   test('verify: fails when ' + opt, async () => {
     const s = await site({ [opt]: true });
     try { await assert.rejects(verify(s.origin, c, { tries: 1, log: quiet }), why); } finally { s.close(); }
