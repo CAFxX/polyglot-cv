@@ -1644,6 +1644,8 @@ test('final C1: a master export leaves out sensitive disclosures and ◇ data th
 test('final I1: Edit source applies only on Apply, refuses non-objects, asks before removing CVs; Cancel reverts', async () => {
   const app = PCV.app, keep = PCV.util.deepCopy(app.doc), act = app.activeCv;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // waits for a dialog that should close (up to 3 s: CI runs several suites at once), instead of a fixed pause
+  const closed = async () => { for (let t = 0; t < 60 && document.querySelector('#json-dialog'); t++) await wait(50); };
   const open = () => { [...document.querySelectorAll('#more-menu [role^=menuitem]')].find((b) => /Edit source/.test(b.textContent)).click(); return document.querySelector('#json-edit'); };
   const type = (ta, v) => { ta.value = v; ta.dispatchEvent(new Event('input', { bubbles: true })); };
   const btn = (v) => document.querySelector(`#json-dialog button[value="${v}"]`);
@@ -1653,7 +1655,7 @@ test('final I1: Edit source applies only on Apply, refuses non-objects, asks bef
     const snap = JSON.stringify(app.doc);
     let ta = open();
     for (const v of ['1', '[]', 'null']) { type(ta, v); await wait(400); eq(JSON.stringify(app.doc), snap, 'typing ' + v + ' changes nothing'); }
-    btn('').click(); await wait(50);
+    btn('').click(); await closed();
     assert(!document.querySelector('#json-dialog'), 'Cancel closes');
     eq(JSON.stringify(app.doc), snap, 'Cancel: everything intact');
     ta = open();
@@ -1669,13 +1671,13 @@ test('final I1: Edit source applies only on Apply, refuses non-objects, asks bef
     type(ta, JSON.stringify(j)); btn('apply').click(); await wait(50);
     assert(/1 CV/.test(asked) && document.querySelector('#json-dialog') && JSON.stringify(app.doc) === snap, 'asked before removing a CV; declined: nothing applied — ' + asked);
     window.confirm = () => true;
-    btn('apply').click(); await wait(50);
+    btn('apply').click(); await closed();
     assert(!document.querySelector('#json-dialog') && app.doc.basics.label === 'No CVs' && app.doc.meta.polyglotcv.cvs.length === 0, 'confirmed: applied');
     ta = open(); const k = JSON.parse(ta.value); k.basics.label = 'Edited';
     asked = ''; window.confirm = (q) => { asked = q; return true; };
     type(ta, JSON.stringify(k)); await wait(400);
     eq(app.doc.basics.label, 'No CVs', 'not applied while typing');
-    btn('apply').click(); await wait(50);
+    btn('apply').click(); await closed();
     assert(app.doc.basics.label === 'Edited' && !asked, 'Apply with no CV removed: applied without asking');
   } finally { window.confirm = orig; document.querySelectorAll('#json-dialog').forEach((d) => d.close()); app.doc = keep; app.switchTo(act); }
 });
