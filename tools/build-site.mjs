@@ -5,6 +5,8 @@
 //                                     deployed app loads fonts from its own origin (CDN mirrors stay as fallback)
 //   .well-known/agent-skills/, .well-known/ai-catalog.json, .well-known/ard.json   domain-anchored discovery files
 //   robots.txt, sitemap.xml           crawler policy (Content Signals) and the list of public URLs actually emitted
+//   index.md (one .md per HTML page in the sitemap)   the page described in Markdown for agents; the zone's Transform
+//                                     Rules (tools/cf-rules.json) serve it at the page's own URL for Accept: text/markdown
 //   _headers                          caching and security headers (Cloudflare static assets)
 // Usage: node tools/build-site.mjs <domain>     e.g. node tools/build-site.mjs polyglotcv.atarimae.dev
 // Font downloads are cached in .cache/fonts (npm tarballs from registry.npmjs.org, files from raw.githubusercontent.com).
@@ -29,6 +31,9 @@ let html = readFileSync(join(root, 'dist', 'polyglot-cv.html'), 'utf8');
 html = html.replace('<link rel="describedby"', '<link rel="ai-catalog" href="/.well-known/ai-catalog.json" type="application/json">\n<link rel="ard" href="/.well-known/ard.json" type="application/json">\n<link rel="describedby"');
 // Fonts only from this origin (the mirror below): the deployed app never contacts a CDN.
 html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="pcv-fonts" content="same-origin">');
+// The Markdown version of this page (written below; also served at / itself for Accept: text/markdown)
+html = html.replace('<link rel="describedby"', '<link rel="alternate" type="text/markdown" href="/index.md">\n<link rel="describedby"');
+if (!html.includes('type="text/markdown" href="/index.md"')) throw new Error('could not link the Markdown version');
 if (!html.includes('name="pcv-fonts"')) throw new Error('could not mark the build as same-origin fonts');
 writeFileSync(join(site, 'index.html'), html);
 cpSync(join(root, 'dist', 'polyglot-cv.html'), join(site, 'polyglot-cv.html'));
@@ -106,6 +111,39 @@ for (const f of readdirSync(join(site, 'agents')).sort()) if (f.endsWith('.md'))
 urls.push('/skills/polyglot-cv/SKILL.md', '/schemas/polyglot-cv.schema.json');
 for (const u of urls) if (u !== '/' && !existsSync(join(site, u))) throw new Error('sitemap: not emitted: ' + u);
 const xml = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/* Markdown for agents: every HTML page in the sitemap gets a .md next to it (/ → /index.md, /x.html → /x.md); the
+   zone's URL rewrite rule (tools/cf-rules.json, applied by tools/cf-rules.mjs) serves it at the page's own URL when the
+   request's Accept header asks for text/markdown. Plain description of the tool, no personal data. */
+const pageMarkdown = {
+  '/': () => {
+    const abs = (md) => md.replace(/\]\((?!https?:|\/|#)([^)]+)\)/g, (m, p) => `](${origin}/${p})`);
+    const llms = readFileSync(join(root, 'llms.txt'), 'utf8').replace(/\r/g, '');
+    const [, title, intro, rest] = /^# ([^\n]+)\n+(> [^\n]+\n(?:\n?[^#\n][^\n]*\n)*)\n*([\s\S]*)$/.exec(llms) || [];
+    if (!title || !rest) throw new Error('index.md: llms.txt does not have the expected "# title, > summary, sections" shape');
+    return `# ${title}
+
+${intro.trim()}
+
+This Markdown describes the page at ${origin}/ for agents. That page is an interactive web app: a person opens it in a browser, types or imports their resume, and downloads the files. It works offline after the first visit; a single-file copy of it is at ${origin}/polyglot-cv.html. Nothing typed into it is sent to a server; only font files are downloaded (from this origin). The sample resumes it offers are fictitious.
+
+## How an agent can help a person with it
+- **In the page:** in browsers with WebMCP the page registers tools to read the open CV, change it, import and export; see [WebMCP tools](${origin}/agents/webmcp.md).
+- **Without the page:** write a JSON Resume file that follows the [JSON Schema](${origin}/schemas/polyglot-cv.schema.json) and tell the person to open it in the app (Import, or drag it onto the page); every format is generated from it.
+
+${abs(rest).trim()}
+
+## More
+- [llms.txt](${origin}/llms.txt) and [llms-full.txt](${origin}/llms-full.txt) (every agent document in one file)
+- [AGENTS.md](${origin}/AGENTS.md): for agents that change the app's source code
+`;
+  },
+};
+const mdPath = (u) => (u.endsWith('/') ? u + 'index' : u.replace(/\.html?$/, '')) + '.md';
+const htmlPages = urls.filter((u) => /(?:\/|\.html?)$/.test(u));
+for (const u of htmlPages) {
+  if (!pageMarkdown[u]) throw new Error('no Markdown version for the sitemap page ' + u + ' (add it to pageMarkdown)');
+  writeFileSync(join(site, mdPath(u)), pageMarkdown[u]());
+}
 writeFileSync(join(site, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url><loc>${xml(origin + u)}</loc></url>`).join('\n')}
@@ -144,5 +182,8 @@ writeFileSync(join(site, '_headers'), `/*
 
 /llms-full.txt
   Content-Type: text/markdown; charset=utf-8
-`);
+${htmlPages.map((u) => `
+${mdPath(u)}
+  Content-Type: text/markdown; charset=utf-8
+`).join('')}`);
 console.log('site/ ready for', domain);

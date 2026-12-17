@@ -79,6 +79,11 @@ jobs:
       - name: Unit tests
         run: node tests/unit.mjs
 
+      - name: Markdown for agents (zone rules offline, service worker under Vary Accept)
+        run: |
+          node tests/cf-rules.test.mjs
+          node tests/negotiation.mjs dist polyglot-cv.html
+
       - name: Tests (source) with every reference validator
         run: node tests/e2e.mjs test-out/source
 
@@ -138,6 +143,14 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           node tests/site-check.mjs site
+          node tests/negotiation.mjs site index.html
+      # Markdown for agents: zone Transform Rules (tools/cf-rules.json), which wrangler cannot deploy. Validated by
+      # Cloudflare (dry run) before the site is deployed, written after it, then checked live.
+      - name: Validate the zone rules (Cloudflare dry run, changes nothing)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: node tools/cf-rules.mjs plan site
       - name: Deploy to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:
@@ -145,6 +158,11 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: '4.171.1'
           command: deploy
+      - name: Apply the zone rules (Markdown at the page URL for Accept text/markdown; Vary Accept)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: node tools/cf-rules.mjs apply site
       - name: Smoke test the live site
         run: |
           set -e
@@ -159,8 +177,11 @@ jobs:
           check / text/html
           grep -q 'Polyglot CV' /tmp/body
           check /llms.txt text/markdown
+          check /index.md text/markdown
           check /manifest.webmanifest application/manifest+json
           check /sw.js javascript
           check /.well-known/ard.json json
           check /fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf font
           curl -sSI "$base/fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf" | grep -i 'cache-control: public, max-age=31536000, immutable'
+      - name: Markdown for agents, live (HTML by default, Markdown for Accept text/markdown, Vary, ETags, 304s)
+        run: node tools/cf-rules.mjs verify https://polyglotcv.atarimae.dev
