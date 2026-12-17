@@ -73,9 +73,12 @@ jobs:
           apt_tools() { # (from the image's package lists when they suffice, else updated first)
             npx playwright install-deps --dry-run chromium >"$L/chromium-deps.txt" 2>&1 & dry=$!
             apt_install libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui; echo "[$SECONDS s] tools installed"
-            wait $dry || { echo "playwright install-deps --dry-run failed:"; cat "$L/chromium-deps.txt"; return 1; }
-            pw=$(sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' "$L/chromium-deps.txt" | tr '\n' ' ')
-            [ -n "$pw" ] || { echo "no package names in playwright install-deps --dry-run's output:"; cat "$L/chromium-deps.txt"; return 1; }
+            # (it exits 1 when libraries are missing and lists them; 0 only when none is)
+            wait $dry && rc=0 || rc=$?; out="$L/chromium-deps.txt"
+            n=$(sed -n 's/^Missing system dependencies (\([0-9][0-9]*\)):$/\1/p' "$out")
+            pw=$(sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' "$out" | tr '\n' ' ')
+            if [ $rc = 0 ] && [ -z "$n" ]; then echo "Chromium's libraries are all installed:"; cat "$out"; return 0; fi
+            [ -n "$n" ] && [ "$(wc -w <<<"$pw")" = "$n" ] || { echo "playwright install-deps --dry-run (exit $rc) gave no list of $n packages:"; cat "$out"; return 1; }
             echo "Chromium needs: $pw"; apt_install $pw; echo "[$SECONDS s] Chromium's libraries installed"
           }
           lane apt apt_tools
