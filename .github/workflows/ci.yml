@@ -100,7 +100,7 @@ jobs:
       - name: Tests (single-file build with every reference validator; source build parity and build-dependent groups; unit)
         env:
           PCV_PAGE: ${{ github.workspace }}/dist/polyglot-cv.html
-          E2E_JOBS: 2
+          E2E_JOBS: 4
         run: |
           echo "$(nproc) CPUs, $(free -g | awk '/Mem:/{print $2}') GB"
           node tests/e2e.mjs test-out/dist --jobs "$E2E_JOBS" --source test-out/source \
