@@ -68,6 +68,10 @@ const appPage = async () => {
 /** The app page of the group that is running (made by appPage for each group). */
 let page = null;
 
+// How long an export may take before a wait for its download (or share) gives up: Zopfli-compressed files take seconds
+// each, many more when the CPUs are shared by groups running side by side (a hang still fails).
+const SLOW = 180000;
+
 let failures = 0;
 const check = (cond, msg) => { if (!cond) { failures++; console.log('  ✗ ' + msg); } else console.log('  ✓ ' + msg); };
 
@@ -1768,7 +1772,7 @@ G('ui', async () => {
     return { name: w.name, total: d.work.length };
   });
   // (only the export counts: in a browser with a built-in PDF viewer, the Preview's own iframe could count as a download)
-  const dl = page.waitForEvent('download', { predicate: (x) => x.suggestedFilename() !== 'download', timeout: 30000 });
+  const dl = page.waitForEvent('download', { predicate: (x) => x.suggestedFilename() !== 'download', timeout: SLOW });
   await page.click('#export-btn');
   await page.click('#export-pdf');
   const d = await dl;
@@ -1789,7 +1793,7 @@ G('ui', async () => {
     check(!!emb && j.basics.summary === 'Résumé en français.' && s.locale === 'fr', 'the exported CV is in its own language');
   }
   {
-    const dz = page.waitForEvent('download', { timeout: 60000 });
+    const dz = page.waitForEvent('download', { timeout: SLOW });
     await page.click('#export-btn');
     await page.click('#export-zip');
     const z = await dz; await z.saveAs(join(out, 'exported.zip'));
@@ -1801,7 +1805,7 @@ G('ui', async () => {
     check(/\.pdf\n/.test(l.stdout) && /\.docx\n/.test(l.stdout) && /\.md\n/.test(l.stdout) && ['resume.json', 'europass-cv.xml', 'hr-open-candidate.json', 'schema-org-person.jsonld', 'hresume.html'].every((n) => l.stdout.includes(n)), 'Everything (.zip) holds the PDF, the Word document, the Markdown file and the five data files');
   }
   {
-    const dw = page.waitForEvent('download', { timeout: 60000 });
+    const dw = page.waitForEvent('download', { timeout: SLOW });
     await page.click('#export-btn');
     await page.click('#export-docx');
     const w = await dw; await w.saveAs(join(out, 'exported.docx')); docxFiles.push(join(out, 'exported.docx'));
@@ -1812,7 +1816,7 @@ G('ui', async () => {
     check(/\.docx$/.test(w.suggestedFilename()) && emb.summary === 'Résumé en français.' && emb.locale === 'fr', `Export → Word (.docx) downloads ${w.suggestedFilename()}: the CV being viewed, read back from its Custom XML parts (${emb.source})`);
   }
   { // Markdown: the CV's text, then its data; read back losslessly
-    const dm = page.waitForEvent('download', { timeout: 30000 });
+    const dm = page.waitForEvent('download', { timeout: SLOW });
     await page.click('#export-btn');
     await page.click('#export-md');
     const md = await dm; await md.saveAs(join(out, 'exported.md'));
@@ -1846,7 +1850,7 @@ G('ui', async () => {
   await page.keyboard.press('Escape');
   check(await page.locator('#export-panel').isHidden(), 'Escape closes the export panel (keyboard)');
   { // without the data: PDF without attachments, DOCX without Custom XML parts, Markdown without its data; the ZIP keeps the data files
-    const get = async (id) => { const w = page.waitForEvent('download', { timeout: 60000 }); await page.click('#export-btn'); await page.click('#export-' + id); const f = await w; const p = join(out, 'nodata-' + f.suggestedFilename()); await f.saveAs(p); return p; };
+    const get = async (id) => { const w = page.waitForEvent('download', { timeout: SLOW }); await page.click('#export-btn'); await page.click('#export-' + id); const f = await w; const p = join(out, 'nodata-' + f.suggestedFilename()); await f.saveAs(p); return p; };
     const pPdf = await get('pdf'), pDocx = await get('docx'), pMd = await get('md'), pZip = await get('zip');
     docxFiles.push(pDocx);
     const r = await page.evaluate(async ([a, b, c, z]) => {
@@ -2005,7 +2009,7 @@ G('ui', async () => {
   await page.fill('#new-cv-applying', 'Beta');
   await page.click('#new-cv button[value=create]');
   {
-    const dl3 = page.waitForEvent('download', { timeout: 30000 });
+    const dl3 = page.waitForEvent('download', { timeout: SLOW });
     await page.click('#export-btn');
     await page.click('#export-pdf');
     const f3 = await dl3;
@@ -2288,7 +2292,7 @@ G('share', async () => {
       check(await inked(sp) && await sp.locator('#pdf-view iframe').count() === 0, 'with a built-in PDF viewer too, the Preview is drawn by PDF.js (keeps its place across rebuilds)');
       check(JSON.stringify(shares) === JSON.stringify([['pdf', 'Share']]), 'where only PDF files can be shared, only the PDF has Share: ' + JSON.stringify(shares));
       await sp.click('#export-share-pdf');
-      const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: 60000 }).then((h) => h.jsonValue(), () => null);
+      const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
       const f = shared && shared.files && shared.files[0];
       if (f) writeFileSync(join(out, 'shared.pdf'), Buffer.from(f.bytes));
       const att = f && await sp.evaluate(async (b) => (await window.PCV.pdf.extract(new Uint8Array(b))).map((x) => x.name).join(), f.bytes);
@@ -2303,19 +2307,19 @@ G('share', async () => {
       check(JSON.stringify(shares) === JSON.stringify(want), 'Share appears exactly where the file type can be shared, “Share text” for text packages elsewhere: ' + shares.map((x) => x.join(': ')).join(', '));
       check(await sp.getAttribute('#export-share-md', 'aria-label') === 'Share Markdown as text', 'its accessible name says it shares text: ' + await sp.getAttribute('#export-share-md', 'aria-label'));
       await sp.click('#export-share-md');
-      const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: 30000 }).then((h) => h.jsonValue(), () => null);
+      const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
       check(!!shared && !shared.files && /^# /.test(shared.text) && /```json resume\.json/.test(shared.text), 'Share Markdown as text shares the Markdown file’s text');
       await sp.evaluate(() => { window.__shared = null; });
       await sp.click('#export-btn'); await sp.click('#export-share-docx');
-      const sd = await sp.waitForFunction(() => window.__shared, null, { timeout: 60000 }).then((h) => h.jsonValue(), () => null);
+      const sd = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
       check(!!sd && sd.files && sd.files[0].type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' && /\.docx$/.test(sd.files[0].name), 'Share Word shares the .docx file: ' + (sd && sd.files ? sd.files[0].name : 'nothing'));
       // a share the browser refuses (the making outlasted the tap): one more tap, worded for the package
       await sp.evaluate(() => { window.__shared = null; window.__denyOnce = true; });
       await sp.click('#export-btn'); await sp.click('#export-share-zip');
-      await sp.locator('#share-ready').waitFor({ timeout: 60000 });
+      await sp.locator('#share-ready').waitFor({ timeout: SLOW });
       const ready = [await sp.locator('#share-ready h2').innerText(), await sp.locator('#share-ready .btn.primary').innerText()];
       await sp.click('#share-ready .btn.primary');
-      const sz = await sp.waitForFunction(() => window.__shared, null, { timeout: 30000 }).then((h) => h.jsonValue(), () => null);
+      const sz = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
       check(ready.join('|') === 'Your ZIP is ready|Share ZIP' && !!sz && /\.zip$/.test(sz.files[0].name), 'a refused share asks once more, worded for the package: ' + ready.join(' · '));
       // text over 64 KB (a large photo in resume.json) is not offered as text: too big for a share intent
       await sp.evaluate(() => window.PCV.app.editMaster((m) => { m.basics.image = 'data:image/jpeg;base64,' + 'A'.repeat(90000); return m; }));
