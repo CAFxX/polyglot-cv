@@ -2969,10 +2969,10 @@ const referenceValidators = () => {
 
 // Seconds each group (and each task of CI's pool) takes alone (measured; only used to start long ones first and to balance
 // --shard).
-const EST = { 'ui': 113, 'docx-1': 96, 'docx-3': 93, 'docx-4': 77, 'docx-2': 69, 'markdown': 48, 'share': 45, 'pdf-extract': 45,
+const EST = { 'ui': 113, 'docx-1': 46, 'docx-3': 34, 'docx-4': 24, 'docx-2': 20, 'markdown': 48, 'share': 45, 'pdf-extract': 45,
   'import-misc': 37, 'storage': 28, 'samples': 18, 'samples-ui': 17, 'pdf-text': 16, 'tel': 16, 'a11y': 13, 'layouts': 11,
   'phones': 7, 'optical': 6, 'form-layout': 5, 'data-switch': 4, 'lone': 2, 'pwa': 2 };
-const TASK_EST = { parity: 100, unit: 15 };
+const TASK_EST = { parity: 50, unit: 15 };
 // The groups whose behaviour depends on how the app is built (index.html + js/ + css/ files, or the single file with
 // everything inlined), run against the source build too (the rest runs once, on the single file, and the exports of
 // both builds are compared byte for byte by tests/parity.mjs):
