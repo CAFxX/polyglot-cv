@@ -45,14 +45,22 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
-          cache-dependency-path: tests/validators/verapdf-pom.xml
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tests/validators/requirements.txt
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      # the installed veraPDF and the built DOCX validator (small; they would take ~20 s and ~30 s to make again)
+      - uses: actions/cache@v4
+        id: validators
+        with:
+          path: |
+            .verapdf/lib
+            .docx-check
+          key: validators-${{ runner.os }}-${{ hashFiles('tests/validators/verapdf-pom.xml', 'tests/validators/docx-check/*') }}
 
       - name: Install tools
         # Independent installs side by side (apt, Chromium, Python packages, veraPDF, the second pdftotext, the DOCX
@@ -61,21 +69,22 @@ jobs:
           npm ci
           L=$RUNNER_TEMP/install; mkdir -p "$L"; pids=()
           lane() { local n=$1; shift; ( set -e; t=$SECONDS; "$@"; echo "($n: $((SECONDS - t)) s)" ) >"$L/$n.log" 2>&1 & pids+=("$!:$n"); }
-          apt_tools() { # one apt-get install for the tools and Chromium's missing libraries (install-deps would update again)
-            pw=$(npx playwright install-deps --dry-run chromium 2>/dev/null | sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' | tr '\n' ' ')
-            echo "[$SECONDS s] Chromium needs: ${pw:-nothing}; $(ls /var/lib/apt/lists | wc -l) package lists"
-            pkgs="libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui $pw"
-            # the image's package lists, when they are current enough; else updated first
-            if ! sudo apt-get install -y --no-install-recommends $pkgs; then sudo apt-get update -q; echo "[$SECONDS s] updated"; sudo apt-get install -y --no-install-recommends $pkgs; fi
-            echo "[$SECONDS s] installed"
+          apt_install() { sudo apt-get install -y --no-install-recommends "$@" || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends "$@"; }; }
+          apt_tools() { # (from the image's package lists when they suffice, else updated first)
+            npx playwright install-deps --dry-run chromium 2>/dev/null | sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' >"$L/chromium-deps" & dry=$!
+            apt_install libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui; echo "[$SECONDS s] tools installed"
+            wait $dry; pw=$(tr '\n' ' ' <"$L/chromium-deps"); echo "Chromium needs: ${pw:-nothing}"
+            [ -z "$pw" ] || apt_install $pw; echo "[$SECONDS s] Chromium's libraries installed"
           }
           lane apt apt_tools
           lane chromium npx playwright install chromium
-          lane pip python -m pip install --quiet 'jsonschema[format]>=4.23' referencing 'pdfminer.six==20260107' 'python-docx>=1.1' 'docx2txt>=0.9'
-          lane verapdf mvn -q -f tests/validators/verapdf-pom.xml dependency:copy-dependencies -DoutputDirectory="$VERAPDF_HOME/lib"
+          lane pip python -m pip install --quiet -r tests/validators/requirements.txt
+          if [ "${{ steps.validators.outputs.cache-hit }}" != true ]; then
+            lane verapdf mvn -q -f tests/validators/verapdf-pom.xml dependency:copy-dependencies -DoutputDirectory="$VERAPDF_HOME/lib"
+          else touch .docx-check/bin/docx-check.dll; fi # (restored: newer than the checked-out source, so not built again)
           # a second pdftotext major version (the runner's is 26.x): Ubuntu 24.04's poppler 24.02, read by e2e too
           lane poppler-alt bash -c 'bash tests/validators/poppler-alt.sh noble "$RUNNER_TEMP/poppler-noble" > "$RUNNER_TEMP/poppler-alt.path"'
-          # builds the DOCX validator (NuGet) first: a failed build fails this step
+          # builds the DOCX validator (NuGet) first, unless restored: a failed build fails this step
           lane docx-check tests/validators/docx-check.sh --version
           bad=0
           for p in "${pids[@]}"; do
@@ -100,7 +109,7 @@ jobs:
       - name: Tests (single-file build with every reference validator; source build parity and build-dependent groups; unit)
         env:
           PCV_PAGE: ${{ github.workspace }}/dist/polyglot-cv.html
-          E2E_JOBS: 4
+          E2E_JOBS: 3
         run: |
           echo "$(nproc) CPUs, $(free -g | awk '/Mem:/{print $2}') GB"
           node tests/e2e.mjs test-out/dist --jobs "$E2E_JOBS" --source test-out/source \

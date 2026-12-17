@@ -68,8 +68,9 @@ const appPage = async () => {
 /** The app page of the group that is running (made by appPage for each group). */
 let page = null;
 
-// How long an export may take before a wait for its download (or share) gives up: Zopfli-compressed files take seconds
-// each, many more when the CPUs are shared by groups running side by side (a hang still fails).
+// How long an export may take before a wait for its download (or share) gives up, or the click that starts it (the page
+// compresses on its main thread): Zopfli-compressed files take seconds each, many more when the CPUs are shared by groups
+// running side by side (a hang still fails).
 const SLOW = 180000;
 
 let failures = 0;
@@ -1774,7 +1775,7 @@ G('ui', async () => {
   // (only the export counts: in a browser with a built-in PDF viewer, the Preview's own iframe could count as a download)
   const dl = page.waitForEvent('download', { predicate: (x) => x.suggestedFilename() !== 'download', timeout: SLOW });
   await page.click('#export-btn');
-  await page.click('#export-pdf');
+  await page.click('#export-pdf', { timeout: SLOW });
   const d = await dl;
   check(await page.locator('#export-panel').isHidden(), 'the export panel closes after Download');
   check(/\.pdf$/.test(d.suggestedFilename()) && !/-default/.test(d.suggestedFilename()), 'Export → PDF downloads ' + d.suggestedFilename());
@@ -1795,7 +1796,7 @@ G('ui', async () => {
   {
     const dz = page.waitForEvent('download', { timeout: SLOW });
     await page.click('#export-btn');
-    await page.click('#export-zip');
+    await page.click('#export-zip', { timeout: SLOW });
     const z = await dz; await z.saveAs(join(out, 'exported.zip'));
     const { spawnSync } = await import('node:child_process');
     const t = spawnSync('unzip', ['-t', join(out, 'exported.zip')], { encoding: 'utf8' });
@@ -1807,7 +1808,7 @@ G('ui', async () => {
   {
     const dw = page.waitForEvent('download', { timeout: SLOW });
     await page.click('#export-btn');
-    await page.click('#export-docx');
+    await page.click('#export-docx', { timeout: SLOW });
     const w = await dw; await w.saveAs(join(out, 'exported.docx')); docxFiles.push(join(out, 'exported.docx'));
     const emb = await page.evaluate(async (bytes) => {
       const r = await window.PCV.app.importFile('x.docx', new Uint8Array(bytes));
@@ -1818,7 +1819,7 @@ G('ui', async () => {
   { // Markdown: the CV's text, then its data; read back losslessly
     const dm = page.waitForEvent('download', { timeout: SLOW });
     await page.click('#export-btn');
-    await page.click('#export-md');
+    await page.click('#export-md', { timeout: SLOW });
     const md = await dm; await md.saveAs(join(out, 'exported.md'));
     const text = readFileSync(join(out, 'exported.md'), 'utf8');
     const back = await page.evaluate(async (t) => { const r = await window.PCV.app.importText(t, 'x.md'); return { summary: r.model.basics.summary, locale: r.model.meta.polyglotcv.locale, source: r.source, notices: r.notices }; }, text);
@@ -1827,10 +1828,10 @@ G('ui', async () => {
   }
   const dataIds = ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume'];
   for (let i = 0; i < 5; i++) { // Data files: each format on its own
-    const dl2 = page.waitForEvent('download', { timeout: 10000 });
+    const dl2 = page.waitForEvent('download', { timeout: SLOW });
     await page.click('#export-btn');
     if (await page.locator('#export-data').isHidden()) await page.click('#export-data-btn');
-    await page.click('#export-' + dataIds[i]);
+    await page.click('#export-' + dataIds[i], { timeout: SLOW });
     const f = await dl2;
     check(f.suggestedFilename().endsWith(await page.evaluate((id) => window.PCV.formats[id].filename, dataIds[i])), 'Export → Data files → ' + dataItems[i] + ' downloads ' + f.suggestedFilename());
   }
@@ -1850,7 +1851,7 @@ G('ui', async () => {
   await page.keyboard.press('Escape');
   check(await page.locator('#export-panel').isHidden(), 'Escape closes the export panel (keyboard)');
   { // without the data: PDF without attachments, DOCX without Custom XML parts, Markdown without its data; the ZIP keeps the data files
-    const get = async (id) => { const w = page.waitForEvent('download', { timeout: SLOW }); await page.click('#export-btn'); await page.click('#export-' + id); const f = await w; const p = join(out, 'nodata-' + f.suggestedFilename()); await f.saveAs(p); return p; };
+    const get = async (id) => { const w = page.waitForEvent('download', { timeout: SLOW }); await page.click('#export-btn'); await page.click('#export-' + id, { timeout: SLOW }); const f = await w; const p = join(out, 'nodata-' + f.suggestedFilename()); await f.saveAs(p); return p; };
     const pPdf = await get('pdf'), pDocx = await get('docx'), pMd = await get('md'), pZip = await get('zip');
     docxFiles.push(pDocx);
     const r = await page.evaluate(async ([a, b, c, z]) => {
@@ -2011,7 +2012,7 @@ G('ui', async () => {
   {
     const dl3 = page.waitForEvent('download', { timeout: SLOW });
     await page.click('#export-btn');
-    await page.click('#export-pdf');
+    await page.click('#export-pdf', { timeout: SLOW });
     const f3 = await dl3;
     check(/-jp-rirekisho\.pdf$/.test(f3.suggestedFilename()), 'Export → PDF of a 履歴書 CV downloads ' + f3.suggestedFilename());
     await f3.saveAs(join(out, 'exported-rirekisho.pdf')); pdfaFiles.push(join(out, 'exported-rirekisho.pdf'));
@@ -2057,7 +2058,7 @@ G('ui', async () => {
   check(more.join('|') === 'Import…|Back up everything|Samples…|Edit source (JSON)|About & agents', '⋯ menu: ' + more.join(' · '));
   const saved = await cvsNow();
   {
-    const db = page.waitForEvent('download', { timeout: 10000 });
+    const db = page.waitForEvent('download', { timeout: SLOW });
     await menuItem('#more-menu', 'Back up everything');
     const b = await db;
     await b.saveAs(join(out, 'backup.json'));
@@ -2291,7 +2292,7 @@ G('share', async () => {
       const { ctx, sp, shares } = await sharePage(['application/pdf'], false);
       check(await inked(sp) && await sp.locator('#pdf-view iframe').count() === 0, 'with a built-in PDF viewer too, the Preview is drawn by PDF.js (keeps its place across rebuilds)');
       check(JSON.stringify(shares) === JSON.stringify([['pdf', 'Share']]), 'where only PDF files can be shared, only the PDF has Share: ' + JSON.stringify(shares));
-      await sp.click('#export-share-pdf');
+      await sp.click('#export-share-pdf', { timeout: SLOW });
       const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
       const f = shared && shared.files && shared.files[0];
       if (f) writeFileSync(join(out, 'shared.pdf'), Buffer.from(f.bytes));
@@ -2306,16 +2307,16 @@ G('share', async () => {
       const want = [['pdf', 'Share'], ['docx', 'Share'], ['md', 'Share text'], ['zip', 'Share'], ['jsonresume', 'Share text'], ['europass', 'Share text'], ['hropen', 'Share text'], ['jsonld', 'Share text'], ['hresume', 'Share text']];
       check(JSON.stringify(shares) === JSON.stringify(want), 'Share appears exactly where the file type can be shared, “Share text” for text packages elsewhere: ' + shares.map((x) => x.join(': ')).join(', '));
       check(await sp.getAttribute('#export-share-md', 'aria-label') === 'Share Markdown as text', 'its accessible name says it shares text: ' + await sp.getAttribute('#export-share-md', 'aria-label'));
-      await sp.click('#export-share-md');
+      await sp.click('#export-share-md', { timeout: SLOW });
       const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
       check(!!shared && !shared.files && /^# /.test(shared.text) && /```json resume\.json/.test(shared.text), 'Share Markdown as text shares the Markdown file’s text');
       await sp.evaluate(() => { window.__shared = null; });
-      await sp.click('#export-btn'); await sp.click('#export-share-docx');
+      await sp.click('#export-btn'); await sp.click('#export-share-docx', { timeout: SLOW });
       const sd = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
       check(!!sd && sd.files && sd.files[0].type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' && /\.docx$/.test(sd.files[0].name), 'Share Word shares the .docx file: ' + (sd && sd.files ? sd.files[0].name : 'nothing'));
       // a share the browser refuses (the making outlasted the tap): one more tap, worded for the package
       await sp.evaluate(() => { window.__shared = null; window.__denyOnce = true; });
-      await sp.click('#export-btn'); await sp.click('#export-share-zip');
+      await sp.click('#export-btn'); await sp.click('#export-share-zip', { timeout: SLOW });
       await sp.locator('#share-ready').waitFor({ timeout: SLOW });
       const ready = [await sp.locator('#share-ready h2').innerText(), await sp.locator('#share-ready .btn.primary').innerText()];
       await sp.click('#share-ready .btn.primary');

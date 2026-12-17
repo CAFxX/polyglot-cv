@@ -1,0 +1,7 @@
+# Python packages the e2e test uses (tests/e2e.mjs): HR Open and model schemas, pdfminer.six's PDF reading, the Word
+# document's text as python-docx and docx2txt read it (tests/validators/docx-text.py). CI: pip install -r this file.
+jsonschema[format]>=4.23
+referencing
+pdfminer.six==20260107
+python-docx>=1.1
+docx2txt>=0.9
