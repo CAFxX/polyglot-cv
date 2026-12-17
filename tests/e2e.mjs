@@ -375,7 +375,7 @@ G('pdf-text', async () => {
         await doc.destroy();
         return { bytes, layout, rtl: PCV.model.direction(m) === 'rtl', exp: fn(ex)(m, layout), tags: await fn(tt)(bytes, rlf), stream: await fn(stt)(bytes, rlf), roles: [...roles], langs: [...langs] };
       }, { sample, lay, ex: expectations.toString(), tt: tagText.toString(), stt: streamText.toString(), rl: rtlLogical.toString() });
-      const name = `${sample}-${r.layout}`, f = join(out, 'text', name + '.pdf');
+      const name = `${sample}-${lay ? '' : 'own-'}${r.layout}` /* (unique per case: a sample in its own layout and in that layout named apart) */, f = join(out, 'text', name + '.pdf');
       writeFileSync(f, Buffer.from(r.bytes)); pdfaFiles.push(f);
       writeFileSync(f + '.tags.txt', r.tags.text); writeFileSync(f + '.stream.txt', r.stream);
       // the whole tree, from the StructTreeRoot: every piece of text drawn is reached once (nothing left out of the tags)
@@ -625,7 +625,7 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
           doc: text('word/document.xml'), rels: text('word/_rels/document.xml.rels'), footer: text('word/footer1.xml'), header: files.some((f) => /^word\/header/.test(f.name)), app: text('docProps/app.xml'), custom: text('docProps/custom.xml'), core: text('docProps/core.xml'), styles: text('word/styles.xml'), fontTable: text('word/fontTable.xml'),
           fromPdf, fromDocx, notXml, headings, sectionTitles, fontSigs, same: JSON.stringify(strip(imported.model)) === JSON.stringify(strip(m)), source: imported.source, foreignErr, generator: PCV.GENERATOR };
       }, { sample, lay, ex: expectations.toString() });
-      const name = `${sample}-${r.layout}`, f = join(dir, name + '.docx');
+      const name = `${sample}-${lay ? '' : 'own-'}${r.layout}` /* (unique per case: a sample in its own layout and in that layout named apart) */, f = join(dir, name + '.docx');
       writeFileSync(f, Buffer.from(r.bytes)); docxFiles.push(f);
       writeFileSync(join(dir, name + '.pdf'), Buffer.from(r.pdf));
       // (each export gets a new document id and its own time stamp: the PDF and the DOCX are made seconds apart)
@@ -662,7 +662,7 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
       if (mammoth) readings.push(['mammoth raw text', (await mammoth.extractRawText({ buffer: Buffer.from(r.bytes) })).value]);
       // (pandoc's plain text draws tables as grids, cells side by side: a reading order only for documents without tables)
       if (pandoc && !/<w:tbl>/.test(doc)) readings.push(['pandoc -t plain', spawnSync('pandoc', ['-t', 'plain', '--wrap=none', f], { encoding: 'utf8' }).stdout || '']);
-      if (soffice) { lo(f, 'txt:Text (encoded):UTF8', dir); readings.push(['LibreOffice text export', existsSync(join(dir, name + '.txt')) ? readFileSync(join(dir, name + '.txt'), 'utf8').replace(/^\ufeff/, '') : '']); }
+      if (soffice) { rmSync(join(dir, name + '.txt'), { force: true }); lo(f, 'txt:Text (encoded):UTF8', dir); readings.push(['LibreOffice text export', existsSync(join(dir, name + '.txt')) ? readFileSync(join(dir, name + '.txt'), 'utf8').replace(/^\ufeff/, '') : '']); }
       for (const [how, text] of readings) {
         writeFileSync(join(dir, `${name}.${how.replace(/\W+/g, '-')}.txt`), text);
         const problems = checkText(text, r.exp, {});
@@ -671,6 +671,7 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
       }
       if (soffice) {
         const lp = join(dir, 'lo'); mkdirSync(lp, { recursive: true });
+        rmSync(join(lp, name + '.pdf'), { force: true }); // (never a stale file when LibreOffice fails)
         const c = lo(f, 'pdf', lp), lpdf = join(lp, name + '.pdf'), n = existsSync(lpdf) ? pagesOf(lpdf) : 0;
         // (a line is at least the PDF's leading, more where a font asks for more: a document may run one page longer)
         if (n === r.pdfPages + 1) plusOne.push(name);
@@ -687,7 +688,7 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
         if (!lay) { // fallback fonts: still every value, and no more than a page longer
           const nf = join(dir, 'nofonts'); mkdirSync(nf, { recursive: true });
           writeFileSync(join(nf, name + '.docx'), Buffer.from(r.noFonts));
-          lo(join(nf, name + '.docx'), 'pdf', nf);
+          rmSync(join(nf, name + '.pdf'), { force: true }); lo(join(nf, name + '.docx'), 'pdf', nf);
           const pdfNf = join(nf, name + '.pdf'), m2 = existsSync(pdfNf) ? pagesOf(pdfNf) : 0;
           const raw = r.rtl ? '' : spawnSync('pdftotext', ['-raw', '-enc', 'UTF-8', pdfNf, '-'], { encoding: 'utf8' }).stdout || '';
           const problems = r.rtl ? [] : checkText(raw, Object.assign({}, r.exp, { labels: [] }), {}); // (pdftotext reads LibreOffice's letter-spaced glyphs apart)
@@ -696,7 +697,7 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
         }
         if (sample === 'en' && !lay || sample === 'ja' && !lay) { // a LibreOffice re-save keeps the data
           const rs = join(dir, 'resaved'); mkdirSync(rs, { recursive: true });
-          lo(f, 'docx:MS Word 2007 XML', rs);
+          rmSync(join(rs, name + '.docx'), { force: true }); lo(f, 'docx:MS Word 2007 XML', rs);
           const again = existsSync(join(rs, name + '.docx')) ? await page.evaluate(async (b) => (await window.PCV.docx.extract(new Uint8Array(b))).map((x) => [x.name, x.data]), Array.from(readFileSync(join(rs, name + '.docx')))) : [];
           const decl = (l) => l.map(([n, x]) => [n, x.replace(/^<\?xml[^>]*\?>\s*/, '')]); // (LibreOffice rewrites the XML declaration)
           check(ids(decl(again)) === ids(decl(r.fromDocx)) && again.length === 5, `${name}: a LibreOffice re-save keeps the five Custom XML parts, content unchanged (${again.length})`);
@@ -822,7 +823,7 @@ G('markdown', async () => {
           back: PCV.markdown.extract(md.text).map((f) => [f.name, f.data]), same: strip(imported.model) === strip(m), source: imported.source, plainErr, generator: PCV.GENERATOR,
           note: String(PCV.i18n.labels(m).embedded).replace(/\bPDF\b/gi, 'Markdown') };
       }, { sample, lay, ex: expectations.toString() });
-      const name = `${sample}-${r.layout}`, f = join(dir, name + '.md'), fp = join(dir, name + '-nodata.md');
+      const name = `${sample}-${lay ? '' : 'own-'}${r.layout}` /* (unique per case: a sample in its own layout and in that layout named apart) */, f = join(dir, name + '.md'), fp = join(dir, name + '-nodata.md');
       writeFileSync(f, r.text); writeFileSync(fp, r.plain);
       const exp = Object.assign({}, r.exp, { labels: [] }); // (headings are not set in capitals here)
       const cv = r.text.slice(0, r.text.indexOf('\n* * *\n'));
@@ -2970,6 +2971,15 @@ const referenceValidators = () => {
     check(r.status === 0, `DOCX: every Word document is valid ISO/IEC 29500 Transitional (Open XML SDK; ${docs.length} files)` + (r.status ? '\n' + (r.stdout + r.stderr).trim().slice(0, 3000) : ''));
   }
   pdfaFiles.length = 0; docxFiles.length = 0;
+  // (read by the --jobs parent, which adds them up: the whole suite must hand files to both validators)
+  console.log(`  [reference validators: ${process.env.PDFA_CHECK ? pdfs.length : 0} PDF, ${process.env.DOCX_CHECK ? docs.length : 0} DOCX]`);
+  return { pdf: process.env.PDFA_CHECK ? pdfs.length : 0, docx: process.env.DOCX_CHECK ? docs.length : 0 };
+};
+/** With the whole suite run, each configured reference validator must have had files (none would mean a broken list). */
+const validatedEnough = (n, fail) => {
+  if (selected.length !== names.length) return;
+  if (process.env.PDFA_CHECK) fail(n.pdf > 0, `the PDF/A + PDF/UA checker validated ${n.pdf} PDFs`);
+  if (process.env.DOCX_CHECK) fail(n.docx > 0, `the DOCX checker validated ${n.docx} Word documents`);
 };
 
 // Seconds each group (and each task of CI's pool) takes on the CI runner, 3 at a time (measured; only used to start long
@@ -2978,6 +2988,8 @@ const EST = { 'ui': 192, 'markdown': 105, 'pdf-extract': 74, 'share': 69, 'docx-
   'docx-4': 54, 'docx-2': 40, 'samples': 37, 'pdf-text': 37, 'tel': 36, 'layouts': 31, 'a11y': 29, 'samples-ui': 23,
   'phones': 13, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 };
 const TASK_EST = { parity: 93, unit: 16 };
+// A --jobs task running longer than this is stopped and fails: 3× the longest seen on the CI runner (ui, 339 s).
+const TASK_TIMEOUT = +process.env.E2E_TASK_TIMEOUT || 3 * 340;
 // The groups whose behaviour depends on how the app is built (index.html + js/ + css/ files, or the single file with
 // everything inlined), run against the source build too (the rest runs once, on the single file, and the exports of
 // both builds are compared byte for byte by tests/parity.mjs):
@@ -3029,19 +3041,26 @@ if (jobs > 1 && (selected.length > 1 || flags.source || flags.task)) {
     tasks.push({ label, est: est(label), cmd: 'bash', args: ['-c', t.slice(i + 1)], env: process.env });
   }
   if (new Set(tasks.map((t) => t.label)).size !== tasks.length) { console.error('two tasks with one label'); process.exit(2); }
-  const queue = [...tasks].sort((a, b) => b.est - a.est), done = new Map(), t0 = Date.now();
+  const queue = [...tasks].sort((a, b) => b.est - a.est), done = new Map(), t0 = Date.now(), counted = { pdf: 0, docx: 0 };
   const runOne = (task) => new Promise((res) => {
-    const t = Date.now(), child = spawn(task.cmd, task.args, { stdio: ['ignore', 'pipe', 'pipe'], env: task.env });
-    let buf = '';
+    // (its own process group, so a task that runs too long is stopped with its browser and tools)
+    const t = Date.now(), child = spawn(task.cmd, task.args, { stdio: ['ignore', 'pipe', 'pipe'], env: task.env, detached: true });
+    let buf = '', timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { child.kill('SIGKILL'); } }, TASK_TIMEOUT * 1000);
     child.stdout.on('data', (d) => { buf += d; }); child.stderr.on('data', (d) => { buf += d; });
     child.on('close', (code) => {
+      clearTimeout(timer);
+      if (timedOut) { code = code || 124; buf += `\n  ✗ ${task.label} stopped after ${TASK_TIMEOUT} s (TASK_TIMEOUT): it hangs or is far slower than measured\n`; }
       const secs = Math.round((Date.now() - t) / 1000), failed = +((/\n(\d+) FAILED\s*$/.exec(buf) || [])[1] || 0);
       process.stdout.write(`\n=== ${task.label}\n` + buf + `\n[${task.label}: ${code === 0 ? 'passed' : `FAILED (exit ${code}${failed ? `, ${failed} checks` : ''})`}, ${secs} s]\n`);
+      for (const m of buf.matchAll(/\[reference validators: (\d+) PDF, (\d+) DOCX\]/g)) { counted.pdf += +m[1]; counted.docx += +m[2]; }
       done.set(task.label, { code, secs }); res();
     });
   });
   await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => { while (queue.length) await runOne(queue.shift()); }));
   const bad = tasks.map((t) => t.label).filter((l) => !done.has(l) || done.get(l).code !== 0);
+  console.log(`\n== reference validators, all tasks: ${counted.pdf} PDF, ${counted.docx} DOCX`);
+  validatedEnough(counted, (ok, msg) => { console.log(`  ${ok ? '✓' : '✗'} ${msg}`); if (!ok) bad.push('reference validators'); });
   console.log(`\n== ${tasks.length} tasks in ${jobs} processes: ${Math.round((Date.now() - t0) / 1000)} s`);
   for (const [l, r] of [...done].sort((a, b) => b[1].secs - a[1].secs)) console.log(`  ${r.code === 0 ? '✓' : '✗'} ${l} ${r.secs} s`);
   console.log(bad.length ? `\n${bad.length} FAILED: ${bad.join(', ')}` : '\nALL PASSED');
@@ -3060,7 +3079,7 @@ for (const g of selected) {
   page = null;
   console.log(`  (group ${g}: ${Math.round((Date.now() - t) / 1000)} s)`);
 }
-referenceValidators();
+validatedEnough(referenceValidators(), check);
 check(errors.length === 0, 'no console/page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');

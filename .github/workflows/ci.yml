@@ -71,10 +71,12 @@ jobs:
           lane() { local n=$1; shift; ( set -e; t=$SECONDS; "$@"; echo "($n: $((SECONDS - t)) s)" ) >"$L/$n.log" 2>&1 & pids+=("$!:$n"); }
           apt_install() { sudo apt-get install -y --no-install-recommends "$@" || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends "$@"; }; }
           apt_tools() { # (from the image's package lists when they suffice, else updated first)
-            npx playwright install-deps --dry-run chromium 2>/dev/null | sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' >"$L/chromium-deps" & dry=$!
+            npx playwright install-deps --dry-run chromium >"$L/chromium-deps.txt" 2>&1 & dry=$!
             apt_install libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui; echo "[$SECONDS s] tools installed"
-            wait $dry; pw=$(tr '\n' ' ' <"$L/chromium-deps"); echo "Chromium needs: ${pw:-nothing}"
-            [ -z "$pw" ] || apt_install $pw; echo "[$SECONDS s] Chromium's libraries installed"
+            wait $dry || { echo "playwright install-deps --dry-run failed:"; cat "$L/chromium-deps.txt"; return 1; }
+            pw=$(sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' "$L/chromium-deps.txt" | tr '\n' ' ')
+            [ -n "$pw" ] || { echo "no package names in playwright install-deps --dry-run's output:"; cat "$L/chromium-deps.txt"; return 1; }
+            echo "Chromium needs: $pw"; apt_install $pw; echo "[$SECONDS s] Chromium's libraries installed"
           }
           lane apt apt_tools
           lane chromium npx playwright install chromium
