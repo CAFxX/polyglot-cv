@@ -1,0 +1,9 @@
+{
+  "$comment": "Markdown for agents on the zone's Transform Rules, applied by tools/cf-rules.mjs in the deploy job (wrangler cannot deploy zone rules). host: the only hostname the rules match (the zone is shared with other sites). pages: each HTML page of the sitemap and its Markdown version written by tools/build-site.mjs. refPrefix: marks the rules this repository owns; every other rule in the zone's phases is left as it is.",
+  "zone": "atarimae.dev",
+  "host": "polyglotcv.atarimae.dev",
+  "refPrefix": "polyglotcv-md-",
+  "pages": {
+    "/": "/index.md"
+  }
+}

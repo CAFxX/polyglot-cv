@@ -119,7 +119,8 @@ jobs:
           echo "$(nproc) CPUs, $(free -g | awk '/Mem:/{print $2}') GB"
           node tests/e2e.mjs test-out --self-check # (every --shard split covers each group exactly once)
           node tests/e2e.mjs test-out/dist --jobs "$E2E_JOBS" --source test-out/source \
-            --task 'unit=env -u PCV_PAGE node tests/unit.mjs' --task 'parity=node tests/parity.mjs test-out'
+            --task 'unit=env -u PCV_PAGE node tests/unit.mjs' --task 'parity=node tests/parity.mjs test-out' \
+            --task 'negotiation=node tests/cf-rules.test.mjs && node tests/negotiation.mjs dist polyglot-cv.html'
 
       - uses: actions/upload-artifact@v5
         with:
@@ -172,6 +173,14 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           node tests/site-check.mjs site
+          node tests/negotiation.mjs site index.html
+      # Markdown for agents: zone Transform Rules (tools/cf-rules.json), which wrangler cannot deploy. Validated by
+      # Cloudflare (dry run) before the site is deployed, written after it, then checked live.
+      - name: Validate the zone rules (Cloudflare dry run, changes nothing)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: node tools/cf-rules.mjs plan site
       - name: Deploy to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:
@@ -179,6 +188,11 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: '4.171.1'
           command: deploy
+      - name: Apply the zone rules (Markdown at the page URL for Accept text/markdown; Vary Accept)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: node tools/cf-rules.mjs apply site
       - name: Smoke test the live site
         run: |
           set -e
@@ -193,8 +207,11 @@ jobs:
           check / text/html
           grep -q 'Polyglot CV' /tmp/body
           check /llms.txt text/markdown
+          check /index.md text/markdown
           check /manifest.webmanifest application/manifest+json
           check /sw.js javascript
           check /.well-known/ard.json json
           check /fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf font
           curl -sSI "$base/fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf" | grep -i 'cache-control: public, max-age=31536000, immutable'
+      - name: Markdown for agents, live (HTML by default, Markdown for Accept text/markdown, Vary, ETags, 304s)
+        run: node tools/cf-rules.mjs verify https://polyglotcv.atarimae.dev

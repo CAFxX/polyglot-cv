@@ -43,6 +43,16 @@ const disc = [];
   d(/^<\?xml version="1\.0" encoding="UTF-8"\?>\s*<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/.test(xml) && xml.trim().endsWith('</urlset>') && locs.length >= 6 && new Set(locs).size === locs.length, `sitemap.xml is a sitemaps.org urlset with ${locs.length} distinct URLs`);
   const bad = locs.filter((l) => { try { const u = new URL(l); return u.protocol !== 'https:' || (sm && u.origin !== new URL(sm[1]).origin) || (u.pathname !== '/' && !existsSync(join(dir, u.pathname))); } catch (e) { return true; } });
   d(bad.length === 0 && locs.some((l) => l.endsWith('/llms.txt')) && locs.some((l) => l.endsWith('/AGENTS.md')), 'every sitemap URL is https, on the site origin, and a file that exists' + (bad.length ? ': ' + bad.join(' ') : ''));
+  // Markdown for agents: every HTML page of the sitemap has its .md (served at the page's URL for Accept: text/markdown
+  // by the zone rules of tools/cf-rules.json), served as text/markdown, without long-lived caching
+  const pages = locs.map((l) => new URL(l).pathname).filter((p) => /(?:\/|\.html?)$/.test(p));
+  const mdOf = (p) => (p.endsWith('/') ? p + 'index' : p.replace(/\.html?$/, '')) + '.md';
+  const hdrs = readFileSync(join(dir, '_headers'), 'utf8');
+  const noMd = pages.filter((p) => { const f = join(dir, mdOf(p)); return !existsSync(f) || !/^# \S/.test(readFileSync(f, 'utf8')); });
+  d(pages.includes('/') && noMd.length === 0, `every HTML page of the sitemap (${pages.join(' ')}) has its Markdown version` + (noMd.length ? '; missing: ' + noMd.join(' ') : ''));
+  d(pages.every((p) => hdrs.includes(`\n${mdOf(p)}\n  Content-Type: text/markdown; charset=utf-8\n`)) && !/immutable[^/]*\.md/.test(hdrs), '_headers serves each page\'s .md as text/markdown (and does not make it immutable)');
+  const rules = JSON.parse(readFileSync(new URL('../tools/cf-rules.json', import.meta.url), 'utf8'));
+  d(JSON.stringify(Object.keys(rules.pages).sort()) === JSON.stringify(pages.slice().sort()) && pages.every((p) => rules.pages[p] === mdOf(p)), 'tools/cf-rules.json negotiates exactly the sitemap\'s HTML pages, each to its .md');
   let cat = null; try { cat = JSON.parse(await get('/.well-known/ai-catalog.json')); } catch (e) { /* reported below */ }
   d(!!cat && typeof cat.specVersion === 'string' && cat.host && cat.host.identifier && cat.host.displayName && Array.isArray(cat.entries) && cat.entries.length > 0, 'ai-catalog.json parses: specVersion, host, entries');
   d(!!cat && cat.entries.every((e) => /^urn:air:/.test(e.identifier) && e.type && (e.url || e.data) && Array.isArray(e.representativeQueries) && e.representativeQueries.length), 'every ai-catalog entry has an urn identifier, type, url and representativeQueries');
@@ -75,6 +85,8 @@ const result = await page.evaluate(async () => {
 });
 const linked = await page.evaluate(() => { const l = document.querySelector('head link[rel="ai-catalog"]'); return l && l.getAttribute('href'); });
 disc.push([linked === '/.well-known/ai-catalog.json', 'index.html links <link rel="ai-catalog"> to /.well-known/ai-catalog.json']);
+const alt = await page.evaluate(() => { const l = document.querySelector('head link[rel="alternate"][type="text/markdown"]'); return l && l.getAttribute('href'); });
+disc.push([alt === '/index.md', 'index.html links its Markdown version: <link rel="alternate" type="text/markdown" href="/index.md">']);
 await browser.close(); server.close();
 
 let failed = !result.sameOriginOnly;

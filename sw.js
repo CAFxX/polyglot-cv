@@ -12,19 +12,32 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('polyglot-cv-app-') && k !== APP).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+// The site answers some page URLs in Markdown for `Accept: text/markdown` (tools/cf-rules.mjs) and marks them
+// `Vary: Accept`. The Cache API honours Vary: a copy stored for one Accept (install: */*) would not match a navigation
+// (text/html…), so lookups ignore Vary; in exchange the app cache only ever holds the app's own HTML for a page, never
+// its Markdown, and Markdown requests are left to the network.
+const wantsMarkdown = (req) => /text\/markdown/i.test(req.headers.get('accept') || '');
+const isMarkdown = (r) => /^text\/markdown/i.test(r.headers.get('content-type') || '');
 self.addEventListener('fetch', (e) => {
   const req = e.request, url = new URL(req.url);
   if (url.origin !== location.origin) return; // CDNs: the app checks integrity itself
   if (req.method === 'POST' && url.pathname.endsWith('/share-target')) { e.respondWith(receiveShare(req)); return; }
   if (req.method !== 'GET') return;
+  if (wantsMarkdown(req) && req.mode !== 'navigate') return; // an agent asking for Markdown: straight to the network
   if (url.pathname.includes('/fonts/mirror/')) {
-    e.respondWith(caches.open(FONTS).then(async (c) => (await c.match(req)) || fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; })));
+    e.respondWith(caches.open(FONTS).then(async (c) => (await c.match(req, { ignoreVary: true })) || fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; })));
     return;
   }
+  const page = req.mode === 'navigate';
   e.respondWith(fetch(req).then((r) => {
-    if (r.ok && r.type === 'basic') { const copy = r.clone(); caches.open(APP).then((c) => c.put(req, copy)); }
+    // a page is cached only as the app (HTML), whatever the server negotiated
+    if (r.ok && r.type === 'basic' && !(page && isMarkdown(r))) { const copy = r.clone(); caches.open(APP).then((c) => c.put(req, copy)); }
     return r;
-  }).catch(async () => (await caches.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? caches.match('./') : Response.error())));
+  }).catch(async () => {
+    const hit = await caches.match(req, { ignoreSearch: true, ignoreVary: true });
+    if (hit && !(page && isMarkdown(hit))) return hit;
+    return page ? (await caches.match('./', { ignoreVary: true })) || Response.error() : Response.error();
+  }));
 });
 /** Files shared to the installed app arrive as a POST; keep the first one for the page to import. */
 async function receiveShare(req) {
