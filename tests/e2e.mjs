@@ -2976,10 +2976,13 @@ const referenceValidators = () => {
   return { pdf: process.env.PDFA_CHECK ? pdfs.length : 0, docx: process.env.DOCX_CHECK ? docs.length : 0 };
 };
 /** With the whole suite run, each configured reference validator must have had files (none would mean a broken list). */
+// The full suite hands the reference validators this many distinct files at least (64 PDFs, 39 DOCX when written): a group
+// that stops recording its files fails the run. Raise these when tests add files.
+const MIN_VALIDATED = { pdf: 64, docx: 39 };
 const validatedEnough = (n, fail) => {
   if (selected.length !== names.length) return;
-  if (process.env.PDFA_CHECK) fail(n.pdf > 0, `the PDF/A + PDF/UA checker validated ${n.pdf} PDFs`);
-  if (process.env.DOCX_CHECK) fail(n.docx > 0, `the DOCX checker validated ${n.docx} Word documents`);
+  if (process.env.PDFA_CHECK) fail(n.pdf >= MIN_VALIDATED.pdf, `the PDF/A + PDF/UA checker validated ${n.pdf} PDFs (at least ${MIN_VALIDATED.pdf} expected)`);
+  if (process.env.DOCX_CHECK) fail(n.docx >= MIN_VALIDATED.docx, `the DOCX checker validated ${n.docx} Word documents (at least ${MIN_VALIDATED.docx} expected)`);
 };
 
 // Seconds each group (and each task of CI's pool) takes on the CI runner, 3 at a time (measured; only used to start long
