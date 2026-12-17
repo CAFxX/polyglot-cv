@@ -61,10 +61,12 @@ jobs:
           npm ci
           L=$RUNNER_TEMP/install; mkdir -p "$L"; pids=()
           lane() { local n=$1; shift; ( set -e; t=$SECONDS; "$@"; echo "($n: $((SECONDS - t)) s)" ) >"$L/$n.log" 2>&1 & pids+=("$!:$n"); }
-          apt_tools() {
-            sudo apt-get update -q
-            sudo apt-get install -y --no-install-recommends libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui
-            npx playwright install-deps chromium
+          apt_tools() { # one apt-get install for the tools and Chromium's missing libraries (install-deps would update again)
+            pw=$(npx playwright install-deps --dry-run chromium 2>/dev/null | sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' | tr '\n' ' ')
+            echo "[$SECONDS s] Chromium needs: ${pw:-nothing}"
+            sudo apt-get update -q; echo "[$SECONDS s] updated"
+            sudo apt-get install -y --no-install-recommends libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui $pw
+            echo "[$SECONDS s] installed"
           }
           lane apt apt_tools
           lane chromium npx playwright install chromium
@@ -91,23 +93,17 @@ jobs:
       - name: Build single-file app
         run: node tools/build-single.mjs
 
-      # The whole e2e suite runs once, on the single file, its groups in worker processes side by side (tests/e2e.mjs
-      # --jobs). The source build gets the build parity check (tests/parity.mjs: the same exports, byte for byte) and
-      # the groups whose behaviour depends on how the app is built (--subset build); the unit tests run alongside.
-      - name: Tests (single-file build, every reference validator; source build parity and build-dependent groups; unit)
+      # The whole e2e suite runs once, on the single file. The source build gets the build parity check (tests/parity.mjs:
+      # the same exports, byte for byte) and the groups whose behaviour depends on how the app is built (--source). All of
+      # it, and the unit tests, in one pool of worker processes, the longest first (tests/e2e.mjs --jobs).
+      - name: Tests (single-file build with every reference validator; source build parity and build-dependent groups; unit)
         env:
-          E2E_JOBS: 3
+          PCV_PAGE: ${{ github.workspace }}/dist/polyglot-cv.html
+          E2E_JOBS: 2
         run: |
-          L=$RUNNER_TEMP/tests; mkdir -p "$L"
-          ( t=$SECONDS; PCV_PAGE="$GITHUB_WORKSPACE/dist/polyglot-cv.html" node tests/e2e.mjs test-out/dist --jobs "$E2E_JOBS"; r=$?; echo "(e2e on the single file: $((SECONDS - t)) s)"; exit $r ) >"$L/dist.log" 2>&1 & dist=$!
-          ( set -e; t=$SECONDS; node tests/unit.mjs; echo "(unit: $((SECONDS - t)) s)"
-            t=$SECONDS; node tests/parity.mjs test-out; echo "(parity: $((SECONDS - t)) s)"
-            t=$SECONDS; node tests/e2e.mjs test-out/source --subset build --jobs 2; echo "(e2e build-dependent groups on the source: $((SECONDS - t)) s)" ) >"$L/source.log" 2>&1 & src=$!
-          bad=0
-          wait $src && r=ok || { r=FAILED; bad=1; }; echo "::group::unit, parity, source build ($r)"; cat "$L/source.log"; echo "::endgroup::"
-          wait $dist && r=ok || { r=FAILED; bad=1; }; echo "::group::e2e on the single file ($r)"; cat "$L/dist.log"; echo "::endgroup::"
-          tail -40 "$L/dist.log"
-          [ $bad = 0 ]
+          echo "$(nproc) CPUs, $(free -g | awk '/Mem:/{print $2}') GB"
+          node tests/e2e.mjs test-out/dist --jobs "$E2E_JOBS" --source test-out/source \
+            --task 'unit=env -u PCV_PAGE node tests/unit.mjs' --task 'parity=node tests/parity.mjs test-out'
 
       - uses: actions/upload-artifact@v5
         with:

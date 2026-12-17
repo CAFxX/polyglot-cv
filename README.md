@@ -260,9 +260,14 @@ The test runs in headless Chromium through Playwright. For each sample (en, ar, 
 
 ```bash
 node tests/e2e.mjs out/ path/to/node_modules/@expo-google-fonts
+node tests/e2e.mjs out/ --jobs 4          # the same checks, 4 groups at a time in worker processes
 ```
 
-Set `PDFA_CHECK=/path/to/checker` to also validate the PDFs; the checker is called with a PDF path and must exit 0 when the file conforms to both PDF/A-3a and PDF/UA-1. `tests/validators/pdfa-check.sh` does that with veraPDF (set `VERAPDF_HOME`; CI installs veraPDF 1.28 through `tests/validators/verapdf-pom.xml`): by default it validates the file against the profiles it claims and requires `3a` and `ua1` among them.
+The checks come in independent groups (`node tests/e2e.mjs x --list`): each runs in a fresh browser context and makes every file it reads, so any of them can run alone (`--group ui,phones`), in any order or side by side. `--jobs N` runs them in N worker processes (one browser each), the longest first, and prints each group's output when it ends; `--shard i/n` picks the i-th of n balanced, disjoint parts, and `--self-check` checks that every such split covers each group exactly once. `--subset build` picks the groups whose behaviour depends on how the app is built (storage over `file://` and http, the service worker and manifest, the Preview's PDF.js, the stylesheets as applied), which CI runs on the source app next to the full suite on the single file.
+
+`node tests/parity.mjs out/` checks that the source app and the single file make the same files, byte for byte: with a fixed clock and seeded randomness, every sample (and an empty CV) in every layout as PDF, Word and Markdown, without the data and with maximum compression for some, and the five data files; and the same modules, layouts and WebMCP tools. Differences are written to `out/parity/`.
+
+Set `PDFA_CHECK=/path/to/checker` to also validate the PDFs; the checker is called with the PDF paths a group made (several in one call) and must exit 0 when every file conforms to both PDF/A-3a and PDF/UA-1; when it does not, each file is checked on its own to name the ones that fail. `tests/validators/pdfa-check.sh` does that with veraPDF (set `VERAPDF_HOME`; CI installs veraPDF 1.28 through `tests/validators/verapdf-pom.xml`): by default it validates each file against the profiles it claims and requires `3a` and `ua1` among them, all files in one veraPDF run.
 
 The test also validates every exported file in the browser, together with a deliberately broken file per format, which must be reported invalid. Set any of these to also run the reference validators; the in-browser result must then agree with them:
 
@@ -309,7 +314,7 @@ Regenerate the agent files after editing `agents/*.md` or the schema with `node 
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request: it installs Chromium, veraPDF (from Maven Central, `tests/validators/verapdf-pom.xml`), the official JSON Resume validator, the W3C Nu HTML Checker and python-jsonschema; checks that generated agent files are up to date; builds the single file; installs the .NET SDK (Open XML SDK validator), LibreOffice, pandoc, python-docx and docx2txt; and runs the whole test suite twice (source and single-file build) with every reference validator enabled. The single-file app and the test output (including every generated PDF) are uploaded as artifacts. The reference schemas it uses are in `tests/validators/` (HR Open 4.3 JSON schemas under the HR Open licence; the community Europass XSD, CC BY 4.0).
+`.github/workflows/ci.yml` runs on every push and pull request: it installs Chromium, veraPDF (from Maven Central, `tests/validators/verapdf-pom.xml`), the official JSON Resume validator, the W3C Nu HTML Checker and python-jsonschema; checks that generated agent files are up to date; builds the single file; installs the .NET SDK (Open XML SDK validator), LibreOffice, pandoc, python-docx and docx2txt; and runs the whole e2e suite once, on the single-file build, with every reference validator enabled and and, in the same pool of worker processes (`--jobs`, longest first), the unit tests, the build parity check (`tests/parity.mjs`) and the build-dependent groups on the source app (`--source`). The single-file app and the test output (including every generated PDF) are uploaded as artifacts. The reference schemas it uses are in `tests/validators/` (HR Open 4.3 JSON schemas under the HR Open licence; the community Europass XSD, CC BY 4.0).
 
 
 ## Deployment

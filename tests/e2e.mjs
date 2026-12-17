@@ -1,11 +1,15 @@
 // End-to-end checks in headless Chromium: render, export every format, round-trip import, PDF build + extract.
-// Usage: node tests/e2e.mjs <outDir> [fontDir] [--jobs N] [--group a,b,…] [--shard i/n] [--subset build] [--list]
+// Usage: node tests/e2e.mjs <outDir> [fontDir] [--jobs N [--source dir] [--task label=command]…] [--group a,b,…]
+//                            [--shard i/n] [--subset build] [--list] [--self-check]
 //   fontDir: a node_modules/@expo-google-fonts directory; CDN font requests are served from it (offline tests).
 //   Without it, fonts come from the real mirrors (as for users), which also checks their SRI hashes.
 // The checks come in independent groups (G below): each runs in a fresh browser context (its own storage, its own app
 // page) and makes every file it reads, so any set of groups can run in any order, in one process or in several.
 //   --jobs N        run the groups in N worker processes at once (one browser each), longest first; their output is
 //                   printed group by group. The reference validators (PDFA_CHECK, DOCX_CHECK) run per group.
+//     --source dir  in the same pool, also the build-dependent groups (--subset build) on the source app (PCV_PAGE
+//                   unset), output in dir
+//     --task l=cmd  in the same pool, also this shell command (e.g. the unit tests or tests/parity.mjs), labelled l
 //   --group a,b     only these groups; --shard i/n: the i-th of n balanced, disjoint parts (their union is every group)
 //   --subset build  only the groups whose behaviour depends on how the app is built (source vs single file); see BUILD
 //   --list          print the groups and exit
@@ -16,7 +20,13 @@ import { join, resolve, dirname, basename, extname } from 'node:path';
 import { spawn, spawnSync as spawnL } from 'node:child_process';
 
 const argv = process.argv.slice(2), flags = {}, pos = [];
-for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a.startsWith('--')) { const [k, v] = a.slice(2).split('='); flags[k] = v ?? (argv[i + 1] && !argv[i + 1].startsWith('--') && k !== 'list' && k !== 'self-check' ? argv[++i] : true); } else pos.push(a); }
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (!a.startsWith('--')) { pos.push(a); continue; }
+  const eq = a.indexOf('='), k = a.slice(2, eq < 0 ? undefined : eq);
+  const v = eq >= 0 ? a.slice(eq + 1) : argv[i + 1] && !argv[i + 1].startsWith('--') && k !== 'list' && k !== 'self-check' ? argv[++i] : true;
+  flags[k] = k === 'task' ? (flags[k] || []).concat(v) : v; // (--task may be given several times)
+}
 const out = resolve(pos[0] || 'test-out');
 const fontDir = pos[1] && resolve(pos[1]);
 mkdirSync(out, { recursive: true });
@@ -2954,10 +2964,12 @@ const referenceValidators = () => {
   pdfaFiles.length = 0; docxFiles.length = 0;
 };
 
-// Seconds each group takes on a CI runner (measured; only used to start long groups first and to balance --shard).
-const EST = { 'ui': 95, 'docx-1': 60, 'docx-2': 60, 'docx-3': 60, 'docx-4': 60, 'storage': 40, 'markdown': 40, 'pdf-extract': 35,
-  'import-misc': 32, 'samples': 30, 'a11y': 25, 'form-layout': 25, 'share': 20, 'samples-ui': 17, 'phones': 15, 'pdf-text': 12,
-  'tel': 12, 'layouts': 8, 'pwa': 6, 'data-switch': 6, 'optical': 6, 'lone': 3 };
+// Seconds each group (and each task of CI's pool) takes alone (measured; only used to start long ones first and to balance
+// --shard).
+const EST = { 'ui': 113, 'docx-1': 96, 'docx-3': 93, 'docx-4': 77, 'docx-2': 69, 'markdown': 48, 'share': 45, 'pdf-extract': 45,
+  'import-misc': 37, 'storage': 28, 'samples': 18, 'samples-ui': 17, 'pdf-text': 16, 'tel': 16, 'a11y': 13, 'layouts': 11,
+  'phones': 7, 'optical': 6, 'form-layout': 5, 'data-switch': 4, 'lone': 2, 'pwa': 2 };
+const TASK_EST = { parity: 100, unit: 15 };
 // The groups whose behaviour depends on how the app is built (index.html + js/ + css/ files, or the single file with
 // everything inlined), run against the source build too (the rest runs once, on the single file, and the exports of
 // both builds are compared byte for byte by tests/parity.mjs):
@@ -2968,7 +2980,7 @@ const EST = { 'ui': 95, 'docx-1': 60, 'docx-2': 60, 'docx-3': 60, 'docx-4': 60, 
 //   a11y     the stylesheets as applied: dark mode, contrast, focus, right-to-left, forced colours.
 const BUILD = ['storage', 'pwa', 'phones', 'a11y'];
 const names = [...GROUPS.keys()];
-const est = (n) => EST[n] || 30;
+const est = (n) => EST[n] || TASK_EST[n] || 30;
 /** The i-th (1-based) of n disjoint parts of the groups, balanced by EST (longest first, each to the lightest part). */
 const shard = (i, n) => {
   const parts = Array.from({ length: n }, () => ({ t: 0, g: [] }));
@@ -2996,25 +3008,35 @@ const unknown = selected.filter((g) => !GROUPS.has(g));
 if (unknown.length) { console.error('unknown group(s): ' + unknown.join(', ') + ' (see --list)'); process.exit(2); }
 const jobs = Math.max(1, +flags.jobs || 1);
 
-if (jobs > 1 && selected.length > 1) {
-  // Worker processes, one group each at a time, longest first; a group's output is printed when it ends.
-  const queue = [...selected].sort((a, b) => est(b) - est(a)), done = new Map(), t0 = Date.now();
-  const self = new URL(import.meta.url).pathname;
-  const runOne = (g) => new Promise((res) => {
-    const t = Date.now(), child = spawn(process.execPath, [self, out, ...(fontDir ? [fontDir] : []), '--group', g], { stdio: ['ignore', 'pipe', 'pipe'] });
+if (jobs > 1 && (selected.length > 1 || flags.source || flags.task)) {
+  // Worker processes, one task at a time each, the longest first; a task's output is printed when it ends.
+  const self = new URL(import.meta.url).pathname, env = (o) => Object.assign({}, process.env, o);
+  const tasks = selected.map((g) => ({ label: g, est: est(g), cmd: process.execPath, args: [self, out, ...(fontDir ? [fontDir] : []), '--group', g], env: process.env }));
+  if (flags.source) {
+    const srcEnv = env({}); delete srcEnv.PCV_PAGE;
+    for (const g of BUILD) tasks.push({ label: 'source:' + g, est: est(g), cmd: process.execPath, args: [self, resolve(String(flags.source)), ...(fontDir ? [fontDir] : []), '--group', g], env: srcEnv });
+  }
+  for (const t of [].concat(flags.task || [])) {
+    const i = t.indexOf('='), label = i > 0 ? t.slice(0, i) : t;
+    tasks.push({ label, est: est(label), cmd: 'bash', args: ['-c', t.slice(i + 1)], env: process.env });
+  }
+  if (new Set(tasks.map((t) => t.label)).size !== tasks.length) { console.error('two tasks with one label'); process.exit(2); }
+  const queue = [...tasks].sort((a, b) => b.est - a.est), done = new Map(), t0 = Date.now();
+  const runOne = (task) => new Promise((res) => {
+    const t = Date.now(), child = spawn(task.cmd, task.args, { stdio: ['ignore', 'pipe', 'pipe'], env: task.env });
     let buf = '';
     child.stdout.on('data', (d) => { buf += d; }); child.stderr.on('data', (d) => { buf += d; });
     child.on('close', (code) => {
       const secs = Math.round((Date.now() - t) / 1000), failed = +((/\n(\d+) FAILED\s*$/.exec(buf) || [])[1] || 0);
-      process.stdout.write(buf + `\n[group ${g}: ${code === 0 ? 'passed' : `FAILED (exit ${code}${failed ? `, ${failed} checks` : ''})`}, ${secs} s]\n`);
-      done.set(g, { code, secs, failed }); res();
+      process.stdout.write(`\n=== ${task.label}\n` + buf + `\n[${task.label}: ${code === 0 ? 'passed' : `FAILED (exit ${code}${failed ? `, ${failed} checks` : ''})`}, ${secs} s]\n`);
+      done.set(task.label, { code, secs }); res();
     });
   });
   await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => { while (queue.length) await runOne(queue.shift()); }));
-  const bad = selected.filter((g) => !done.has(g) || done.get(g).code !== 0);
-  console.log(`\n== ${selected.length} groups in ${jobs} processes: ${Math.round((Date.now() - t0) / 1000)} s`);
-  for (const [g, r] of [...done].sort((a, b) => b[1].secs - a[1].secs)) console.log(`  ${r.code === 0 ? '✓' : '✗'} ${g} ${r.secs} s`);
-  console.log(bad.length ? `\n${bad.length} GROUP(S) FAILED: ${bad.join(', ')}` : '\nALL PASSED');
+  const bad = tasks.map((t) => t.label).filter((l) => !done.has(l) || done.get(l).code !== 0);
+  console.log(`\n== ${tasks.length} tasks in ${jobs} processes: ${Math.round((Date.now() - t0) / 1000)} s`);
+  for (const [l, r] of [...done].sort((a, b) => b[1].secs - a[1].secs)) console.log(`  ${r.code === 0 ? '✓' : '✗'} ${l} ${r.secs} s`);
+  console.log(bad.length ? `\n${bad.length} FAILED: ${bad.join(', ')}` : '\nALL PASSED');
   process.exit(bad.length ? 1 : 0);
 }
 

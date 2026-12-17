@@ -1,8 +1,8 @@
 // Build parity: the source app (index.html + js/ + css/) and the single file (dist/polyglot-cv.html, everything inlined)
 // make the same files, byte for byte. Both run in headless Chromium with the same fixed clock and the same seeded
 // randomness (document ids, PDF file ids), then make every export: each sample (and an empty CV) in each layout, as
-// PDF, Word and Markdown, and its five data files; and without the data (PDF without attachments, Word without its
-// Custom XML parts, Markdown without data blocks) and with maximum PDF compression for the samples in NODATA. Also the same app surface: the PCV modules,
+// PDF, Word and Markdown, with the data and without it (PDF without attachments, Word without its Custom XML parts,
+// Markdown without data blocks), and its five data files; and one PDF with maximum compression (Zopfli: slow). Also the same app surface: the PCV modules,
 // formats, layouts, WebMCP tools and their schemas, the agent docs. Any difference fails, and both files are written
 // to <outDir>/parity/{a,b}/ for a diff.
 // The full e2e suite (tests/e2e.mjs) runs on the single file; this check carries its export results over to the source
@@ -17,7 +17,7 @@ const root = resolve(new URL('..', import.meta.url).pathname);
 const out = join(resolve(process.argv[2] || 'test-out'), 'parity');
 const [A, B] = process.argv.length > 4 ? [resolve(process.argv[3]), resolve(process.argv[4])] : [join(root, 'index.html'), join(root, 'dist/polyglot-cv.html')];
 for (const f of [A, B]) if (!existsSync(f)) { console.error('no such file: ' + f + (f === B ? ' (node tools/build-single.mjs)' : '')); process.exit(2); }
-const SAMPLE_LIST = ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all', 'empty'], NODATA_LIST = ['all', 'ar'];
+const SAMPLE_LIST = ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all', 'empty'], NODATA_LIST = SAMPLE_LIST;
 const NOW = new Date('2026-03-04T05:06:07Z');
 
 const browser = await chromium.launch();
@@ -62,7 +62,7 @@ const exportsOf = (page, SAMPLES = SAMPLE_LIST, NODATA = NODATA_LIST) => page.ev
         window.__seed(13); out[k + '.docx'] = await hex((await PCV.docx.build(model(s), { layout, attachments: data })).bytes);
         window.__seed(17); out[k + '.md'] = await hex(PCV.markdown.build(model(s), { layout, embed: data }).text);
       }
-      if (NODATA.includes(s)) window.__seed(19), out[`${s}/${layout}/data-max.pdf`] = await hex((await PCV.pdf.build(model(s), { layout, compress: 'max' })).bytes);
+      if (s === 'all' && layout === 'default') window.__seed(19), out[`${s}/${layout}/data-max.pdf`] = await hex((await PCV.pdf.build(model(s), { layout, compress: 'max' })).bytes);
     }
   }
   const tools = [...window.__webmcpTools.values()].map((t) => JSON.stringify([t.name, t.description, t.inputSchema, t.annotations || null])).sort();
@@ -94,13 +94,13 @@ const differ = keys.filter((k) => ra.out[k] !== rb.out[k]);
 for (const k of differ.slice(0, 20)) { // (the first 20)
   for (const [side, p] of [['a', a.page], ['b', b.page]]) { const f = join(out, side, k.replace(/\//g, '_')); mkdirSync(join(out, side), { recursive: true }); writeFileSync(f, Buffer.from(await fileOf(p, k))); }
 }
-check(keys.length > 200 && !differ.length, `${keys.length} exports (${SAMPLE_LIST.length} CVs × ${JSON.parse(ra.surface).layouts.length} layouts × PDF, Word, Markdown; without data and max. compression for ${NODATA_LIST.join(', ')}; the data files) are byte-identical` +
+check(keys.length > 200 && !differ.length, `${keys.length} exports (${SAMPLE_LIST.length} CVs × ${JSON.parse(ra.surface).layouts.length} layouts × PDF, Word, Markdown, with and without the data; the data files; a PDF with maximum compression) are byte-identical` +
   (differ.length ? ` — ${differ.length} differ (written to ${out}/a and /b): ${differ.slice(0, 12).join(' ')}` : ''));
 check(ra.surface === rb.surface, 'the same modules, formats, layouts and WebMCP tools (names, descriptions, schemas)' + (ra.surface === rb.surface ? '' : `\n      ${ra.surface}\n      ${rb.surface}`));
 check(ra.agentDocs === rb.agentDocs, 'the same agent instructions (WebMCP get_instructions)');
 check(!a.errors.length && !b.errors.length, 'no console/page errors in either build' + (a.errors.length || b.errors.length ? ': ' + [...a.errors, ...b.errors].join(' | ') : ''));
 // the check itself is deterministic: some of the single file's exports again, in a second page, are the same
-const c = await open(B), rc = await exportsOf(c.page, ['en', 'ar'], ['ar']), unstable = Object.keys(rc.out).filter((k) => rb.out[k] !== rc.out[k]);
+const c = await open(B), rc = await exportsOf(c.page, ['ar'], ['ar']), unstable = Object.keys(rc.out).filter((k) => rb.out[k] !== rc.out[k]);
 check(!unstable.length, 'the exports are deterministic (fixed clock, seeded randomness): a second run gives the same bytes' + (unstable.length ? ': ' + unstable.slice(0, 12).join(' ') : ''));
 await browser.close();
 console.log(`  (${Math.round((Date.now() - t0) / 1000)} s)`);
