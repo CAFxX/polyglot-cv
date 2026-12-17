@@ -2972,12 +2972,12 @@ const referenceValidators = () => {
   pdfaFiles.length = 0; docxFiles.length = 0;
 };
 
-// Seconds each group (and each task of CI's pool) takes alone (measured; only used to start long ones first and to balance
-// --shard).
-const EST = { 'ui': 113, 'docx-1': 46, 'docx-3': 34, 'docx-4': 24, 'docx-2': 20, 'markdown': 48, 'share': 45, 'pdf-extract': 45,
-  'import-misc': 37, 'storage': 28, 'samples': 18, 'samples-ui': 17, 'pdf-text': 16, 'tel': 16, 'a11y': 13, 'layouts': 11,
-  'phones': 7, 'optical': 6, 'form-layout': 5, 'data-switch': 4, 'lone': 2, 'pwa': 2 };
-const TASK_EST = { parity: 50, unit: 15 };
+// Seconds each group (and each task of CI's pool) takes on the CI runner, 3 at a time (measured; only used to start long
+// ones first and to balance --shard).
+const EST = { 'ui': 192, 'markdown': 105, 'pdf-extract': 74, 'share': 69, 'docx-1': 68, 'docx-3': 63, 'import-misc': 62, 'storage': 60,
+  'docx-4': 54, 'docx-2': 40, 'samples': 37, 'pdf-text': 37, 'tel': 36, 'layouts': 31, 'a11y': 29, 'samples-ui': 23,
+  'phones': 13, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 };
+const TASK_EST = { parity: 93, unit: 16 };
 // The groups whose behaviour depends on how the app is built (index.html + js/ + css/ files, or the single file with
 // everything inlined), run against the source build too (the rest runs once, on the single file, and the exports of
 // both builds are compared byte for byte by tests/parity.mjs):
