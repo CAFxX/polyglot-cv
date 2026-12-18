@@ -144,23 +144,26 @@ G('samples', async () => {
       check(same((x) => [(x.awards || []).map((a) => a.title), (x.projects || []).map((p) => p.name), (x.interests || []).map((i) => i.name), (x.references || []).map((r) => r.name)]), `${id}: awards/projects/interests/references content survives`);
     }
     console.log('  pages:', res.pages, 'warnings:', res.warnings);
-    if (sample === 'en' || sample === 'ja') microChecks(sample, join(dir, 'resume.pdf'), res.orig);
+    if (sample === 'en' || sample === 'ja') await microChecks(sample, join(dir, 'resume.pdf'), res.orig);
   }
 });
 /** Microtypography (js/microtype.js): the text extracted from the PDF is the person's text, word for word (protrusion
  *  only shifts whole lines); text stays ragged, so no font expansion (Tz) is ever written. */
-function microChecks(sample, file, model) {
-  const { spawnSync } = createRequire(import.meta.url)('node:child_process');
+/** The PDF readers of tests/extract.mjs (found once). */
+let pdfReaders = null;
+const readersOf = async () => (pdfReaders = pdfReaders || (await import('./extract.mjs')).tools(check));
+async function microChecks(sample, file, model) {
   const zlib = createRequire(import.meta.url)('node:zlib');
-  const raw = spawnSync('pdftotext', ['-enc', 'UTF-8', file, '-'], { encoding: 'utf8' }).stdout || '';
-  if (!raw) { console.log('  (pdftotext not available: microtypography text checks skipped)'); return; }
-  const text = raw.replace(/([-\u2010\u2013\u2014/])\n/g, '$1').replace(/\s+/g, ' ');
-  if (sample === 'en') {
+  if (sample === 'en') { // every PDF reader (tests/extract.mjs)
+    const X = await import('./extract.mjs');
     const b = model.basics || {}, one = (t) => t.replace(/\s+/g, ' ').trim();
     const paras = [b.summary, ...(model.work || []).flatMap((w) => [w.summary, ...(w.highlights || [])]), ...(model.projects || []).map((p) => p.description)]
       .filter(Boolean).flatMap((p) => String(p).split(/\n\s*\n/)).map((p) => one(p.split('\n').map((l) => l.replace(/^\s*[-•*]\s+/, '')).join(' ')));
-    const missing = paras.filter((p) => !text.includes(p));
-    check(paras.length > 3 && !missing.length, `${sample}: text extracted from the PDF is the source text, word for word (${paras.length} paragraphs)` + (missing.length ? ': ' + missing.join(' | ') : ''));
+    for (const { id, text: raw, error } of await X.readPdf(file, await readersOf())) {
+      const text = (raw || '').replace(/([-\u2010\u2013\u2014/])\n/g, '$1').replace(/\s+/g, ' ');
+      const missing = paras.filter((p) => !text.includes(p));
+      check(error == null && paras.length > 3 && !missing.length, `${sample}: ${id}: text extracted from the PDF is the source text, word for word (${paras.length} paragraphs)` + (missing.length ? ': ' + missing.join(' | ') : error ? ': ' + error : ''));
+    }
   }
   const buf = readFileSync(file), str = buf.toString('latin1'), ops = [];
   for (let i = str.indexOf('stream'); i >= 0; i = str.indexOf('stream', i + 6)) {
@@ -322,16 +325,21 @@ G('layouts', async () => {
         }
       }
       const pdf = await PCV.pdf.build(m, { layout });
-      return { bytes: Array.from(pdf.bytes), warnings: pdf.warnings.map((w) => w.message), pages: pdf.pages };
+      return { bytes: Array.from(pdf.bytes), warnings: pdf.warnings.map((w) => w.message), pages: pdf.pages, rtl: PCV.model.direction(m) === 'rtl' };
     }, { layout, sample, patch });
     const f = join(out, 'layouts', file + '.pdf');
     writeFileSync(f, Buffer.from(r.bytes));
     pdfaFiles.push(f);
-    const text = squash(pdfText(f));
-    const missing = want.filter((w) => !text.includes(squash(w)));
-    check(!missing.length, `${file}: text extracts with the form's labels` + (missing.length ? ` — missing: ${missing.join(' | ')}` : ''));
-    const leaked = unwanted.filter((w) => text.includes(squash(w)));
-    check(!leaked.length, `${file}: prints nothing the layout must leave out` + (leaked.length ? ` — found: ${leaked.join(' | ')}` : ''));
+    // every PDF reader (tests/extract.mjs), and pdftotext -layout; a reader EXEMPT from 'values' for this document (its
+    // text in visual order) is held only to leaving out what the layout must leave out
+    const X = await import('./extract.mjs'), rtl = r.rtl;
+    for (const { id, text: raw, error } of [{ id: 'pdftotext -layout', text: pdfText(f) }, ...await X.readPdf(f, await readersOf())]) {
+      const text = squash(raw || ''), ex = !!X.exempt(id, 'values', { layout, rtl });
+      const missing = ex ? [] : want.filter((w) => !text.includes(squash(w)));
+      check(error == null && !missing.length, `${file}: ${id}: text extracts with the form's labels` + (missing.length ? ` — missing: ${missing.join(' | ')}` : error ? ': ' + error : ''));
+      const leaked = unwanted.filter((w) => text.includes(squash(w)));
+      check(!leaked.length, `${file}: ${id}: prints nothing the layout must leave out` + (leaked.length ? ` — found: ${leaked.join(' | ')}` : ''));
+    }
     if (pages) check(r.pages === pages, `${file}: ${r.pages} page(s), expected ${pages}`);
     const expectWarn = /overflow|long|us-federal-rtl/.test(file); // the Arabic sample has no hours per week
     const fontWarn = r.warnings.filter((w) => /font|glyph/i.test(w));
@@ -345,16 +353,15 @@ G('layouts', async () => {
 });
 
 G('pdf-text', async () => {
-  // What résumé parsers read (tests/pdf-text.mjs): every sample in its own layout, and the English, Arabic and "Everything"
-  // samples in every layout. Three readings must each hold every value the layout prints, whole, in a sensible order
-  // (name and contact first; an entry's title, organisation, dates and text together), with real spaces between words
-  // and no ligature or control characters: pdftotext -raw (content-stream order, no tags: a plain ATS parser; not for
-  // right-to-left documents, whose text is drawn in visual order), PDF.js text in content-stream order (lines of
-  // right-to-left text put in reading order, as extractors do), and the text in structure-tree (tag) order. The
-  // structure itself: the elements each layout is tagged with, its form's words in their own language.
-  console.log('\n== PDF text as parsers read it (content-stream order and tag order) and the structure');
+  // What tag-aware readers get (tests/pdf-text.mjs): every sample in its own layout, and the English, Arabic and
+  // "Everything" samples in every layout. The text in structure-tree (tag) order must hold every value the layout prints,
+  // whole, in a sensible order (name and contact first; every entry whole, its title, organisation and dates before its
+  // text), with real spaces between words and no ligature or control characters; the tree reaches every piece of text once.
+  // The structure itself: the elements each layout is tagged with, its form's words in their own language. (What
+  // extractors read without the tags is the pdf-extract group's.)
+  console.log('\n== PDF text in tag order, and the structure');
   {
-    const { expectations, checkText, tagText, streamText, rtlLogical } = await import('./pdf-text.mjs');
+    const { expectations, checkText, checkEntries, tagText, rtlLogical } = await import('./pdf-text.mjs');
     mkdirSync(join(out, 'text'), { recursive: true });
     const ALL = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
     const cases = [...['en', 'ar', 'ja', 'ko', 'de', 'us', 'all'].map((s) => [s, null]), ...['en', 'ar', 'all'].flatMap((s) => ALL.map((l) => [s, l]))]
@@ -365,7 +372,7 @@ G('pdf-text', async () => {
       'jp-rirekisho': ['H1', 'H2', 'Table', 'TR', 'TH', 'TD'], 'kr-standard': ['H1', 'H2', 'H3', 'Table', 'TR', 'TH', 'TD'] };
     const LANG = { 'us-federal': 'en', 'de-lebenslauf': 'de', 'jp-shokumu': 'ja', 'jp-rirekisho': 'ja', 'kr-standard': 'ko' };
     for (const [sample, lay] of cases) {
-      const r = await page.evaluate(async ({ sample, lay, ex, tt, stt, rl }) => {
+      const r = await page.evaluate(async ({ sample, lay, ex, tt, rl }) => {
         const { PCV } = window, m = PCV.model.sample(sample), layout = lay || PCV.model.settings(m).layout || 'default';
         const pdf = await PCV.pdf.build(m, { layout }), bytes = Array.from(pdf.bytes), fn = (src) => new Function('return (' + src + ')')(), rlf = fn(rl);
         const L = await PCV.preview.load(), doc = await L.getDocument({ data: pdf.bytes.slice(), isEvalSupported: false }).promise;
@@ -373,21 +380,16 @@ G('pdf-text', async () => {
         const walk = (n) => { if (!n || n.type === 'content') return; if (n.role) roles.add(n.role); if (n.lang) langs.add(n.role + ':' + n.lang); (n.children || []).forEach(walk); };
         for (let i = 1; i <= doc.numPages; i++) walk(await (await doc.getPage(i)).getStructTree());
         await doc.destroy();
-        return { bytes, layout, rtl: PCV.model.direction(m) === 'rtl', exp: fn(ex)(m, layout), tags: await fn(tt)(bytes, rlf), stream: await fn(stt)(bytes, rlf), roles: [...roles], langs: [...langs] };
-      }, { sample, lay, ex: expectations.toString(), tt: tagText.toString(), stt: streamText.toString(), rl: rtlLogical.toString() });
+        return { bytes, layout, rtl: PCV.model.direction(m) === 'rtl', exp: fn(ex)(m, layout), tags: await fn(tt)(bytes, rlf), roles: [...roles], langs: [...langs] };
+      }, { sample, lay, ex: expectations.toString(), tt: tagText.toString(), rl: rtlLogical.toString() });
       const name = `${sample}-${lay ? '' : 'own-'}${r.layout}` /* (unique per case: a sample in its own layout and in that layout named apart) */, f = join(out, 'text', name + '.pdf');
       writeFileSync(f, Buffer.from(r.bytes)); pdfaFiles.push(f);
-      writeFileSync(f + '.tags.txt', r.tags.text); writeFileSync(f + '.stream.txt', r.stream);
+      writeFileSync(f + '.tags.txt', r.tags.text);
       // the whole tree, from the StructTreeRoot: every piece of text drawn is reached once (nothing left out of the tags)
       check(r.tags.refs > 0 && !r.tags.unreached.length && !r.tags.twice.length, `${name}: the structure tree, walked from its root, reaches each of the ${r.tags.refs} marked-content items once` + (r.tags.unreached.length || r.tags.twice.length ? ` — unreached: ${r.tags.unreached.slice(0, 5).join(' ')}; twice: ${r.tags.twice.slice(0, 5).join(' ')}` : ''));
-      const readings = [['PDF.js, content-stream order', r.stream], ['tag order (StructTreeRoot)', r.tags.text]];
-      if (!r.rtl) {
-        const raw = spawnL('pdftotext', ['-raw', '-enc', 'UTF-8', f, '-'], { encoding: 'utf8' }).stdout || '';
-        writeFileSync(f + '.raw.txt', raw);
-        if (raw) readings.unshift(['pdftotext -raw', raw]); else console.log('  (pdftotext not available: its reading is skipped)');
-      }
-      for (const [how, text] of readings) {
-        const problems = checkText(text, r.exp, { rtl: r.rtl });
+      // (the extractors' readings, tags ignored, are the pdf-extract group's: every sample in every layout)
+      for (const [how, text] of [['tag order (StructTreeRoot)', r.tags.text]]) {
+        const problems = [...checkText(text, r.exp, { rtl: r.rtl }), ...checkEntries(text, r.exp, { rtl: r.rtl })];
         const n = r.exp.head.length + r.exp.sections.reduce((a, s) => a + s.entries.reduce((b, e) => b + e.values.length + (e.dates || []).length, 0), 0);
         check(!problems.length, `${name}: ${how}: all ${n} values whole, in order, with real spaces` + (problems.length ? ' — ' + problems.slice(0, 8).join(' | ') : ''));
       }
@@ -418,62 +420,52 @@ G('pdf-text', async () => {
 });
 
 G('pdf-extract', async () => {
-  // What any text extractor gets, tags ignored (pdftotext with and without -raw, PDF.js, pdfminer.six): every sample in
-  // every layout. No running element or form instruction (page numbers, running headers and footers, a table header drawn
-  // again, the 履歴書's photo box instructions: artifacts, drawn as outlines, so they are no text at all; PDF.js finds no
-  // text inside Artifact marked content), no letters spaced apart (a letter-spaced word reads whole), letter-spaced labels
-  // verbatim; every entry whole and in order, its title, organisation and dates read before its text (see below). Optional
-  // readers: PDFTOTEXT_ALT (another pdftotext build, e.g. the CI runner's 26.x next to a local 24.x), PDFMINER_PYTHON (a
-  // Python with pdfminer.six; default python3, skipped when it has none).
-  console.log('\n== PDF text without running elements, form instructions or spaced-out letters (every sample × layout, every extractor)');
+  // What every text extractor gets, tags ignored (tests/extract.mjs: pdftotext's default mode and -raw on two poppler
+  // builds, pdfminer.six; and PDF.js in content-stream order), for every sample in every layout:
+  //  - no running element or form instruction (page numbers, running headers and footers, a table header drawn again, the
+  //    履歴書's photo box instructions: artifacts, drawn as outlines, so they are no text at all; PDF.js finds no text
+  //    inside Artifact marked content), no letters spaced apart, letter-spaced labels verbatim (checkClean);
+  //  - every value the layout prints, whole, with real spaces, no ligature, private-use or control characters, the name and
+  //    contact first, an entry's values together (checkText);
+  //  - every entry found, whole and in order, its title, organisation and dates before its text (checkEntries).
+  // A reading is spared a check only where tests/extract.mjs EXEMPT says so (reader × layout × reason); in CI a missing
+  // reader fails.
+  console.log('\n== PDF text as every extractor reads it (every sample × layout)');
   {
-    const { expectations, running, artifactText, checkClean, checkEntries, streamText, rtlLogical } = await import('./pdf-text.mjs');
+    const { expectations, running, artifactText, checkClean, checkText, checkEntries, streamText, rtlLogical } = await import('./pdf-text.mjs');
+    const X = await import('./extract.mjs');
     mkdirSync(join(out, 'extract'), { recursive: true });
-    const py = process.env.PDFMINER_PYTHON || 'python3';
-    const MINER = 'import sys\nfrom pdfminer.high_level import extract_text\nsys.stdout.write(extract_text(sys.argv[1]))';
-    const CI = !!process.env.GITHUB_ACTIONS; // in CI every reader must be there (a missing one fails, it is not skipped)
-    const hasMiner = spawnL(py, ['-I', '-c', 'import pdfminer'], { encoding: 'utf8' }).status === 0;
-    if (!hasMiner) { if (CI) check(false, `pdfminer.six is installed for ${py} (CI)`); else console.log(`  (pdfminer.six not available to ${py}: its reading is skipped)`); }
-    const run = (cmd, args) => { const r = spawnL(cmd, args, { encoding: 'utf8', maxBuffer: 64 << 20 }); return r.status === 0 ? r.stdout : null; };
-    const pdftotexts = [['pdftotext', 'pdftotext'], ...(process.env.PDFTOTEXT_ALT ? [[process.env.PDFTOTEXT_ALT, 'pdftotext (PDFTOTEXT_ALT)']] : [])].filter(([bin, label]) => {
-      const v = spawnL(bin, ['-v'], { encoding: 'utf8' });
-      if (v.status === 0) { console.log(`  ${label}: ${(v.stderr || v.stdout).split('\n')[0]}`); return true; }
-      if (CI || bin !== 'pdftotext') check(false, `${label} runs (${bin} -v)`); else console.log('  (pdftotext not available: its readings are skipped)');
-      return false;
-    });
-    const ALL = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
+    const t = X.tools(check);
+    const CI = !!process.env.GITHUB_ACTIONS;
+    for (const [, label] of t.pdftotexts) console.log(`  ${label}: ${t[label]}`);
+    const ALL = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'], used = new Set();
     for (const sample of ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all']) for (const lay of ALL) {
       const r = await page.evaluate(async ({ sample, lay, ex, rn, at, stt, rl }) => {
         const { PCV } = window, m = PCV.model.sample(sample), fn = (src) => new Function('return (' + src + ')')();
         const pdf = await PCV.pdf.build(m, { layout: lay }), bytes = Array.from(pdf.bytes);
         return { bytes, rtl: PCV.model.direction(m) === 'rtl', exp: fn(ex)(m, lay), run: fn(rn)(m, lay, pdf.pages), art: await fn(at)(bytes), stream: await fn(stt)(bytes, fn(rl)) };
       }, { sample, lay, ex: expectations.toString(), rn: running.toString(), at: artifactText.toString(), stt: streamText.toString(), rl: rtlLogical.toString() });
-      const name = `${sample}-${lay}`, f = join(out, 'extract', name + '.pdf');
+      const name = `${sample}-${lay}`, f = join(out, 'extract', name + '.pdf'), doc = { layout: lay, rtl: r.rtl };
       writeFileSync(f, Buffer.from(r.bytes));
       check(!r.art.length, `${name}: no text inside artifacts (running elements and form instructions are outlines)` + (r.art.length ? ' — ' + r.art.slice(0, 6).join(' | ') : ''));
-      const readings = [['PDF.js', r.stream, true]];
-      for (const [bin, label] of pdftotexts) for (const raw of [false, true]) {
-        const t = run(bin, [...(raw ? ['-raw'] : []), '-enc', 'UTF-8', f, '-']);
-        if (t != null) readings.push([label + (raw ? ' -raw' : ''), t, !r.rtl]); else check(false, `${name}: ${label}${raw ? ' -raw' : ''} reads the PDF`);
-      }
-      if (hasMiner) { const t = run(py, ['-I', '-c', MINER, f]); if (t != null) readings.push(['pdfminer.six', t, !r.rtl]); else check(false, `${name}: pdfminer.six reads the PDF`); }
-      for (const [how, text, labels] of readings) {
-        writeFileSync(f + '.' + how.replace(/\W+/g, '_') + '.txt', text);
-        const problems = checkClean(text, r.exp, r.run, { labels });
-        check(!problems.length, `${name}: ${how}: no running elements or form instructions, no letters spaced apart` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
-        // Entries in order, each whole, its head (title, organisation, dates, hours) before its text (tests/pdf-text.mjs
-        // checkEntries; an entry it cannot find fails too): what the /proof/ page shows, pdftotext's default mode (it
-        // guesses the reading order from where text sits), as well as -raw and PDF.js. Not checked (EXEMPT): pdfminer.six
-        // (its grouping reads a date column apart from its entries: the Lebenslauf's, the 職務経歴書's); pdftotext -raw of a
-        // right-to-left document (visual order); and in pdftotext's default mode the Korean form, whose grid it reads column
-        // by column (all companies, then all positions: a government form's grid is not ours to change), and an Arabic CV
-        // on the 職務経歴書 (its right-aligned text and the 期間 column read side by side).
-        const guess = /^pdftotext/.test(how) && !/-raw$/.test(how);
-        if (how === 'pdfminer.six' || (r.rtl && /-raw$/.test(how)) || (guess && (lay === 'kr-standard' || (r.rtl && lay === 'jp-shokumu')))) continue;
-        const order = checkEntries(text, r.exp, { rtl: r.rtl });
-        check(!order.length && order.checked === order.expected && (order.expected > 0 || !r.exp.sections.some((x) => x.entries.some((e) => e.head))), `${name}: ${how}: all ${order.checked} of ${order.expected} entries whole and in order, their title, organisation and dates before their text` + (order.length ? ' — ' + order.slice(0, 6).join(' | ') : ''));
+      const readings = [{ id: 'PDF.js', text: r.stream }, ...await X.readPdf(f, t)];
+      for (const { id, text, error } of readings) {
+        if (error != null) { check(false, `${name}: ${id} reads the PDF: ${error}`); continue; }
+        writeFileSync(f + '.' + id.replace(/\W+/g, '_') + '.txt', text);
+        const ex = (c) => { const why = X.exempt(id, c, doc); if (why) used.add(why); return !!why; };
+        const clean = checkClean(text, r.exp, r.run, { labels: !ex('labels') });
+        check(!clean.length, `${name}: ${id}: no running elements or form instructions, no letters spaced apart` + (clean.length ? ' — ' + clean.slice(0, 6).join(' | ') : ''));
+        if (!ex('values')) {
+          const problems = checkText(text, r.exp, { rtl: r.rtl });
+          check(!problems.length, `${name}: ${id}: every value whole, with real spaces, the name and contact first, each entry's values together` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
+        }
+        if (!ex('order')) {
+          const order = checkEntries(text, r.exp, { rtl: r.rtl });
+          check(!order.length && order.checked === order.expected, `${name}: ${id}: all ${order.checked} of ${order.expected} entries whole and in order, their title, organisation and dates before their text` + (order.length ? ' — ' + order.slice(0, 6).join(' | ') : ''));
+        }
       }
     }
+    console.log(`  exemptions used (tests/extract.mjs EXEMPT): ${used.size} of ${X.EXEMPT.filter((e) => !e.tables).length} for PDFs`);
     // The person's own text keeps its spaces, even when it looks like a wide-set word of the form (근 무 처 is set as
     // 근무처 only in the form's labels): positions written "홍 길 동" and "A B C".
     {
@@ -485,9 +477,10 @@ G('pdf-extract', async () => {
       });
       const f = join(out, 'extract', 'ko-kr-standard-user-spaces.pdf');
       writeFileSync(f, Buffer.from(r));
-      for (const [bin, label] of pdftotexts) {
-        const t = (run(bin, ['-raw', '-enc', 'UTF-8', f, '-']) || '').replace(/[ \t]+/g, ' ');
-        check(t.includes('홍 길 동') && t.includes('A B C'), `kr-standard: ${label} -raw: the person's "홍 길 동" and "A B C" keep their spaces`);
+      for (const { id, text, error } of await X.readPdf(f, t)) {
+        if (X.exempt(id, 'values', { layout: 'kr-standard', rtl: false })) continue; // (see EXEMPT: the form's grid; it also joins Korean syllables there)
+        const x = (text || '').replace(/[ \t]+/g, ' ');
+        check(error == null && x.includes('홍 길 동') && x.includes('A B C'), `kr-standard: ${id}: the person's "홍 길 동" and "A B C" keep their spaces`);
       }
     }
     // Outlines look like the text they replace: each page drawn with its artifacts as outlines and (a test switch) as
@@ -589,6 +582,20 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
      *  process must not convert two documents), with one profile for the whole run (made once: much faster). */
     const prof = join(out, 'lo-profile-' + (part + 1)); rmSync(prof, { recursive: true, force: true }); // (a profile per part: LibreOffice locks it)
     const lo = (file, to, outDir) => spawnSync(soffice, [`-env:UserInstallation=file://${prof}`, '--headless', '--convert-to', to, '--outdir', outDir, file], { encoding: 'utf8', timeout: 180000 });
+    const X = await import('./extract.mjs'), xt = X.tools(check), used = new Set();
+    /** Every Word reader on a file: every value whole, in order, with real spaces (checkText), every entry whole and in
+     *  order, its title, organisation and dates before its text (checkEntries); spared only where EXEMPT says so. */
+    const readAll = async (name, f, exp, doc) => {
+      for (const { id, text, error } of await X.readDocx(f, xt, root, soffice ? lo : null)) {
+        if (error != null) { check(false, `${name}: ${id} reads the file: ${error}`); continue; }
+        writeFileSync(join(dir, `${name}.${id.replace(/\W+/g, '-')}.txt`), text);
+        const ex = (c) => { const why = X.exempt(id, c, doc); if (why) used.add(why); return !!why; };
+        const problems = [...(ex('values') ? [] : checkText(text, exp, {})), ...(ex('order') ? [] : checkEntries(text, exp, {}))];
+        if (ex('values') && ex('order')) continue;
+        const n = exp.head.length + exp.sections.reduce((a, s) => a + s.entries.reduce((b, e) => b + e.values.length + (e.dates || []).length, 0), 0);
+        check(text.length > 0 && !problems.length, `${name}: ${id}: all ${n} values whole, in order, with real spaces; every entry whole, its title and dates before its text` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
+      }
+    };
     const plusOne = [], t0 = Date.now();
     const pagesOf = (pdf) => +((/Pages:\s+(\d+)/.exec(spawnSync('pdfinfo', [pdf], { encoding: 'utf8' }).stdout || '') || [])[1] || 0);
     const fontsOf = (pdf) => (spawnSync('pdffonts', [pdf], { encoding: 'utf8' }).stdout || '').split('\n').slice(2).map((l) => l.split(/\s+/)[0]).filter(Boolean).map((n) => n.replace(/^[A-Z]{6}\+/, ''));
@@ -661,27 +668,8 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
       const ftr = (r.footer || '').replace(/<w:instr[^>]*>|<[^>]+>/g, '');
       check(!r.header && (!r.footer || (!(r.name && ftr.includes(r.name)) && !(r.label && ftr.includes(r.label)) && ftr.length < 40)), `${name}: no header; the footer holds the page number only (${JSON.stringify(ftr)})`);
       check(/<w:lang w:val="/.test(r.styles) && /w:embedTrueTypeFonts|w:embed(Regular|Bold|Italic) /.test(r.fontTable) && (!r.rtl || (/<w:bidi\/>/.test(doc) && /<w:rtl\/>/.test(doc))), `${name}: document languages set${r.rtl ? ', right-to-left paragraphs and runs marked' : ''}; fonts embedded`);
-      // what dumb extractors read
-      const readings = [];
-      if (python) {
-        const p = spawnSync('python3', ['-I', join(root, 'tests/validators/docx-text.py'), f], { encoding: 'utf8' });
-        try {
-          const j = JSON.parse(p.stdout);
-          readings.push(['python-docx (document order)', j['python-docx']]);
-          if (!/<w:tbl>/.test(doc)) readings.push(['python-docx (Document.paragraphs)', j['python-docx paragraphs']]);
-          if (j.docx2txt != null) readings.push(['docx2txt', j.docx2txt]);
-        } catch (e) { check(false, `${name}: python-docx reads the file: ${p.stderr.slice(0, 300)}`); }
-      }
-      if (mammoth) readings.push(['mammoth raw text', (await mammoth.extractRawText({ buffer: Buffer.from(r.bytes) })).value]);
-      // (pandoc's plain text draws tables as grids, cells side by side: a reading order only for documents without tables)
-      if (pandoc && !/<w:tbl>/.test(doc)) readings.push(['pandoc -t plain', spawnSync('pandoc', ['-t', 'plain', '--wrap=none', f], { encoding: 'utf8' }).stdout || '']);
-      if (soffice) { rmSync(join(dir, name + '.txt'), { force: true }); lo(f, 'txt:Text (encoded):UTF8', dir); readings.push(['LibreOffice text export', existsSync(join(dir, name + '.txt')) ? readFileSync(join(dir, name + '.txt'), 'utf8').replace(/^\ufeff/, '') : '']); }
-      for (const [how, text] of readings) {
-        writeFileSync(join(dir, `${name}.${how.replace(/\W+/g, '-')}.txt`), text);
-        const problems = [...checkText(text, r.exp, {}), ...checkEntries(text, r.exp, {})];
-        const n = r.exp.head.length + r.exp.sections.reduce((a, s) => a + s.entries.reduce((b, e) => b + e.values.length + (e.dates || []).length, 0), 0);
-        check(text.length > 0 && !problems.length, `${name}: ${how}: all ${n} values whole, in order, with real spaces` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
-      }
+      // what dumb extractors read (tests/extract.mjs: every Word reader)
+      await readAll(name, f, r.exp, { layout: r.layout, rtl: r.rtl, tables: /<w:tbl>/.test(doc) });
       if (soffice) {
         const lp = join(dir, 'lo'); mkdirSync(lp, { recursive: true });
         rmSync(join(lp, name + '.pdf'), { force: true }); // (never a stale file when LibreOffice fails)
@@ -717,6 +705,20 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
         }
       }
     }
+    // Every other sample in every layout, read by every Word reader too (the cases above have the full checks)
+    const more = ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all'].flatMap((smp) => ALL.map((l) => [smp, l]))
+      .filter(([smp, l]) => !['en', 'ar', 'all'].includes(smp)).filter((c, i) => i % DOCX_PARTS === part);
+    for (const [smp, l] of more) {
+      const r = await page.evaluate(async ({ smp, l, ex }) => {
+        const { PCV } = window, m = PCV.model.sample(smp), fn = new Function('return (' + ex + ')')();
+        return { rtl: PCV.model.direction(m) === 'rtl', exp: fn(m, l), bytes: Array.from((await PCV.docx.build(m, { layout: l })).bytes) };
+      }, { smp, l, ex: expectations.toString() });
+      const name = `more-${smp}-${l}`, f = join(dir, name + '.docx');
+      writeFileSync(f, Buffer.from(r.bytes));
+      const xml = await page.evaluate(async (b) => { const z = await window.PCV.util.unzip(new Uint8Array(b)); const e = z.find ? z.find((x) => x.name === 'word/document.xml') : null; return e ? new TextDecoder().decode(e.data) : ''; }, r.bytes);
+      await readAll(name, f, r.exp, { layout: l, rtl: r.rtl, tables: /<w:tbl>/.test(xml) });
+    }
+    console.log(`  exemptions used (tests/extract.mjs EXEMPT): ${used.size}`);
     // An entry's dates follow its title on its line, or start the next line: never cut between two lines, whatever the
     // title's length (LibreOffice's own line breaking; English and Arabic titles one word longer each, in the default
     // layout and the federal resume). Each entry's dates have years of their own, so a line holding every word of them

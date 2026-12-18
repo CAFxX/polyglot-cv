@@ -138,10 +138,16 @@
     const BL = 77.6, bp = parse(b.birthDate);
     kv(null, () => { // the numbers with their 年 月 日: "1992年6月15日生（満34歳）"
       if (bp) {
-        put(p1, yearText(bp, cal), 55.3, BL, LBL, 'end'); put(p1, T_.born[0], 55.9, BL, LBL);
-        put(p1, bp.m, 71.3, BL, LBL, 'end'); put(p1, T_.born[1], 71.9, BL, LBL);
-        put(p1, bp.d, 86.5, BL, LBL, 'end'); put(p1, T_.born[2], 87.1, BL, LBL);
-        put(p1, T_.born[3], 104.1, BL, LBL); put(p1, age(b.birthDate, date), 117.5, BL, LBL, 'end'); put(p1, T_.born[4], 118.1, BL, LBL);
+        // one line, each piece at its place on the form: the gap after a piece is spacing on its last letter (as 氏名's),
+        // so extractors that guess the order from the page read "平成4年6月15日生（満34歳）" whole, not in pieces
+        const w = (t) => T.layout([Object.assign({ text: String(t) }, LBL)], 2000, {}).lines[0].width;
+        const pieces = [[yearText(bp, cal), 55.3, 'end'], [T_.born[0], 55.9], [bp.m, 71.3, 'end'], [T_.born[1], 71.9], [bp.d, 86.5, 'end'], [T_.born[2], 87.1], [T_.born[3], 104.1], [age(b.birthDate, date), 117.5, 'end'], [T_.born[4], 118.1]]
+          .filter(([t]) => t != null && t !== '').map(([t, x, al]) => ({ t: String(t), x0: al === 'end' ? X(x) - w(t) : X(x) }));
+        const spans = pieces.flatMap((pc, i) => {
+          const next = pieces[i + 1], gap = next ? next.x0 - (pc.x0 + w(pc.t)) : 0, ch = Array.from(pc.t);
+          return gap > 0.01 ? [...(ch.length > 1 ? [Object.assign({ text: ch.slice(0, -1).join('') }, LBL)] : []), Object.assign({ text: ch[ch.length - 1] }, LBL, { tracking: gap })] : [Object.assign({ text: pc.t }, LBL)];
+        });
+        put(p1, spans, pieces[0].x0 / (72 / 25.4), BL, LBL);
       } else {
         if (b.birthDate) box(p1, b.birthDate, 21, 54.5, 72.4, 80.4, VAL, { valign: 'middle', maxLines: 1 }); // free text such as "1990年代"
         put(p1, T_.born[0], 55.9, BL, LBL); put(p1, T_.born[1], 71.9, BL, LBL); put(p1, T_.born[2], 87.1, BL, LBL); put(p1, T_.born[3], 104.1, BL, LBL); put(p1, T_.born[4], 118.1, BL, LBL);

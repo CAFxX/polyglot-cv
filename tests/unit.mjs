@@ -1998,7 +1998,11 @@ test('microtype: typesetter — kerning and ligatures on; protrusion hangs punct
   T.drawRun = orig;
   const endX = xs[xs.length - 1][0] + xs[xs.length - 1][1];
   assert(Math.abs(endX - (100 + W + first.protR)) < 1e-9, `ends at the margin + protrusion (${endX})`);
-  const hy = T.layout([Object.assign({ text: 'reinforced timber-concrete composite floors' }, st)], T.runWidth(T.faces.serif, 'reinforced timber-', 10, 0) + 1, {});
+  // a word with a hyphen moves whole to the next line where it fits there (pdftotext's default mode drops a hyphen that
+  // ends a line: "timberconcrete"); it breaks after its hyphen only when it is wider than the line
+  const whole = T.layout([Object.assign({ text: 'reinforced timber-concrete composite floors' }, st)], T.runWidth(T.faces.serif, 'reinforced timber-', 10, 0) + 1, {});
+  assert(whole.lines[0].runs.map((r) => r.text).join('').trim() === 'reinforced', `a hyphenated word that fits a line is not broken at its hyphen (${whole.lines[0].runs.map((r) => r.text).join('')})`);
+  const hy = T.layout([Object.assign({ text: 'timber-concrete composite floors' }, st)], T.runWidth(T.faces.serif, 'timber-', 10, 0) + 1, {});
   assert(/-$/.test(hy.lines[0].runs[hy.lines[0].runs.length - 1].text) && Math.abs(hy.lines[0].protR - 0.5 * T.runWidth(T.faces.serif, '-', 10, 0)) < 1e-9, 'a line ending with a hyphen protrudes by 500/1000');
   const tl = T.layout([Object.assign({ text: '“Towers”' }, st)], 300, {}).lines[0];
   assert(Math.abs(tl.protL - 0.3 * T.runWidth(T.faces.serif, '“', 10, 0)) < 1e-9, 'an opening quote at the line start hangs into the left margin');

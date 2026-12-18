@@ -363,7 +363,9 @@
       const fonts = new Array(cps.length);
       for (let i = 0; i < cps.length; i++) fonts[i] = this.pick(spans[meta[i]].face, cps[i], i && meta[i - 1] === meta[i] ? fonts[i - 1] : null);
       // break opportunities (index = break allowed before cp i)
-      const allow = new Array(cps.length + 1).fill(false);
+      // soft: after a hyphen inside a word ("help-desk", "IT-Projektleiter"): used only when the word does not fit on a
+      // line, as pdftotext's default mode takes a hyphen that ends a line for a hyphenation and drops it ("helpdesk")
+      const allow = new Array(cps.length + 1).fill(false), soft = new Array(cps.length + 1).fill(false);
       const str = cps.join(''), u16 = []; let off = 0; cps.forEach((c, i) => { u16[off] = i; off += c.length; });
       const bounds = new Set();
       if (this.wordSeg) for (const seg of this.wordSeg.segment(str)) if (seg.index) bounds.add(u16[seg.index]);
@@ -371,8 +373,9 @@
         const p = cps[i - 1], c = cps[i];
         if (RE_BREAK_SPACE.test(p) && !RE_SPACE.test(c)) allow[i] = true;
         else if ((bounds.has(i) || !this.wordSeg) && (RE_NOSPACE.test(p) || RE_NOSPACE.test(c)) && !RE_SPACE.test(c) && !RE_CLOSE.test(c) && !RE_OPEN.test(p)) allow[i] = true;
-        else if (/[-‐–—\/]/.test(p) && RE_LETTER.test(c) && i > 1 && RE_LETTER.test(cps[i - 2])) allow[i] = true;
-        if (allow[i] && meta[i - 1] === meta[i] && spans[meta[i]].nobreak) allow[i] = false; // a span that must not break inside (no NBSP in the copied text)
+        else if (/[–—\/]/.test(p) && RE_LETTER.test(c) && i > 1 && RE_LETTER.test(cps[i - 2])) allow[i] = true;
+        else if (/[-‐]/.test(p) && RE_LETTER.test(c) && i > 1 && RE_LETTER.test(cps[i - 2])) soft[i] = true;
+        if (meta[i - 1] === meta[i] && spans[meta[i]].nobreak) allow[i] = soft[i] = false; // a span that must not break inside (no NBSP in the copied text)
       }
       const styleOf = (i) => spans[meta[i]];
       const measure = (a, b) => { // width of cps[a,b) grouped by span+font
@@ -397,12 +400,23 @@
           if (wCore <= slack(a, e)) { cur = { a, b, w: wAll, wCore }; continue; }
         } else if (cur.w + wCore <= slack(cur.a, e)) { cur.b = b; cur.wCore = cur.w + wCore; cur.w += wAll; continue; }
         else { pushLine(cur.a, cur.b); cur = null; if (wCore <= slack(a, e)) { cur = { a, b, w: wAll, wCore }; continue; } }
-        // unit wider than the line: split by grapheme (the line is marked: a word is cut there)
-        let s = a, acc = 0, pos = a;
-        for (const g of graphemes(cps.slice(a, b).join(''), this.locale)) {
-          const n = Array.from(g).length, gw = measure(pos, pos + n);
-          if (acc + gw > width && pos > s) { cut.add(lines.length); pushLine(s, pos); s = pos; acc = 0; }
-          acc += gw; pos += n;
+        // unit wider than the line: break it after a hyphen inside it (soft), where a piece fits; a piece still wider than
+        // the line is split by grapheme (the line is marked: a word is cut there)
+        const pieces = []; let ps = a;
+        for (let i = a + 1; i < b; i++) if (soft[i]) { pieces.push([ps, i]); ps = i; }
+        pieces.push([ps, b]);
+        let s = a, acc = 0;
+        for (const [pa, pb] of pieces) {
+          const pw = measure(pa, pb);
+          if (acc + pw <= width) { acc += pw; continue; }
+          if (pa > s) { pushLine(s, pa); s = pa; acc = 0; }
+          if (pw <= width) { acc = pw; continue; }
+          let pos = pa;
+          for (const g of graphemes(cps.slice(pa, pb).join(''), this.locale)) {
+            const n = Array.from(g).length, gw = measure(pos, pos + n);
+            if (acc + gw > width && pos > s) { cut.add(lines.length); pushLine(s, pos); s = pos; acc = 0; }
+            acc += gw; pos += n;
+          }
         }
         cur = { a: s, b, w: measure(s, b), wCore: measure(s, e) };
       }
