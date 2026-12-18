@@ -16,13 +16,15 @@ const cfg = loadConfig();
 const c = { ...cfg, pages: { '/': '/index.md' } };
 const quiet = () => {};
 
-test('config: polyglotcv.atarimae.dev, / → /index.md, /privacy/ → /privacy/index.md', () => {
+test('config: polyglotcv.atarimae.dev, every static page → its index.md', () => {
   assert.equal(cfg.host, 'polyglotcv.atarimae.dev');
   assert.equal(cfg.zone, 'atarimae.dev');
-  assert.deepEqual(cfg.pages, { '/': '/index.md', '/privacy/': '/privacy/index.md' });
+  assert.deepEqual(cfg.pages, { '/': '/index.md', '/privacy/': '/privacy/index.md', '/ats-friendly-resume/': '/ats-friendly-resume/index.md', '/proof/': '/proof/index.md' });
   const r = buildRules(cfg);
-  assert.equal(r[PHASES.rewrite].length, 2);
-  assert.equal(r[PHASES.headers][0].expression, '(http.host eq "polyglotcv.atarimae.dev" and raw.http.request.uri.path in {"/" "/privacy/"})');
+  assert.equal(r[PHASES.rewrite].length, 4);
+  // the zone is on the Free plan (10 active Transform Rules, shared with the zone's other sites): keep well below
+  assert.ok(r[PHASES.rewrite].length + r[PHASES.headers].length <= 6);
+  assert.equal(r[PHASES.headers][0].expression, '(http.host eq "polyglotcv.atarimae.dev" and raw.http.request.uri.path in {"/" "/privacy/" "/ats-friendly-resume/" "/proof/"})');
 });
 
 test('rules: one rewrite per page, one Vary rule, all ours, expressions exact', () => {

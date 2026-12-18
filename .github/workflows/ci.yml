@@ -127,7 +127,8 @@ jobs:
           node tests/e2e.mjs test-out/dist --jobs "$E2E_JOBS" --source test-out/source \
             --task 'unit=env -u PCV_PAGE node tests/unit.mjs' --task 'parity=node tests/parity.mjs test-out' \
             --task 'negotiation=node tests/cf-rules.test.mjs && node tests/negotiation.mjs dist polyglot-cv.html' \
-            --task 'site=node tests/site-meta.mjs test-out/site-meta'
+            --task 'site=node tests/site-meta.mjs test-out/site-meta' \
+            --task 'proof=node tools/proof-assets.mjs --check'
 
       - uses: actions/upload-artifact@v5
         with:
@@ -206,11 +207,14 @@ jobs:
           # never in the single-file download
           beacons() { grep -o 'cloudflareinsights' "$1" | wc -l; }
           [ "$(beacons /tmp/body)" = 1 ] || { echo "FAIL / has $(beacons /tmp/body) Web Analytics references, want 1"; exit 1; }
-          check /privacy/ text/html
-          [ "$(beacons /tmp/body)" = 1 ] || { echo "FAIL /privacy/ has $(beacons /tmp/body) Web Analytics references, want 1"; exit 1; }
+          for p in /privacy/ /ats-friendly-resume/ /proof/; do
+            check $p text/html
+            [ "$(beacons /tmp/body)" = 1 ] || { echo "FAIL $p has $(beacons /tmp/body) Web Analytics references, want 1"; exit 1; }
+          done
+          check /proof/default.webp image/webp
           curl -sSfL -o /tmp/single "$base/polyglot-cv.html"
           [ "$(beacons /tmp/single)" = 0 ] || { echo "FAIL the single-file download carries Web Analytics"; exit 1; }
-          echo "ok   Web Analytics once on / and /privacy/, not in the download"
+          echo "ok   Web Analytics once on / and each static page, not in the download"
           check /llms.txt text/markdown
           check /index.md text/markdown
           check /manifest.webmanifest application/manifest+json

@@ -9,11 +9,11 @@
 // tests/site-check.mjs runs checkPages and checkBrowser on the real build before it is deployed.
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strings, syncSources, pageText, BEACON_SRC, DEFAULT_LANG } from '../tools/site-pages.mjs';
+import { strings, syncSources, pageText, proofData, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, PAGES } from '../tools/site-pages.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -28,6 +28,7 @@ export function expectedToken(env = process.env) {
 const attr = (html, re) => { const m = re.exec(html); return m ? m[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : null; };
 const metaP = (head, k) => attr(head, new RegExp(`<meta property="${k.replace(/:/g, ':')}" content="([^"]*)">`));
 const metaN = (head, k) => attr(head, new RegExp(`<meta name="${k}" content="([^"]*)">`));
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fileOf = (dir, p) => join(dir, p.endsWith('/') ? p + 'index.html' : p);
 
 /** Static checks of a built site → [[ok, message]] */
@@ -37,7 +38,8 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   const origin = new URL(locs[0]).origin;
   const pages = locs.filter((l) => /(?:\/|\.html?)$/.test(new URL(l).pathname));
-  d(pages.some((l) => l === origin + '/') && pages.some((l) => l === origin + '/privacy/'), `the sitemap lists the HTML pages / and /privacy/ (${pages.length} HTML pages)`);
+  const want = ['/', ...STATIC_PAGES.map((p) => PAGES[p])];
+  d(want.every((p) => pages.includes(origin + p)), `the sitemap lists the HTML pages ${want.join(' ')} (${pages.length} HTML pages)`);
   const s = strings(DEFAULT_LANG);
   const snippet = token ? `<!-- Cloudflare Web Analytics --><script type='module' src='${BEACON_SRC}' data-cf-beacon='{"token": "${token}"}'></script><!-- End Cloudflare Web Analytics -->` : null;
   const images = new Set();
@@ -90,6 +92,27 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
   d(/\n\/og\/\*\n {2}Cache-Control: public, max-age=31536000, immutable\n/.test(hdr), '_headers: the content-hashed link-preview image is cached for good');
   d(hdr.includes(`\n/polyglot-cv.html\n  Link: <${origin}/>; rel="canonical"\n`), '_headers: the single-file download names / as its canonical URL');
   d(!/Content-Security-Policy/i.test(hdr), '_headers sets no Content-Security-Policy (none to widen for the beacon)');
+  // links to the static pages: from the app page's footer, from every static page's footer, from llms.txt
+  const llms = readFileSync(join(dir, 'llms.txt'), 'utf8');
+  for (const p of STATIC_PAGES) {
+    const u = PAGES[p], others = STATIC_PAGES.filter((x) => x !== p).map((x) => PAGES[x]);
+    d(new RegExp(`<footer class="site-foot">.*<a href="${u}">`).test(app), `${u} is linked from the app page's footer`);
+    d(others.every((o) => readFileSync(fileOf(dir, o), 'utf8').includes(`<a href="${u}">`)), `${u} is linked from the other static pages`);
+    d(llms.includes(`](${u.slice(1)})`), `${u} is linked from llms.txt`);
+  }
+  d(readFileSync(join(dir, 'ats-friendly-resume', 'index.html'), 'utf8').includes('<a href="/proof/">'), '/ats-friendly-resume/ links to /proof/ in its text');
+  // the proof page shows the committed evidence: every image (with its size, alt text, lazy below the fold) and text
+  const proof = proofData(), ph = readFileSync(join(dir, 'proof', 'index.html'), 'utf8'), pm = readFileSync(join(dir, 'proof', 'index.md'), 'utf8');
+  const imgs = [...ph.matchAll(/<img src="([^"]+)" width="(\d+)" height="(\d+)" alt="([^"]+)"( loading="lazy")? decoding="async">/g)];
+  d(imgs.length === Object.keys(proof.images).length && imgs.every(([, src, w, h], i) => existsSync(join(dir, src)) && proof.images[src.slice(7, -5)].width === +w && proof.images[src.slice(7, -5)].height === +h && statSync(join(dir, src)).size < 160 * 1024),
+    `/proof/: ${imgs.length} page images on the site, each with width, height and alt text, each under 160 KB`);
+  d(imgs.length && !imgs[0][5] && imgs.slice(1).every((m) => m[5]), '/proof/: the first image loads at once, the others lazily');
+  const unesc = (t) => t.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const shown = [...ph.matchAll(/<pre class="extract"[^>]*><code>(.*?)<\/code><\/pre>/gs)].map((m) => [...m[1].matchAll(/<span>(.*?)<\/span>/gs)].map((x) => unesc(x[1])).join('\n'));
+  const ids = readdirSync(join(root, 'assets', 'proof')).filter((f) => f.endsWith('.txt')).map((f) => f.slice(0, -4));
+  d(ids.length >= 8 && ids.every((id) => shown.includes(proof.text(id)) && pm.includes('```text\n' + proof.text(id) + '\n```')), `/proof/ and its Markdown show the extracted text of assets/proof/ exactly (${ids.length} texts)`);
+  d(['default.pdf', 'template.pdf'].every((f) => existsSync(join(dir, 'proof', f)) && ph.includes(`href="/proof/${f}"`)), '/proof/ offers both compared PDFs for download');
+  d(Object.values(proof.tools).every((t) => ph.includes(esc(t))) && /pdftotext \d+\.\d+/.test(ph), '/proof/ names the tools and versions that made the text');
   return out;
 }
 
@@ -122,6 +145,17 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       const r = await p.evaluate(() => ({ h1: document.querySelector('h1') && document.querySelector('h1').innerText, h2: [...document.querySelectorAll('h2')].map((x) => x.innerText), text: document.body.innerText, home: !!document.querySelector('a[href="/"]'), visible: document.querySelector('main').getBoundingClientRect().height }));
       d(r.h1 === s.heading && JSON.stringify(r.h2) === JSON.stringify(s.sections.map((x) => x.heading)) && r.home && r.visible > 200, 'the privacy page renders without JavaScript: heading, every section, a link to the app');
       d(/local storage/.test(r.text) && /Cloudflare Web Analytics/.test(r.text) && /no cookies/i.test(r.text) && /offline/.test(r.text) && /Network/.test(r.text), 'it says where the CV is kept, what the analytics collect, and how to check');
+      for (const page of STATIC_PAGES.filter((x) => x !== 'privacy')) {
+        const sp = strings(DEFAULT_LANG).pages[page];
+        await p.goto(origin + PAGES[page]);
+        const q = await p.evaluate(() => ({ h1: document.querySelector('h1').innerText, h2: [...document.querySelectorAll('h2')].map((x) => x.innerText), heads: [...document.querySelectorAll('h1,h2,h3,h4')].map((x) => +x.tagName[1]), home: !!document.querySelector('a[href="/"]'), width: document.documentElement.scrollWidth, imgs: [...document.images].map((i) => ({ ok: i.complete && i.naturalWidth > 0, alt: i.alt })), pres: [...document.querySelectorAll('pre')].map((x) => x.tabIndex) }));
+        d(q.h1 === sp.heading && JSON.stringify(q.h2) === JSON.stringify(sp.sections.map((x) => x.heading)) && q.home && q.heads[0] === 1 && q.heads.every((h, i) => !i || h <= q.heads[i - 1] + 1), `${PAGES[page]} renders without JavaScript: one h1, every section's h2 in order, a link to the app`);
+        d(q.imgs.every((i) => i.ok && i.alt.length > 20) && q.pres.every((t) => t === 0), `${PAGES[page]}: ${q.imgs.length} images load and have alt text; extracted text is keyboard-scrollable`);
+        await p.setViewportSize({ width: 360, height: 740 }); await p.reload();
+        const w = await p.evaluate(() => document.documentElement.scrollWidth);
+        d(w <= 360, `${PAGES[page]}: no sideways scrolling on a 360 px wide phone (${w} px)`);
+        await p.setViewportSize({ width: 1280, height: 720 });
+      }
       await ctx.close();
     }
     // 2. The beacon: loaded by the page itself (never through or into the service worker); offline still works

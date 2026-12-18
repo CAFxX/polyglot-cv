@@ -180,6 +180,11 @@ details.item>.grid{padding:4px 10px 12px}
 #toasts{position:fixed;inset-block-end:16px;inset-inline-end:16px;display:flex;flex-direction:column;gap:8px;z-index:50}
 .toast{background:var(--toast);color:#fff;border:1px solid var(--line);padding:10px 14px;border-radius:8px;max-width:420px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
 .toast.error{background:var(--danger);color:var(--on-danger)}
+/* The website's footer (tools/build-site.mjs adds it to the deployed page only): links to the site's static pages. */
+.site-foot{padding:3px 18px;border-top:1px solid var(--line);background:var(--panel);font-size:12.5px;color:var(--muted)}
+.site-foot nav{display:flex;flex-wrap:wrap;gap:2px 16px}
+.site-foot a{color:var(--muted);display:inline-block;padding:2px 0}
+.site-foot a:hover{color:var(--accent)}
 /* Narrow screens: one pane at a time (Edit / Preview switch), page scroll instead of inner scrollers. */
 .pane-switch{display:none}
 @media (max-width:900px){

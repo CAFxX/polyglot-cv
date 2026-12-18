@@ -1,0 +1,65 @@
+María José Rodríguez
+
+1200 Example Ave NW, Apt 5, Washington, DC, 00000 | +1 202 555 0143 | mj.rodriguez@example.com
+Citizenship: U.S. Citizen | Veterans' preference: 5-point (TP)
+Position: IT Specialist (INFOSEC), GS-2210-13 | Announcement: ABC-26-12345-MP
+
+Professional Summary
+IT specialist with 12 years of experience in information security, cloud migration and help-desk operations for federal and state
+agencies.
+
+Work Experience
+IT Specialist (INFOSEC), GS-2210-12
+U.S. Department of Example — Office of the CIO — Washington, DC
+Salary: $117,962 per year | Supervisor: Alex Chen, (202) 555-0100; may contact: Yes
+Lead security engineer for the agency's cloud authorization program.
+
+06/2020 – Present
+40 hours per week
+
+• Led FedRAMP Moderate authorization for 14 cloud services, cutting the average time to an ATO from 11 to 6 months.
+• Wrote the agency's continuous-monitoring playbook, adopted by 3 bureaus.
+• Received a Special Act Award (09/2023) for the cloud authorization program.
+Systems Administrator
+Example County Department of Information Technology — Annapolis, MD
+• Migrated 220 servers to a hybrid cloud with no unplanned downtime.
+• Automated patching, raising compliance from 71% to 98%.
+
+02/2016 – 05/2020
+40 hours per week
+
+Computer Lab Assistant
+Example Learning Center — Silver Spring, MD
+Part-time | Supervisor: Dana Lee; may contact: No
+• Supported 300 students a week on Windows and macOS.
+
+09/2012 – 01/2016
+20 hours per week
+
+Education
+Bachelor of Science, Cybersecurity Management and Policy
+Example State University — Adelphi, MD
+GPA: 3.8/4.0 | Credits: 120 semester hours
+
+12/2015
+
+Certifications and Licenses
+Example Cloud Solutions Architect – Associate
+Example Cloud Institute
+
+08/2022
+
+Certified Example Security Professional (CESP)
+Example Security Certification Council | No. 123456
+
+03/2019
+
+Languages
+English — Native
+Spanish — Native
+
+Skills
+Security: NIST SP 800-53, FedRAMP, Splunk, Zero Trust
+Cloud: AWS, Azure, Terraform
+
+Machine-readable versions embedded in this PDF: JSON Resume · Europass · HR Open · schema.org · hResume

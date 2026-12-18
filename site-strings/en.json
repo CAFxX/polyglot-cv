@@ -1,5 +1,5 @@
 {
-  "$comment": "The words the site says about itself, in one language (this file: English). tools/site-pages.mjs reads it: tools/build-agent-files.mjs writes the pitch into index.html (title, description, JSON-LD), manifest.webmanifest, llms.txt and README.md (CI checks they are up to date), and tools/build-site.mjs builds every deployed page's head (canonical, hreflang, Open Graph, Twitter, JSON-LD) and the static pages (privacy/) from it. More languages: add site-strings/<lang>.json with the same keys; its pages are served under /<lang>/… (English stays at /). Never claim that applicant-tracking systems import the embedded data today.",
+  "$comment": "The words the site says about itself, in one language (this file: English). tools/site-pages.mjs reads it: tools/build-agent-files.mjs writes the pitch into index.html (title, description, JSON-LD), manifest.webmanifest, llms.txt and README.md (CI checks they are up to date), and tools/build-site.mjs builds every deployed page's head (canonical, hreflang, Open Graph, Twitter, JSON-LD) and the static pages (privacy/, ats-friendly-resume/, proof/) from it. In page texts, **bold**, `code` and [links](/path/) are the only markup; {pdftotext}, {pdftotextCommand}, {docx2txt} and {chromium} are filled in from assets/proof/manifest.json (the tools that made the /proof/ page's text). More languages: add site-strings/<lang>.json with the same keys; its pages are served under /<lang>/… (English stays at /). Never claim that applicant-tracking systems import the embedded data today.",
   "lang": "en",
   "locale": "en_US",
   "dir": "ltr",
@@ -40,7 +40,9 @@
   "ogImageAlt": "A typeset CV page next to the plain text a résumé parser extracts from it, line by line in reading order, under the headline: One CV. Every copy reads right — to recruiters and to their software.",
   "nav": {
     "app": "Open the app",
-    "privacy": "Privacy"
+    "privacy": "Privacy",
+    "ats-friendly-resume": "ATS-friendly résumés",
+    "proof": "See what résumé software reads"
   },
   "pages": {
     "privacy": {
@@ -69,6 +71,165 @@
           "paragraphs": [
             "After your first visit the app works offline: disconnect from the network and it still builds every file.",
             "Open your browser's developer tools, Network tab, while you edit and export: you will see no request that uploads your CV."
+          ]
+        }
+      ]
+    },
+    "ats-friendly-resume": {
+      "title": "ATS-friendly résumé PDFs: what parsers read — Polyglot CV",
+      "heading": "ATS-friendly résumés: what the software actually reads",
+      "description": "Résumé parsers pull the plain text out of your PDF or Word file, then guess which part is what. What scrambles that text, and how to avoid it.",
+      "sections": [
+        {
+          "heading": "What résumé software does with your file",
+          "paragraphs": [
+            "When you apply through an applicant-tracking system (ATS) or a job site, software usually reads your CV before a person does. A résumé parser first extracts the plain text from the PDF or Word file. Then it guesses which parts are your name, contact details, jobs, dates, education and skills, and fills them into fields.",
+            "Both steps can go wrong, but the first decides everything else: a parser can only sort text it received whole and in a sensible order. When the extracted text is scrambled, jobs, dates and skills end up in the wrong fields or in none, a recruiter's search may not find them, and you may be asked to type everything in again.",
+            "A PDF does not store paragraphs or columns. It stores pieces of text and where to draw them, and the extractor has to rebuild the reading order from that; different tools do it differently. These are the design choices that most often make it go wrong."
+          ]
+        },
+        {
+          "heading": "What scrambles the text",
+          "list": [
+            "**Two columns and sidebars.** An extractor that reads across the page mixes lines of the sidebar into the main column; one that follows the order the text was drawn in may put the whole sidebar first, or last. Skills land in the middle of a job, contact details far from the name.",
+            "**Text boxes and tables used for layout.** Each box is a separate piece of text, often stored in the order it was added to the design rather than the order you read it. A name in a header box, or dates in a box beside each job, can come out far from what they belong to.",
+            "**Text in images, icons and graphics.** A name drawn as a picture, an icon that stands for “phone”, a bar or a row of dots showing a skill level: none of these contains text. The parser gets nothing, or a stray symbol.",
+            "**Letter-spaced headings.** Wide gaps between capitals often come out as single letters (“E X P E R I E N C E”), which a parser may no longer recognise as the section it starts.",
+            "**Fonts without a character map.** A PDF draws glyphs; a table in the font (ToUnicode) says which characters they are. When it is missing or wrong, as can happen with ligatures such as “fi”, decorative fonts and some PDF tools, the text has gaps or garbage where those letters were.",
+            "**Headers and footers.** A page number or a repeated name in the running header is read as content, in the middle of whatever text crosses the page break.",
+            "**Fancy bullets and symbols.** Bullets from symbol fonts or a font's private-use area come out as unknown characters, which can split or corrupt the line they start."
+          ]
+        },
+        {
+          "heading": "How Polyglot CV avoids each",
+          "list": [
+            "**One reading order.** Every layout writes its text in the order a person reads it: the name, the contact details, then each section, and each entry with its title, organisation and dates together. Our tests extract the text of every layout the way a plain parser does (in the order it is stored, ignoring tags) and fail if a value is missing, cut, or mixed into another entry.",
+            "**No text boxes, no text in pictures.** Everything that carries information is real text. Rules, shading and other decoration are marked as artifacts, which tools that read the tags skip.",
+            "**Tagged PDF/A-3a and PDF/UA-1.** Fonts are embedded and every glyph is mapped to its character (ToUnicode), with no ligature or private-use code points in the text. A structure tree (headings, paragraphs, lists, tables) serves tools and screen readers that use it. Every PDF our tests make is checked with veraPDF.",
+            "**Running headers and page numbers that are not text.** They are drawn as outlines and marked as artifacts, so they never interrupt the content.",
+            "**Plain list markers.** Bullets are ordinary characters (– or •), tagged as list labels.",
+            "**A plain, robust Word document.** The .docx uses paragraphs, tab stops, simple tables and real lists: no text boxes, frames or floating objects, so its document order is its reading order.",
+            "**National forms too.** The Japanese 履歴書, the German Lebenslauf, the US federal resume and the other layouts follow the same rules."
+          ]
+        },
+        {
+          "heading": "A short checklist",
+          "checklist": [
+            "Select all the text in your PDF, paste it into a plain text editor and read it: is everything there, in order?",
+            "One column for the content; nothing important only in a sidebar.",
+            "No information only in pictures, icons, bars or colours: write “Expert” or “C1”, not five dots.",
+            "Section headings in plain words: Experience, Education, Skills.",
+            "Each job's title, employer and dates next to each other.",
+            "Real text everywhere: no scanned pages, no name drawn as an image.",
+            "Send the file type the job posting asks for."
+          ]
+        },
+        {
+          "heading": "See it for yourself",
+          "paragraphs": [
+            "[See what résumé software reads](/proof/): the same fictitious CV typeset by Polyglot CV and by a typical two-column design, next to the text an extractor gets from each, with the exact tools and versions.",
+            "[Open Polyglot CV](/): write your CV once and export a clean PDF, a plain Word document and proper national forms. Free, no account, in your browser."
+          ]
+        }
+      ]
+    },
+    "proof": {
+      "title": "See what résumé software reads — Polyglot CV",
+      "heading": "See what résumé software reads",
+      "description": "The same fictitious CV typeset by Polyglot CV and by a typical two-column design, next to the plain text a standard extractor gets from each PDF.",
+      "labels": {
+        "seen": "What a person sees (page 1)",
+        "read": "What pdftotext reads (page 1)",
+        "raw": "The same page in stored order (pdftotext -raw)",
+        "text": "Extracted text",
+        "docx": "What docx2txt reads",
+        "pdf": "PDF"
+      },
+      "figures": {
+        "default": {
+          "caption": "Polyglot CV, default layout",
+          "alt": "Page 1 of the sample CV typeset by Polyglot CV: one column with the name at the top, a headline and contact line, then Profile, Experience, Education, Skills, Languages and Certifications, each heading in a narrow left margin."
+        },
+        "template": {
+          "caption": "A typical two-column design, built for this comparison",
+          "alt": "Page 1 of the same CV in a two-column design: a dark sidebar with a round photo placeholder, contact details with icons, skills and languages shown as bars, and certificates; a header box with the name; experience and education with their dates in a narrow column on the left."
+        },
+        "jp-rirekisho": {
+          "caption": "Japanese 履歴書 (rirekisho)",
+          "alt": "Page 1 of a Japanese rirekisho form for the fictitious 佐藤 花子 (Hanako Sato): name with its reading, address, contact, then the table of education and work history."
+        },
+        "de-lebenslauf": {
+          "caption": "German Lebenslauf",
+          "alt": "Page 1 of a German Lebenslauf for the fictitious Jonas Weber: personal details, then work experience and education with their dates in a column on the left."
+        },
+        "us-federal": {
+          "caption": "US federal resume (USAJOBS)",
+          "alt": "Page 1 of a US federal resume for the fictitious María José Rodríguez: contact and eligibility lines, a summary, then work experience with grade, salary, supervisor and hours per week."
+        },
+        "docx-default": {
+          "caption": "Word document (.docx), default layout"
+        }
+      },
+      "sections": [
+        {
+          "heading": "How the comparison was made",
+          "paragraphs": [
+            "Both PDFs hold the same fictitious person: the English sample that comes with the app. The first is exported by Polyglot CV in its default layout. The second is a two-column design we built ourselves for this page, with traits common to design templates: a sidebar, icons instead of labels, skill bars, letter-spaced headings, and the name and the dates in separate text boxes. It copies no real product or template, and like many one-page designs it leaves some sections out.",
+            "The text is what {pdftotext} prints for page 1 (`{pdftotextCommand}`). That is its default mode: it guesses the reading order from where the text sits on the page, and ignores tags. Many résumé parsers start from an extraction like this; others take the text in the order it is stored in the file, which you can open under each page (the same tool with `-raw`).",
+            "The design's PDF was printed by {chromium}; the pictures are page 1 of each PDF drawn by pdftoppm. Everything on this page is regenerated from the app's current code by a script, and a test fails if the text shown here ever differs from what the app exports."
+          ]
+        },
+        {
+          "heading": "Polyglot CV",
+          "figure": "default",
+          "paragraphs": [
+            "The name, headline and contact details come first; then every section in order, and each job with its title, dates, employer and description together. The running footer (name and page number) is not in the text at all."
+          ]
+        },
+        {
+          "heading": "A typical two-column design",
+          "figure": "template",
+          "listIntro": "What went wrong, in the default mode:",
+          "list": [
+            "The sidebar is mixed into the main column: the skills (FEM, SCIA Engineer, Eurocodes, Grasshopper, Python) and the languages land in the middle of the experience.",
+            "The career break's description comes out under the next job's title.",
+            "Education is mixed with the certificates, and both universities come after both degrees: which degree is from which university is lost.",
+            "The skill and language levels are gone: they were only bars."
+          ],
+          "after": [
+            "In stored order (`-raw`) the whole sidebar comes first, the name and headline come last, the headings read “E X P E R I E N C E”, and every job's dates come after its description."
+          ]
+        },
+        {
+          "heading": "National forms",
+          "paragraphs": [
+            "The same holds for the form-shaped layouts. In the 履歴書, each row of the education and work history reads year, month, then the entry; in the Lebenslauf and the federal resume, each entry keeps its dates, title and employer together. Open the text under each page."
+          ],
+          "figures": [
+            "jp-rirekisho",
+            "de-lebenslauf",
+            "us-federal"
+          ]
+        },
+        {
+          "heading": "The Word document",
+          "paragraphs": [
+            "The .docx export has the same layout and content as the PDF. This is what {docx2txt} reads from it: the same order, every value whole."
+          ],
+          "figure": "docx-default"
+        },
+        {
+          "heading": "Check it yourself",
+          "paragraphs": [
+            "Download [Polyglot CV's PDF](/proof/default.pdf) and [the two-column design's PDF](/proof/template.pdf), then run `pdftotext file.pdf -` or `pdftotext -raw file.pdf -`. Or open each in a PDF reader, select all, copy, and paste into a plain text editor.",
+            "Or [open Polyglot CV](/), load the sample (⋯ menu) and export your own."
+          ]
+        },
+        {
+          "heading": "What this shows, and what it does not",
+          "paragraphs": [
+            "It shows what plain text extraction gets from these files, with one widely used extractor in two modes. Applicant-tracking systems use many different parsers, and what a system then does with the text is up to it: no file can promise a perfect import everywhere. What a CV can do is hand every parser clean text in the right order, and that is what Polyglot CV is built for.",
+            "[Why résumé parsers misread CVs, and a short checklist](/ats-friendly-resume/)."
           ]
         }
       ]

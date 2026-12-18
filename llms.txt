@@ -24,6 +24,10 @@ One master CV (everything about the person) plus derived CVs for individual appl
 ## In-page tools
 - [WebMCP tools](agents/webmcp.md): 15 tools registered by the page when the browser supports WebMCP, including list_cvs, create_cv, switch_cv and tailor_field
 
+## Résumé parsing
+- [ATS-friendly résumés](ats-friendly-resume/): what résumé parsers do with a PDF or Word file, what scrambles the text they extract, how Polyglot CV avoids it, and a short checklist
+- [See what résumé software reads](proof/): the same fictitious CV exported by Polyglot CV and in a two-column design, next to the text pdftotext extracts from each (tools and versions stated, regenerated from the app's code)
+
 ## Privacy
 - [Privacy](privacy/): what stays on the device (the CV, always) and what the website measures (cookie-less, aggregate Cloudflare Web Analytics; never CV data)
 

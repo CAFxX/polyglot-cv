@@ -703,6 +703,8 @@
       h('p', null, 'Everything stays in this browser: nothing is uploaded. Back up everything (⋯) to keep a copy or move to another device.',
         // the privacy page exists on the website (tools/build-site.mjs), not next to a file opened from disk
         /^https?:$/.test(location.protocol) ? [' ', a('privacy/', 'Privacy')] : null),
+      // so do the pages on what résumé software reads from a CV
+      /^https?:$/.test(location.protocol) ? h('p', null, 'Why résumé parsers misread CVs: ', a('ats-friendly-resume/', 'ATS-friendly résumés'), ' and ', a('proof/', 'see what résumé software reads'), '.') : null,
       h('p', null, 'For AI agents: ', a('llms.txt', 'llms.txt'), ', the ', a('agents/guide.md', 'agent guide'), ', the in-page ', a('agents/webmcp.md', 'WebMCP tools'), ' and an ', a('skills/polyglot-cv/SKILL.md', 'Agent Skill'), '.'),
       h('p', { class: 'hint' }, PCV.GENERATOR),
     ] });

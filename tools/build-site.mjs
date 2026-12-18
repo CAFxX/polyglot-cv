@@ -8,7 +8,8 @@
 //   index.md (one .md per HTML page in the sitemap)   the page described in Markdown for agents; the zone's Transform
 //                                     Rules (tools/cf-rules.json) serve it at the page's own URL for Accept: text/markdown
 //   _headers                          caching and security headers (Cloudflare static assets)
-//   privacy/ (and every static page of tools/site-pages.mjs, per language)   pages without JavaScript, from site-strings/
+//   privacy/, ats-friendly-resume/, proof/ (every static page of tools/site-pages.mjs, per language)   pages without
+//                                     JavaScript, from site-strings/; proof/ also serves assets/proof/'s images and PDFs
 //   og/<lang>-<hash>.png              the link-preview image (assets/og-image-en.png, made by tools/og-image.mjs)
 // Every HTML page of the sitemap gets its canonical URL, hreflang alternates, Open Graph and Twitter tags and, when
 // CFWA_TOKEN is set, the Cloudflare Web Analytics beacon (this build only: never dist/ or the polyglot-cv.html download).
@@ -20,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strings, langs, pagePath, pageLangs, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, PAGES, OG_IMAGE, DEFAULT_LANG } from './site-pages.mjs';
+import { strings, langs, pagePath, pageLangs, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, siteFooter, PAGES, OG_IMAGE, DEFAULT_LANG, PROOF_DIR } from './site-pages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2), opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args.splice(i, 2)[1]; };
@@ -62,6 +63,9 @@ const seo = (s, page) => headTags(s, page, { origin, ogImageUrl: origin + ogPath
   head = head.replace(ld[0], () => jsonLdScript(s, { origin, ogImageUrl: origin + ogPath }));
   head = head.replace(/(<meta name="description" content="[^"]*">)/, (m) => m + '\n' + seo(s, 'app'));
   html = head + (analytics ? analytics + '\n' : '') + html.slice(headEnd);
+  // a footer with the site's own pages (crawlable links; the website only: from a file they would be dead links)
+  if (!html.includes('\n<nav class="pane-switch"')) throw new Error('index.html: no pane-switch to put the site footer before');
+  html = html.replace('\n<nav class="pane-switch"', () => '\n' + siteFooter(s) + '\n<nav class="pane-switch"');
 }
 writeFileSync(join(site, 'index.html'), html);
 cpSync(join(root, 'dist', 'polyglot-cv.html'), join(site, 'polyglot-cv.html'));
@@ -71,6 +75,8 @@ writeFileSync(join(site, 'sw.js'), readFileSync(join(root, 'sw.js'), 'utf8').rep
 
 /* Static pages (no JavaScript), from site-strings/<lang>.json, at /privacy/ (English) and /<lang>/privacy/ */
 const staticUrls = [];
+mkdirSync(join(site, 'proof'), { recursive: true });
+for (const f of readdirSync(join(root, PROOF_DIR))) if (/\.(webp|pdf)$/.test(f)) cpSync(join(root, PROOF_DIR, f), join(site, 'proof', f));
 for (const lang of langs()) {
   const s = strings(lang);
   for (const page of Object.keys(PAGES)) {

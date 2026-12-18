@@ -1,0 +1,79 @@
+Lebenslauf
+Persönliche Daten
+Name
+
+Jonas Weber
+
+Anschrift
+
+Fiktivweg 7
+00000 Berlin
+
+Telefon
+
++49 30 23125 456
+
+E-Mail
+
+jonas.weber@example.com
+
+Staatsangehörigkeit
+
+Deutschland
+
+Berufserfahrung
+seit 04/2021
+
+IT-Projektleiter
+Beispiel Logistik GmbH, Berlin
+– Einführung eines Lagerverwaltungssystems an sechs Standorten
+– Leitung eines Teams von acht Personen
+
+06/2020 – 03/2021
+
+Elternzeit
+
+10/2017 – 05/2020
+
+Junior Consultant SAP
+Beispieldaten AG, Düsseldorf
+– Beratung von Mittelstandskunden bei der Migration auf S/4HANA
+
+Ausbildung
+10/2013 – 09/2017
+
+B.Sc. Wirtschaftsinformatik
+Beispiel-Universität Köln
+Note: 1,7
+
+06/2013
+
+Abitur
+Beispiel-Gymnasium, Köln
+Note: 2,1
+
+Weiterbildungen und Zertifikate
+02/2019
+
+Zertifikat Projektmanagement (Grundstufe)
+Beispiel-Akademie für Projektmanagement
+
+Kenntnisse
+Sprachen
+
+Deutsch – Muttersprache
+Englisch – C1/B2 (GER)
+
+EDV
+
+SAP S/4HANA, SQL, Python
+
+Führerschein
+
+Klasse B
+
+Ehrenamt
+seit 2015
+
+Ehrenamtlicher Fahrer
+Lebensmittelhilfe Beispielstadt e. V.

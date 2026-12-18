@@ -9,7 +9,7 @@
 // Used by tools/build-agent-files.mjs (syncSources: the pitch in index.html, manifest.webmanifest, llms.txt and
 // README.md, checked by CI to be up to date) and tools/build-site.mjs (the head of every deployed page, the static pages,
 // their Markdown versions).
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,7 +17,11 @@ export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_LANG = 'en';
 export const APP_LANGS = ['en'];
 /** page id → path below the language prefix */
-export const PAGES = { app: '/', privacy: '/privacy/' };
+export const PAGES = { app: '/', privacy: '/privacy/', 'ats-friendly-resume': '/ats-friendly-resume/', proof: '/proof/' };
+/** The static pages, in the order the footers list them. */
+export const STATIC_PAGES = ['ats-friendly-resume', 'proof', 'privacy'];
+/** The /proof/ page's evidence (tools/proof-assets.mjs): images, extracted text, the tools' versions. Served at /proof/. */
+export const PROOF_DIR = 'assets/proof';
 export const OG_IMAGE = { file: 'assets/og-image-en.png', width: 1200, height: 630 };
 export const BEACON_SRC = 'https://static.cloudflareinsights.com/beacon.min.js';
 
@@ -77,10 +81,53 @@ export function headTags(s, page, { origin, ogImageUrl }) {
   ].join('\n');
 }
 
+/** Inline markup of the catalog's page texts: **bold**, `code`, [text](href); {tool} placeholders from the proof manifest. */
+const fill = (t, vars = {}) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+const inline = (t, vars) => esc(fill(t, vars)).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2">$1</a>');
+const mdInline = (t, vars, origin) => fill(t, vars).replace(/\]\((\/[^)\s]*)\)/g, (m, p) => `](${origin}${p})`);
+
+/** The evidence of the /proof/ page: { tools, images, text(id) } (null when assets/proof/ is missing). */
+export function proofData() {
+  const dir = join(root, PROOF_DIR);
+  if (!existsSync(join(dir, 'manifest.json'))) return null;
+  const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+  return { tools: m.tools, commands: m.commands, images: m.images, text: (id) => readFileSync(join(dir, id + '.txt'), 'utf8').replace(/\n$/, '') };
+}
+const vars = (proof) => (proof ? { ...proof.tools, pdftotextCommand: proof.commands.pdftotext } : {});
+const numbered = (t) => t.split('\n').map((l) => `<span>${esc(l)}</span>`).join('');
+
+function figureHtml(s, p, id, proof, { eager = false, small = false } = {}) {
+  const f = p.figures[id], L = p.labels, img = proof.images[id];
+  const pre = (tid, label) => `<pre class="extract" tabindex="0" aria-label="${esc(label + ': ' + f.caption)}"><code>${numbered(proof.text(tid))}</code></pre>`;
+  if (!img) return `<figure class="proof doc" id="${id}">\n<figcaption>${esc(f.caption)}</figcaption>\n<p class="label">${esc(L.docx)}</p>\n${pre(id, L.docx)}\n</figure>`;
+  const image = `<img src="/proof/${id}.webp" width="${img.width}" height="${img.height}" alt="${esc(f.alt)}"${eager ? '' : ' loading="lazy"'} decoding="async">`;
+  const raw = existsSync(join(root, PROOF_DIR, id + '.raw.txt')) ? `\n<details><summary>${esc(L.raw)}</summary>\n${pre(id + '.raw', L.raw)}\n</details>` : '';
+  if (small) return `<figure class="proof small" id="${id}">\n<figcaption>${esc(f.caption)}</figcaption>\n<div class="sheet">${image}</div>\n<details><summary>${esc(L.text)}</summary>\n${pre(id, L.read)}\n</details>\n</figure>`;
+  const pdf = existsSync(join(root, PROOF_DIR, id + '.pdf')) ? ` <a class="dl" href="/proof/${id}.pdf">${esc(L.pdf)}</a>` : '';
+  return `<figure class="proof" id="${id}">\n<figcaption>${esc(f.caption)}${pdf}</figcaption>\n<div class="pair">\n<div><p class="label">${esc(L.seen)}</p><div class="sheet">${image}</div></div>\n<div><p class="label">${esc(L.read)}</p>${pre(id, L.read)}</div>\n</div>${raw}\n</figure>`;
+}
+
+function sectionHtml(s, p, x, proof, state) {
+  const v = vars(proof), out = [`<section>`, `<h2>${esc(x.heading)}</h2>`];
+  const fig = (id, o) => { const h = figureHtml(s, p, id, proof, { eager: !state.figures++, ...o }); return h; };
+  for (const q of x.paragraphs || []) out.push(`<p>${inline(q, v)}</p>`);
+  if (x.figure && proof) out.push(fig(x.figure));
+  if (x.listIntro) out.push(`<p>${inline(x.listIntro, v)}</p>`);
+  if (x.list) out.push(`<ul>\n${x.list.map((q) => `<li>${inline(q, v)}</li>`).join('\n')}\n</ul>`);
+  if (x.checklist) out.push(`<ul class="checklist">\n${x.checklist.map((q) => `<li>${inline(q, v)}</li>`).join('\n')}\n</ul>`);
+  for (const q of x.after || []) out.push(`<p>${inline(q, v)}</p>`);
+  if (x.figures && proof) out.push(`<div class="figures">\n${x.figures.map((id) => fig(id, { small: true })).join('\n')}\n</div>`);
+  out.push('</section>');
+  return out.join('\n');
+}
+
 /** A static page of the site (no JavaScript; the look of the app: its colours, type and bar). */
 export function staticPage(s, page, { head = '', analytics = '' } = {}) {
   const p = s.pages[page], t = pageText(s, page), home = pagePath(s.lang, 'app');
-  const body = p.sections.map((x) => `<section>\n<h2>${esc(x.heading)}</h2>\n${x.paragraphs.map((q) => `<p>${esc(q)}</p>`).join('\n')}\n</section>`).join('\n');
+  const proof = p.figures ? proofData() : null, state = { figures: 0 };
+  if (p.figures && !proof) throw new Error(`${page}: no ${PROOF_DIR}/manifest.json (run node tools/proof-assets.mjs)`);
+  const body = p.sections.map((x) => sectionHtml(s, p, x, proof, state)).join('\n');
+  const links = STATIC_PAGES.filter((x) => s.pages[x] && s.nav[x]).map((x) => x === page ? `<span aria-current="page">${esc(s.nav[x])}</span>` : `<a href="${pagePath(s.lang, x)}">${esc(s.nav[x])}</a>`);
   return `<!DOCTYPE html>
 <html lang="${s.lang}" dir="${s.dir}">
 <head>
@@ -95,8 +142,8 @@ export function staticPage(s, page, { head = '', analytics = '' } = {}) {
 <link rel="alternate" type="text/markdown" href="${pagePath(s.lang, page)}index.md">
 ${head}
 <style>
-:root{color-scheme:light dark;--bg:#f4f2ee;--panel:#fff;--ink:#1d2026;--muted:#666d79;--line:#e1ded8;--accent:#1f5f6b;--accent-2:#e9f1f2;--ui:"Source Sans 3",-apple-system,"Segoe UI",system-ui,"Noto Sans",sans-serif}
-@media (prefers-color-scheme:dark){:root{--bg:#14161a;--panel:#1e2127;--ink:#e8eaed;--muted:#a3aab6;--line:#363b45;--accent:#6cc4d3;--accent-2:#223a40}}
+:root{color-scheme:light dark;--bg:#f4f2ee;--panel:#fff;--ink:#1d2026;--muted:#666d79;--line:#e1ded8;--accent:#1f5f6b;--accent-2:#e9f1f2;--code:#f7f6f3;--ui:"Source Sans 3",-apple-system,"Segoe UI",system-ui,"Noto Sans",sans-serif;--mono:ui-monospace,"SFMono-Regular","JetBrains Mono","DejaVu Sans Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#14161a;--panel:#1e2127;--ink:#e8eaed;--muted:#a3aab6;--line:#363b45;--accent:#6cc4d3;--accent-2:#223a40;--code:#181a1f}}
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.55 var(--ui);color:var(--ink);background:var(--bg)}
 .bar{display:flex;align-items:center;gap:8px;padding:8px 18px;min-height:61px;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -106,11 +153,39 @@ body{margin:0;font:16px/1.55 var(--ui);color:var(--ink);background:var(--bg)}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:7px 13px;border-radius:8px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600}
 @media (prefers-color-scheme:dark){.btn{color:#0a2227}}
 main{max-width:44rem;margin:28px auto;padding:8px 28px 20px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
-h1{font-size:28px;margin:18px 0 8px}
-h2{font-size:19px;margin:26px 0 6px}
+main.wide{max-width:72rem}
+main.wide>h1,main.wide>.lead,main.wide section>h2,main.wide section>p,main.wide section>ul{max-width:44rem}
+h1{font-size:28px;line-height:1.2;margin:18px 0 8px}
+h2{font-size:19px;line-height:1.3;margin:30px 0 6px}
 .lead{color:var(--muted)}
 a{color:var(--accent)}
+li{margin:0 0 6px}
+code{font-family:var(--mono);font-size:.88em;background:var(--code);border:1px solid var(--line);border-radius:4px;padding:0 3px}
+.checklist{list-style:none;padding-inline-start:0}
+.checklist li{position:relative;padding-inline-start:30px}
+.checklist li::before{content:"";position:absolute;inset-inline-start:2px;top:4px;width:15px;height:15px;border:2px solid var(--accent);border-radius:4px}
+figure.proof{margin:16px 0 8px;padding:14px 0 4px;border-top:1px solid var(--line)}
+figcaption{font-weight:600;font-size:17px;margin-bottom:8px}
+figcaption .dl{font-weight:400;font-size:15px;margin-inline-start:8px}
+.label{margin:0 0 6px;font-size:14px;font-weight:600;color:var(--muted)}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.sheet{border:1px solid var(--line);border-radius:4px;overflow:hidden;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.sheet img{display:block;width:100%;height:auto}
+pre.extract{margin:0;max-height:52rem;overflow:auto;background:var(--code);border:1px solid var(--line);border-radius:6px;padding:10px 12px 10px 0;font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;counter-reset:ln}
+pre.extract code{font:inherit;background:none;border:0;padding:0}
+pre.extract span{display:block;padding-inline-start:3.4em;text-indent:-3.4em;min-height:1.5em}
+pre.extract span::before{counter-increment:ln;content:counter(ln);display:inline-block;width:2.4em;margin-inline-end:1em;text-align:end;color:var(--muted);text-indent:0;user-select:none}
+pre.extract:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+details{margin:10px 0 4px}
+summary{cursor:pointer;color:var(--accent);font-weight:600;min-height:32px}
+details pre.extract{margin-top:6px;max-height:32rem}
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:20px;align-items:start}
+.figures figure.proof{margin:8px 0 0;border-top:0;padding-top:0}
+figure.small figcaption{font-size:16px}
 footer{max-width:44rem;margin:0 auto 40px;padding:0 28px;color:var(--muted);font-size:14px}
+footer nav{display:flex;flex-wrap:wrap;gap:4px 18px;margin-bottom:8px}
+footer nav a,footer nav span{display:inline-block;padding:4px 0}
+@media (max-width:760px){.pair{grid-template-columns:1fr}pre.extract{max-height:26rem;font-size:12px}main{margin:12px 8px;padding:4px 16px 16px}footer{padding:0 16px}h1{font-size:24px}}
 </style>
 ${analytics}
 </head>
@@ -120,25 +195,44 @@ ${analytics}
 <span class="spacer"></span>
 <a class="btn" href="${home}">${esc(s.nav.app)}</a>
 </header>
-<main>
+<main${proof ? ' class="wide"' : ''}>
 <h1>${esc(p.heading)}</h1>
 <p class="lead">${esc(p.description)}</p>
 ${body}
 </main>
-<footer><a href="${home}">${esc(s.name)}</a> · ${esc(s.headline)}</footer>
+<footer>
+<nav aria-label="${esc(s.name)}">${links.join('\n')}</nav>
+<a href="${home}">${esc(s.name)}</a> · ${esc(s.headline)}
+</footer>
 </body>
 </html>
 `;
 }
 
+/** The deployed app page's footer: links to the static pages (tools/build-site.mjs; css/app.css .site-foot). */
+export function siteFooter(s) {
+  return `<footer class="site-foot"><nav aria-label="${esc(s.name)}">${STATIC_PAGES.filter((x) => s.pages[x] && s.nav[x]).map((x) => `<a href="${pagePath(s.lang, x)}">${esc(s.nav[x])}</a>`).join(' ')}</nav></footer>`;
+}
+
 /** The Markdown version of a static page (served at its URL for Accept: text/markdown). */
 export function staticPageMarkdown(s, page, origin) {
-  const p = s.pages[page];
+  const p = s.pages[page], proof = p.figures ? proofData() : null, v = vars(proof), md = (t) => mdInline(t, v, origin);
+  const fence = (t) => '```text\n' + t + '\n```';
+  const fig = (id) => {
+    const f = p.figures[id], L = p.labels, img = proof.images[id];
+    if (!img) return `**${f.caption}**: ${L.docx}\n\n${fence(proof.text(id))}`;
+    const raw = existsSync(join(root, PROOF_DIR, id + '.raw.txt')) ? `\n\n${L.raw}:\n\n${fence(proof.text(id + '.raw'))}` : '';
+    const pdf = existsSync(join(root, PROOF_DIR, id + '.pdf')) ? ` ([${L.pdf}](${origin}/proof/${id}.pdf))` : '';
+    return `**${f.caption}**${pdf}\n\n![${f.alt}](${origin}/proof/${id}.webp)\n\n${L.read}:\n\n${fence(proof.text(id))}${raw}`;
+  };
+  const section = (x) => [`## ${x.heading}`, ...(x.paragraphs || []).map(md), ...(x.figure && proof ? [fig(x.figure)] : []),
+    ...(x.listIntro ? [md(x.listIntro)] : []), ...(x.list ? [x.list.map((q) => '- ' + md(q)).join('\n')] : []), ...(x.checklist ? [x.checklist.map((q) => '- [ ] ' + md(q)).join('\n')] : []),
+    ...(x.after || []).map(md), ...(x.figures && proof ? x.figures.map(fig) : [])].join('\n\n');
   return `# ${p.heading}
 
 > ${p.description}
 
-${p.sections.map((x) => `## ${x.heading}\n\n${x.paragraphs.join('\n\n')}`).join('\n\n')}
+${p.sections.map(section).join('\n\n')}
 
 [${s.name}](${origin + pagePath(s.lang, 'app')}): ${s.headline}
 `;

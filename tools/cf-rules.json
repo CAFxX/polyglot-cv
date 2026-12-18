@@ -5,6 +5,8 @@
   "refPrefix": "polyglotcv-md-",
   "pages": {
     "/": "/index.md",
-    "/privacy/": "/privacy/index.md"
+    "/privacy/": "/privacy/index.md",
+    "/ats-friendly-resume/": "/ats-friendly-resume/index.md",
+    "/proof/": "/proof/index.md"
   }
 }

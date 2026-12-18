@@ -1,0 +1,34 @@
+{
+  "$comment": "Written by tools/proof-assets.mjs; the /proof/ page reads it.",
+  "tools": {
+    "pdftotext": "pdftotext 24.02.0 (poppler)",
+    "docx2txt": "docx2txt 0.10 (Python)",
+    "chromium": "Chromium 158.0.8127.88 (Playwright's page.pdf())"
+  },
+  "commands": {
+    "pdftotext": "pdftotext -f 1 -l 1 -enc UTF-8 -nopgbrk file.pdf -",
+    "docx2txt": "python3 -c \"import docx2txt; print(docx2txt.process('file.docx'))\""
+  },
+  "images": {
+    "default": {
+      "width": 640,
+      "height": 906
+    },
+    "template": {
+      "width": 640,
+      "height": 906
+    },
+    "jp-rirekisho": {
+      "width": 420,
+      "height": 594
+    },
+    "de-lebenslauf": {
+      "width": 420,
+      "height": 594
+    },
+    "us-federal": {
+      "width": 420,
+      "height": 544
+    }
+  }
+}
