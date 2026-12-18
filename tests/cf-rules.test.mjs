@@ -9,31 +9,40 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadConfig, buildRules, mergeRules, apply, remove, verify, checkSite, PHASES } from '../tools/cf-rules.mjs';
+import { loadConfig, buildRules, mergeRules, apply, remove, verify, checkSite, mdOf, PHASES } from '../tools/cf-rules.mjs';
+import { staticPaths } from '../tools/site-pages.mjs';
 
 const cfg = loadConfig();
 // The flow tests below use one page (/); the real configuration (more pages) is checked on its own first.
-const c = { ...cfg, pages: { '/': '/index.md' } };
+const c = { ...cfg, pages: ['/'] };
 const quiet = () => {};
 
-test('config: polyglotcv.atarimae.dev, every static page → its index.md', () => {
+test('config: polyglotcv.atarimae.dev, every HTML page of the site (the app and every static page of every language)', () => {
   assert.equal(cfg.host, 'polyglotcv.atarimae.dev');
   assert.equal(cfg.zone, 'atarimae.dev');
-  assert.deepEqual(cfg.pages, { '/': '/index.md', '/privacy/': '/privacy/index.md', '/ats-friendly-resume/': '/ats-friendly-resume/index.md', '/proof/': '/proof/index.md' });
+  assert.deepEqual([...cfg.pages].sort(), ['/', ...staticPaths().map(([, , u]) => u)].sort());
+  assert.ok(cfg.pages.includes('/ja/rirekisho/') && cfg.pages.includes('/europass-cv/') && cfg.pages.length >= 10);
   const r = buildRules(cfg);
-  assert.equal(r[PHASES.rewrite].length, 4);
-  // the zone is on the Free plan (10 active Transform Rules, shared with the zone's other sites): keep well below
-  assert.ok(r[PHASES.rewrite].length + r[PHASES.headers].length <= 6);
-  assert.equal(r[PHASES.headers][0].expression, '(http.host eq "polyglotcv.atarimae.dev" and raw.http.request.uri.path in {"/" "/privacy/" "/ats-friendly-resume/" "/proof/"})');
+  // the zone is on the Free plan (10 active Transform Rules, shared with the zone's other sites): two rules, however
+  // many pages
+  assert.equal(r[PHASES.rewrite].length, 1);
+  assert.equal(r[PHASES.headers].length, 1);
+  const set = '{' + cfg.pages.map((p) => JSON.stringify(p)).join(' ') + '}';
+  assert.equal(r[PHASES.headers][0].expression, `(http.host eq "polyglotcv.atarimae.dev" and raw.http.request.uri.path in ${set})`);
+  assert.equal(r[PHASES.rewrite][0].expression, `(http.host eq "polyglotcv.atarimae.dev" and http.request.uri.path in ${set} and http.request.method in {"GET" "HEAD"} and any(lower(http.request.headers["accept"][*])[*] contains "text/markdown"))`);
+  // well within Cloudflare's 4 KB expression limit, with room for more pages
+  for (const x of [...r[PHASES.rewrite], ...r[PHASES.headers]]) assert.ok(Buffer.byteLength(x.expression) < 2048);
 });
 
-test('rules: one rewrite per page, one Vary rule, all ours, expressions exact', () => {
+test('rules: one dynamic rewrite, one Vary rule, all ours, expressions exact', () => {
   const r = buildRules(c);
   assert.deepEqual(Object.keys(r).sort(), [PHASES.rewrite, PHASES.headers].sort());
   const [rw] = r[PHASES.rewrite], [vary] = r[PHASES.headers];
-  assert.equal(r[PHASES.rewrite].length, Object.keys(c.pages).length);
-  assert.equal(rw.expression, '(http.host eq "polyglotcv.atarimae.dev" and http.request.uri.path eq "/" and http.request.method in {"GET" "HEAD"} and any(lower(http.request.headers["accept"][*])[*] contains "text/markdown"))');
-  assert.deepEqual(rw.action_parameters, { uri: { path: { value: '/index.md' } } });
+  assert.equal(r[PHASES.rewrite].length, 1);
+  assert.equal(rw.expression, '(http.host eq "polyglotcv.atarimae.dev" and http.request.uri.path in {"/"} and http.request.method in {"GET" "HEAD"} and any(lower(http.request.headers["accept"][*])[*] contains "text/markdown"))');
+  // a dynamic rewrite: the page's own path + index.md (the file tools/build-site.mjs writes); concat() is on every plan
+  assert.deepEqual(rw.action_parameters, { uri: { path: { expression: 'concat(http.request.uri.path, "index.md")' } } });
+  assert.equal(mdOf('/'), '/index.md'); assert.equal(mdOf('/ja/rirekisho/'), '/ja/rirekisho/index.md');
   assert.equal(rw.action, 'rewrite');
   // the original path (raw), so both the HTML and the rewritten Markdown response get it, and nothing else
   assert.equal(vary.expression, '(http.host eq "polyglotcv.atarimae.dev" and raw.http.request.uri.path in {"/"})');
@@ -43,20 +52,23 @@ test('rules: one rewrite per page, one Vary rule, all ours, expressions exact', 
   assert.ok(![rw, vary].some((x) => /\bmatches\b|~/.test(x.expression)));
 });
 
-test('rules: several pages', () => {
-  const r = buildRules({ ...c, pages: { '/': '/index.md', '/docs/': '/docs/index.md', '/about.html': '/about.md' } });
-  assert.equal(r[PHASES.rewrite].length, 3);
-  assert.equal(new Set(r[PHASES.rewrite].map((x) => x.ref)).size, 3);
-  assert.match(r[PHASES.headers][0].expression, /raw\.http\.request\.uri\.path in \{"\/" "\/docs\/" "\/about\.html"\}/);
+test('rules: several pages are one set in each rule, never one rule per page', () => {
+  const r = buildRules({ ...c, pages: ['/', '/docs/', '/de/docs/'] });
+  assert.equal(r[PHASES.rewrite].length, 1);
+  assert.match(r[PHASES.rewrite][0].expression, /http\.request\.uri\.path in \{"\/" "\/docs\/" "\/de\/docs\/"\} and/);
+  assert.match(r[PHASES.headers][0].expression, /raw\.http\.request\.uri\.path in \{"\/" "\/docs\/" "\/de\/docs\/"\}\)$/);
 });
 
 test('config: rejects values that would break an expression or leave the zone', () => {
   const dir = mkdtempSync(join(tmpdir(), 'cfr-'));
   const bad = (o) => { const f = join(dir, 'c.json'); writeFileSync(f, JSON.stringify({ ...c, ...o })); return () => loadConfig(f); };
   assert.throws(bad({ host: 'other.example.com' }), /zone/);
-  assert.throws(bad({ pages: { '/" or true or "': '/x.md' } }), /bad page/);
-  assert.throws(bad({ pages: { '/': '/index.html' } }), /bad page/);
-  assert.throws(bad({ pages: {} }), /no pages/);
+  assert.throws(bad({ pages: ['/" or true or "/'] }), /bad page/);
+  assert.throws(bad({ pages: ['/about.html'] }), /bad page/); // its Markdown would not be <page>index.md
+  assert.throws(bad({ pages: ['/docs'] }), /bad page/);
+  assert.throws(bad({ pages: ['/', '/'] }), /twice/);
+  assert.throws(bad({ pages: { '/': '/index.md' } }), /no pages/); // (the old per-page map)
+  assert.throws(bad({ pages: [] }), /no pages/);
   assert.throws(bad({ refPrefix: '' }), /refPrefix/);
 });
 
@@ -64,6 +76,14 @@ const foreign = [
   { id: 'a1', ref: 'a1', version: '3', last_updated: 'x', expression: 'http.host eq "blog.atarimae.dev"', action: 'rewrite', action_parameters: { uri: { path: { value: '/b' } } }, enabled: true },
   { id: 'b2', ref: 'other-site', version: '1', expression: 'true', action: 'rewrite', action_parameters: { headers: { 'X-Frame-Options': { operation: 'set', value: 'DENY' } } }, enabled: false, description: 'someone else' },
 ];
+
+test('merge: the old per-page rewrite rules are replaced by the one rule, in their place; other rules stay', () => {
+  const ours = buildRules(cfg)[PHASES.rewrite];
+  const old = ['root', 'privacy', 'ats-friendly-resume', 'proof'].map((p, i) => ({ id: 'old' + i, ref: c.refPrefix + 'rewrite-' + p, version: '2', expression: 'old', action: 'rewrite', action_parameters: { uri: { path: { value: '/x.md' } } } }));
+  const m = mergeRules([foreign[0], ...old, foreign[1]], ours, c.refPrefix);
+  assert.deepEqual(m.map((r) => r.ref), ['a1', c.refPrefix + 'rewrite', 'other-site']);
+  assert.equal(m[1].id, undefined); // a new rule (a new ref)
+});
 
 test('merge: keeps every other rule (order, fields), replaces ours in place, keeps our rule ids', () => {
   const ours = buildRules(c)[PHASES.rewrite];
@@ -110,7 +130,7 @@ function mockApi({ phases = {}, zones = [{ id: 'Z1', name: 'atarimae.dev' }], fa
 test('apply: missing entry points are created; other rules survive; dry run before every write', async () => {
   const { api, calls, store } = mockApi({ phases: { [PHASES.rewrite]: foreign } });
   await apply(api, c, { log: quiet, env: {} });
-  assert.deepEqual(store[PHASES.rewrite].map((r) => r.ref), ['a1', 'other-site', c.refPrefix + 'rewrite-root']);
+  assert.deepEqual(store[PHASES.rewrite].map((r) => r.ref), ['a1', 'other-site', c.refPrefix + 'rewrite']);
   assert.deepEqual(store[PHASES.headers].map((r) => r.ref), [c.refPrefix + 'vary-accept']);
   const puts = calls.filter((x) => x.method === 'PUT').map((x) => x.path.replace(/.*phases\//, ''));
   // Vary is written before the rewrite: a half-done run never serves Markdown without Vary: Accept
@@ -177,7 +197,7 @@ test('apply: a write that loses another rule fails', async () => {
   await assert.rejects(apply(lossy, c, { log: quiet, env: {} }), /1 other rule\(s\)/);
 });
 
-test('checkSite: every sitemap HTML page has its rule and its .md', () => {
+test('checkSite: the pages are exactly the sitemap HTML pages, each with its .md', () => {
   const dir = mkdtempSync(join(tmpdir(), 'cfs-'));
   const sm = (paths) => writeFileSync(join(dir, 'sitemap.xml'), `<urlset>${paths.map((p) => `<url><loc>https://${c.host}${p}</loc></url>`).join('')}</urlset>`);
   sm(['/', '/llms.txt', '/AGENTS.md']);
@@ -185,7 +205,11 @@ test('checkSite: every sitemap HTML page has its rule and its .md', () => {
   writeFileSync(join(dir, 'index.md'), '# x\n');
   assert.deepEqual(checkSite(c, dir), ['/']);
   sm(['/', '/about.html']);
-  assert.throws(() => checkSite(c, dir), /without a Markdown rule.*\/about\.html/);
+  assert.throws(() => checkSite(c, dir), /missing from the pages.*\/about\.html/);
+  sm(['/', '/ja/x/']);
+  assert.throws(() => checkSite(c, dir), /missing from the pages.*\/ja\/x\//);
+  sm([]);
+  assert.throws(() => checkSite(c, dir), /page \/ is not an HTML page of the sitemap/);
 });
 
 /** A local stand-in for the deployed site; opts break one behaviour at a time. */

@@ -60,7 +60,7 @@ const disc = [];
   d(pages.includes('/') && noMd.length === 0, `every HTML page of the sitemap (${pages.join(' ')}) has its Markdown version` + (noMd.length ? '; missing: ' + noMd.join(' ') : ''));
   d(pages.every((p) => hdrs.includes(`\n${mdOf(p)}\n  Content-Type: text/markdown; charset=utf-8\n`)) && !/immutable[^/]*\.md/.test(hdrs), '_headers serves each page\'s .md as text/markdown (and does not make it immutable)');
   const rules = JSON.parse(readFileSync(new URL('../tools/cf-rules.json', import.meta.url), 'utf8'));
-  d(JSON.stringify(Object.keys(rules.pages).sort()) === JSON.stringify(pages.slice().sort()) && pages.every((p) => rules.pages[p] === mdOf(p)), 'tools/cf-rules.json negotiates exactly the sitemap\'s HTML pages, each to its .md');
+  d(JSON.stringify(rules.pages.slice().sort()) === JSON.stringify(pages.slice().sort()) && pages.every((p) => p.endsWith('/')), 'tools/cf-rules.json negotiates exactly the sitemap\'s HTML pages (each to <page>index.md)');
   let cat = null; try { cat = JSON.parse(await get('/.well-known/ai-catalog.json')); } catch (e) { /* reported below */ }
   d(!!cat && typeof cat.specVersion === 'string' && cat.host && cat.host.identifier && cat.host.displayName && Array.isArray(cat.entries) && cat.entries.length > 0, 'ai-catalog.json parses: specVersion, host, entries');
   d(!!cat && cat.entries.every((e) => /^urn:air:/.test(e.identifier) && e.type && (e.url || e.data) && Array.isArray(e.representativeQueries) && e.representativeQueries.length), 'every ai-catalog entry has an urn identifier, type, url and representativeQueries');

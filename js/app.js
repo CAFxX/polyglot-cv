@@ -818,6 +818,54 @@
   document.addEventListener('click', () => { closeMenus(false); closeExport(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { if (exportOpen()) closeExport(true); else closeMenus(true); } });
 
+  /* ---------- ?layout=<id>: opened ready for one form (the website's form pages link here) ----------
+   * Read once, then removed from the address (a reload or a bookmark never repeats it). Nothing stored: the app starts
+   * with that layout's sample (PCV.model.sampleFor), and the welcome's "Start" makes a blank CV in that layout. A
+   * stored CV is never changed by a link: a notice offers the layout (switch the open CV to it, or a new CV in it).
+   * Unknown ids are ignored. */
+  let startLayout = null; // the layout this load started with (nothing stored)
+  (function layoutParam() {
+    let q = null;
+    try { q = new URLSearchParams(location.search); } catch (e) { return; }
+    if (!q.has('layout')) return;
+    const id = q.get('layout');
+    q.delete('layout');
+    const rest = q.toString();
+    try { history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } catch (e) { /* (some browsers refuse it from file://) */ }
+    const sample = PCV.layouts[id] ? M.sampleFor(id) : null;
+    if (!sample) return;
+    if (!hadStored) {
+      setDoc(C.migrate(sample)); base = JSON.stringify(doc); // like the first visit's sample: saved once edited
+      activeCv = cvs().length ? cvs()[0].id : null;
+      startLayout = id;
+      return;
+    }
+    offerLayout(id);
+  })();
+  /** A notice: the link asked for layout `id`; the stored CVs stay as they are unless the person picks an action. */
+  function offerLayout(id) {
+    const cv = activeRecord(), label = layoutLabel(id);
+    if (cv ? cv.settings.layout === id : id === 'default') return; // already shown in it
+    const done = () => { const n = $('#layout-offer'); if (n) { const back = n.contains(document.activeElement); n.remove(); if (back) $('#switcher-btn').focus({ preventScroll: true }); } };
+    const newCv = () => { done(); const nid = C.createCV(doc, { layout: id }); switchTo(nid); toast('Created “' + activeRecord().title + '”'); };
+    const switchCv = () => {
+      done();
+      const rec = cvs().find((c) => c.id === cv.id);
+      if (!rec) return;
+      rec.settings.layout = id;
+      switchTo(rec.id);
+      toast('“' + rec.title + '” now uses ' + label);
+    };
+    const text = cv ? ` You are viewing “${cv.title}” (${layoutLabel(cv.settings.layout || 'default')}); nothing changes unless you choose.`
+      : ' You are viewing your master CV; nothing changes unless you choose.';
+    $('#notices').append(h('div', { class: 'notice', id: 'layout-offer' },
+      h('p', { role: 'status' }, h('b', null, `This link is for the ${label} layout.`), text),
+      h('div', { class: 'notice-actions' },
+        cv ? h('button', { type: 'button', class: 'btn primary', 'data-act': 'switch', onclick: switchCv }, `Switch “${cv.title}” to ${label}`) : null,
+        h('button', { type: 'button', class: 'btn' + (cv ? '' : ' primary'), 'data-act': 'new', onclick: newCv }, `New CV in ${label}`),
+        h('button', { type: 'button', class: 'btn ghost', 'data-act': 'dismiss', onclick: done }, 'Dismiss'))));
+  }
+
   /* ---------- installed app: offline cache, files opened with the app, files shared to it ---------- */
   if (/^https?:$/.test(location.protocol) && 'serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Offline mode unavailable:', e.message)));
@@ -947,7 +995,12 @@
     $('#welcome-back').addEventListener('click', () => { i = Math.max(i - 1, 0); show(); });
     dlg.addEventListener('close', () => {
       try { localStorage.setItem(KEY, '1'); } catch (e) { /* ignore */ }
-      if (dlg.returnValue === 'blank') replaceAll(M.empty());
+      if (dlg.returnValue === 'blank' && startLayout && startLayout !== 'default') { // opened for a form: a blank CV in its layout
+        const blank = M.empty();
+        blank.meta.polyglotcv.locale = M.sampleFor(startLayout).meta.polyglotcv.locale; // the form's language
+        const d = C.migrate(blank), id = C.createCV(d, { layout: startLayout });
+        setDoc(d); switchTo(id);
+      } else if (dlg.returnValue === 'blank') replaceAll(M.empty());
       // "sample" keeps the sample that a first visit starts with
     });
     dlg.showModal(); show();

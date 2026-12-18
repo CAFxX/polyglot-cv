@@ -8,9 +8,10 @@
 //   index.md (one .md per HTML page in the sitemap)   the page described in Markdown for agents; the zone's Transform
 //                                     Rules (tools/cf-rules.json) serve it at the page's own URL for Accept: text/markdown
 //   _headers                          caching and security headers (Cloudflare static assets)
-//   privacy/, ats-friendly-resume/, proof/ (every static page of tools/site-pages.mjs, per language)   pages without
-//                                     JavaScript, from site-strings/; proof/ also serves assets/proof/'s images and PDFs
-//   og/<lang>-<hash>.png              the link-preview image (assets/og-image-en.png, made by tools/og-image.mjs)
+//   privacy/, ats-friendly-resume/, proof/, the form pages (ja/rirekisho/, de/lebenslauf/, us-federal-resume/ …: every
+//                                     static page of tools/site-pages.mjs, per language)   pages without JavaScript, from
+//                                     site-strings/; proof/ also serves assets/proof/'s images and PDFs
+//   og/en-<hash>.png, og/<form page>-<hash>.png   the link-preview images (assets/og-image-*.png, made by tools/og-image.mjs)
 // Every HTML page of the sitemap gets its canonical URL, hreflang alternates, Open Graph and Twitter tags and, when
 // CFWA_TOKEN is set, the Cloudflare Web Analytics beacon (this build only: never dist/ or the polyglot-cv.html download).
 // Usage: node tools/build-site.mjs <domain> [--out dir] [--no-fonts]     e.g. node tools/build-site.mjs polyglotcv.atarimae.dev
@@ -21,7 +22,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strings, langs, pagePath, pageLangs, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, siteFooter, PAGES, OG_IMAGE, DEFAULT_LANG, PROOF_DIR } from './site-pages.mjs';
+import { strings, langs, pagePath, pageLangs, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, siteFooter, ogImageFile, PAGES, FORM_PAGES, DEFAULT_LANG, PROOF_DIR } from './site-pages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2), opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args.splice(i, 2)[1]; };
@@ -47,13 +48,19 @@ html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta nam
 html = html.replace('<link rel="describedby"', '<link rel="alternate" type="text/markdown" href="/index.md">\n<link rel="describedby"');
 if (!html.includes('type="text/markdown" href="/index.md"')) throw new Error('could not link the Markdown version');
 if (!html.includes('name="pcv-fonts"')) throw new Error('could not mark the build as same-origin fonts');
-/* Link previews and search: the image (content-hashed name, so it can be cached for good), then each page's head */
+/* Link previews and search: the images (content-hashed names, so they can be cached for good): one shared by the app and
+   the site's own pages, one per form page; then each page's head */
 const origin = `https://${domain}`;
-const ogBytes = readFileSync(join(root, OG_IMAGE.file));
-const ogPath = `/og/${DEFAULT_LANG}-${createHash('sha256').update(ogBytes).digest('hex').slice(0, 12)}.png`;
-mkdirSync(join(site, 'og'), { recursive: true }); writeFileSync(join(site, ogPath), ogBytes);
+mkdirSync(join(site, 'og'), { recursive: true });
+const ogPaths = {};
+for (const page of Object.keys(PAGES)) {
+  const bytes = readFileSync(join(root, ogImageFile(page)));
+  ogPaths[page] = `/og/${FORM_PAGES.includes(page) ? page : DEFAULT_LANG}-${createHash('sha256').update(bytes).digest('hex').slice(0, 12)}.png`;
+  writeFileSync(join(site, ogPaths[page]), bytes);
+}
+const ogPath = ogPaths.app;
 const analytics = CFWA_TOKEN ? analyticsSnippet(CFWA_TOKEN) : '';
-const seo = (s, page) => headTags(s, page, { origin, ogImageUrl: origin + ogPath });
+const seo = (s, page) => headTags(s, page, { origin, ogImageUrl: origin + ogPaths[page] });
 {
   const s = strings(DEFAULT_LANG), headEnd = html.indexOf('</head>');
   if (headEnd < 0 || headEnd > html.indexOf('<body')) throw new Error('index.html: no </head> before <body>');

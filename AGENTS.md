@@ -82,5 +82,5 @@ then gives a load an empty area of its own, so such checks over `file://` fail a
 `js/fonts.js` (tools/build-fonts.mjs), `js/font-table.js` (tools/build-font-table.mjs), `js/vendor/zopfli.js`
 (tools/build-zopfli.mjs), `js/vendor/hyphenation/` (tools/build-hyphenation.mjs), `js/agent-docs.js` and `schemas/` (tools/build-agent-files.mjs), `dist/`
 (tools/build-single.mjs); the pitch in `index.html` (title, description, JSON-LD), `manifest.webmanifest`, `llms.txt` and
-`README.md` (tools/build-agent-files.mjs from `site-strings/en.json`); `assets/og-image-en.png` (tools/og-image.mjs); `assets/proof/` (tools/proof-assets.mjs; CI checks its text against the app's exports). Edit the
+`README.md` (tools/build-agent-files.mjs from `site-strings/en.json`); `assets/og-image-*.png` (tools/og-image.mjs; one per form page of `site-strings/`); `assets/proof/` (tools/proof-assets.mjs; CI checks its text against the app's exports). Edit the
 sources, then regenerate.

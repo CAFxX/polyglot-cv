@@ -2,8 +2,8 @@
 
 > One CV. Every copy reads right — to recruiters and to their software. Write your CV once. Get PDFs that applicant-tracking software reads cleanly, proper national forms and every tailored copy. Free, no account, in your browser.
 
-- **Reads right to software:** Strict PDF/A with the text stored in one linear reading order, so applicant-tracking systems (ATS) extract it cleanly instead of mangling it.
-- **Proper national forms:** Japanese 履歴書 and 職務経歴書, the German Lebenslauf, the US federal resume for USAJOBS, the Korean standard résumé, Europass and more, laid out as each country expects.
+- **Reads right to software:** Strict PDF/A with the text in one linear reading order, so applicant-tracking systems (ATS) extract it cleanly instead of mangling it.
+- **Proper national forms:** Japanese 履歴書 and 職務経歴書, the German Lebenslauf, the US federal resume for USAJOBS and the Korean standard résumé, laid out as each country expects; Europass as Europass CV XML.
 - **Update once, regenerate every copy:** Keep one master CV; every version tailored to an application is regenerated from it.
 - Free, no account, runs in your browser. Also carries your data in open standards (JSON Resume, Europass, HR Open, schema.org, hResume), so Polyglot CV — and any tool that supports them — can read it back exactly.
 
@@ -27,6 +27,15 @@ One master CV (everything about the person) plus derived CVs for individual appl
 ## Résumé parsing
 - [ATS-friendly résumés](ats-friendly-resume/): what résumé parsers do with a PDF or Word file, what scrambles the text they extract, how Polyglot CV avoids it, and a short checklist
 - [See what résumé software reads](proof/): the same fictitious CV exported by Polyglot CV and in a two-column design, next to the text pdftotext extracts from each (tools and versions stated, regenerated from the app's code)
+
+## Forms
+Pages about one national form or format each, written for its own audience and in its language; each page's button opens the app ready for that layout (`/?layout=<id>`; see the guide).
+- [履歴書 (Japan)](ja/rirekisho/): in Japanese: the Ministry of Health, Labour and Welfare's model form (厚生労働省 履歴書様式例), how to fill it in, how Polyglot CV prints it (`jp-rirekisho`)
+- [職務経歴書 (Japan)](ja/shokumu-keirekisho/): in Japanese: the career history, 編年体式, 逆編年体式 or キャリア式 (`jp-shokumu`)
+- [Lebenslauf (Germany)](de/lebenslauf/): in German: the tabular German CV (`de-lebenslauf`)
+- [표준 이력서 (Korea)](ko/iryeokseo/): in Korean: the standard application form (표준 응시원서) with its 자기소개서 (`kr-standard`)
+- [US federal resume](us-federal-resume/): the two-page federal resume for USAJOBS (`us-federal`)
+- [Europass CV](europass-cv/): a Europass-style CV with CEFR language levels in the default layout, and the Europass XML file (`default`)
 
 ## Privacy
 - [Privacy](privacy/): what stays on the device (the CV, always) and what the website measures (cookie-less, aggregate Cloudflare Web Analytics; never CV data)
@@ -70,6 +79,12 @@ storage (the app then says to reload), so suggest a backup there.
 2. **Without the page.** Write a JSON Resume file that follows `../schemas/polyglot-cv.schema.json` and tell the person
    to open it in the app (Import, or drag it onto the page). It becomes the master (or, when asked, one more CV).
    Every format is generated from that one file.
+
+To send a person to the app ready for one form, link to it with `?layout=<id>` (`jp-rirekisho`, `jp-shokumu`,
+`de-lebenslauf`, `kr-standard`, `us-federal`, `default`; there is no Europass layout: use `default` and the Europass XML
+export). The app reads the parameter once and removes it from the address. With nothing saved in the browser it starts
+in that layout with its fictitious sample; a saved CV is never changed by the link: a notice offers the layout (switch the
+open CV to it, or make a new CV in it). Unknown ids are ignored.
 
 ## Rules that protect the person
 - Never split or reorder a name. Set `givenName` / `familyName` only when the person told you which is which; the
