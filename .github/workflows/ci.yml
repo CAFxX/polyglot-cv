@@ -207,7 +207,7 @@ jobs:
           # never in the single-file download
           beacons() { grep -o 'cloudflareinsights' "$1" | wc -l; }
           [ "$(beacons /tmp/body)" = 1 ] || { echo "FAIL / has $(beacons /tmp/body) Web Analytics references, want 1"; exit 1; }
-          for p in /privacy/ /ats-friendly-resume/ /proof/; do
+          for p in /privacy/ /ats-friendly-resume/ /proof/ /ja/rirekisho/ /ja/shokumu-keirekisho/ /de/lebenslauf/ /ko/iryeokseo/ /us-federal-resume/ /europass-cv/; do
             check $p text/html
             [ "$(beacons /tmp/body)" = 1 ] || { echo "FAIL $p has $(beacons /tmp/body) Web Analytics references, want 1"; exit 1; }
           done
