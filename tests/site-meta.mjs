@@ -111,7 +111,9 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
   const shown = [...ph.matchAll(/<pre class="extract"[^>]*><code>(.*?)<\/code><\/pre>/gs)].map((m) => [...m[1].matchAll(/<span>(.*?)<\/span>/gs)].map((x) => unesc(x[1])).join('\n'));
   const ids = readdirSync(join(root, 'assets', 'proof')).filter((f) => f.endsWith('.txt')).map((f) => f.slice(0, -4));
   d(ids.length >= 8 && ids.every((id) => shown.includes(proof.text(id)) && pm.includes('```text\n' + proof.text(id) + '\n```')), `/proof/ and its Markdown show the extracted text of assets/proof/ exactly (${ids.length} texts)`);
-  d(['default.pdf', 'template.pdf'].every((f) => existsSync(join(dir, 'proof', f)) && ph.includes(`href="/proof/${f}"`)), '/proof/ offers both compared PDFs for download');
+  const dls = [...ph.matchAll(/<a class="dl" href="\/proof\/([^"]+\.pdf)" aria-label="([^"]+)">PDF<\/a>/g)];
+  d(dls.length === 2 && dls.every(([, f, label]) => existsSync(join(dir, 'proof', f)) && /^PDF of \S/.test(label) && proof.images[f.slice(0, -4)]) && new Set(dls.map((x) => x[2])).size === 2,
+    '/proof/ offers both compared PDFs for download, each link named after its figure: ' + dls.map((x) => x[2]).join(' | '));
   d(Object.values(proof.tools).every((t) => ph.includes(esc(t))) && /pdftotext \d+\.\d+/.test(ph), '/proof/ names the tools and versions that made the text');
   return out;
 }
@@ -180,6 +182,7 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       await p.evaluate(() => navigator.serviceWorker.ready);
       await p.reload(); await up(); // now controlled by the service worker
       await p.goto(origin + '/privacy/');
+      await p.goto(origin + '/proof/'); await p.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
       await p.goto(origin + '/'); await up();
       await p.waitForTimeout(500);
       const controlled = await p.evaluate(() => !!navigator.serviceWorker.controller);
@@ -189,6 +192,7 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       else d(beacon.length === 0 && ran === 0, 'no token: the page loads no beacon');
       d(controlled && swReqs.length === 0 && fromSw.length === 0 && !beacon.some((b) => b.sw), 'the service worker neither handles nor makes beacon requests' + (swReqs.length + fromSw.length ? ': ' + swReqs.concat(fromSw).join(' ') : ''));
       d(cached.length > 0 && !cached.some((u) => /cloudflareinsights|\/cdn-cgi\//.test(u)), `the service worker's caches hold no beacon or report (${cached.length} entries)`);
+      d(cached.some((u) => u.endsWith('/proof/')) && !cached.some((u) => /\/proof\/[^/]+\.(webp|png|pdf)$/.test(u)), "the service worker keeps the /proof/ page but none of its images or PDFs");
       d(other.length === 0, 'no other third-party requests' + (other.length ? ': ' + [...new Set(other)].join(' ') : ''));
       await ctx.setOffline(true);
       await p.reload().catch(() => {});

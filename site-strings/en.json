@@ -143,7 +143,8 @@
         "raw": "The same page in stored order (pdftotext -raw)",
         "text": "Extracted text",
         "docx": "What docx2txt reads",
-        "pdf": "PDF"
+        "pdf": "PDF",
+        "pdfOf": "PDF of {caption}"
       },
       "figures": {
         "default": {

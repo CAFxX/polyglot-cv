@@ -2503,7 +2503,10 @@ G('storage', async () => {
       await writeElsewhere(a, 'Theirs One'); await a.evaluate(() => window.dispatchEvent(new Event('focus')));
       const txt = await a.locator('#storage-conflict').textContent().catch(() => '');
       check(/saved at \d/.test(txt), 'with unsaved edits the notice appears, and says when the other tab saved: ' + txt);
-      // "Keep mine" re-reads storage: a save newer than the one offered asks again instead of overwriting
+      // "Keep mine" re-reads storage: a save newer than the one offered asks again instead of overwriting. The pending save
+      // of the edit above is flushed first (hidden, then shown): on a slow machine its 400 ms timer would otherwise fire
+      // after "Theirs Two" is written, offer Theirs Two in the notice, and "Keep mine" would rightly write over it.
+      await hide(a); await visible(a);
       await writeElsewhere(a, 'Theirs Two');
       await tap(a, '#storage-conflict button:has-text("Keep mine")');
       const again = await a.locator('#storage-conflict').textContent().catch(() => '');

@@ -31,6 +31,8 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(caches.open(FONTS).then(async (c) => (await c.match(req, { ignoreVary: true })) || fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; })));
     return;
   }
+  // The website's evidence files (/proof/: page images and sample PDFs) are not the app: never kept in its cache
+  if (/^\/(?:[a-z]{2,3}(?:-[A-Za-z0-9]+)*\/)?proof\/[^/]+\.(?:webp|png|pdf)$/.test(url.pathname)) return;
   const page = req.mode === 'navigate';
   e.respondWith(fetch(req).then((r) => {
     // a page is cached only as the app (HTML), whatever the server negotiated

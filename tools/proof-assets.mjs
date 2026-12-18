@@ -199,6 +199,16 @@ export async function check() {
     const f = join(PROOF_DIR, `${id}.txt`), have = existsSync(f) ? readFileSync(f, 'utf8') : null, now = texts[id];
     out.push([have === now, `assets/proof/${id}.txt is what ${it.docx ? 'docx2txt' : id.endsWith('.raw') ? 'pdftotext -raw' : 'pdftotext'} reads from ${it.template ? 'the comparison template' : `the app's ${it.sample}/${it.layout} ${it.docx ? 'DOCX' : 'PDF'}`} today` + (have === now ? '' : have == null ? ' (missing)' : ' — it changed: run node tools/proof-assets.mjs and commit assets/proof/' + diffHint(have, now))]);
   }
+  // the PDFs the page offers for download read exactly as the page shows them (a stale download cannot contradict it)
+  const ptt = pdftotext();
+  for (const it of ITEMS.filter((x) => x.pdf)) {
+    const f = join(PROOF_DIR, `${it.id}.pdf`);
+    for (const [id, mode] of [[it.id, []], ...(it.raw ? [[it.id + '.raw', ['-raw']]] : [])]) {
+      const have = existsSync(join(PROOF_DIR, `${id}.txt`)) ? readFileSync(join(PROOF_DIR, `${id}.txt`), 'utf8') : null;
+      const got = existsSync(f) ? tidy(run(ptt, [...mode, ...EXTRACT.pdf, f, '-'], { encoding: 'utf8' })) : null;
+      out.push([got != null && got === have, `the downloadable assets/proof/${it.id}.pdf gives exactly assets/proof/${id}.txt` + (got == null ? ' (missing)' : got === have ? '' : ': run node tools/proof-assets.mjs and commit assets/proof/' + diffHint(have || '', got))]);
+    }
+  }
   const m = manifest();
   for (const it of ITEMS.filter((x) => !x.docx)) out.push([!!m.images[it.id] && existsSync(join(PROOF_DIR, `${it.id}.webp`)), `assets/proof/${it.id}.webp exists and has its size in manifest.json`]);
   return out;

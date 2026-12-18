@@ -103,7 +103,7 @@ function figureHtml(s, p, id, proof, { eager = false, small = false } = {}) {
   const image = `<img src="/proof/${id}.webp" width="${img.width}" height="${img.height}" alt="${esc(f.alt)}"${eager ? '' : ' loading="lazy"'} decoding="async">`;
   const raw = existsSync(join(root, PROOF_DIR, id + '.raw.txt')) ? `\n<details><summary>${esc(L.raw)}</summary>\n${pre(id + '.raw', L.raw)}\n</details>` : '';
   if (small) return `<figure class="proof small" id="${id}">\n<figcaption>${esc(f.caption)}</figcaption>\n<div class="sheet">${image}</div>\n<details><summary>${esc(L.text)}</summary>\n${pre(id, L.read)}\n</details>\n</figure>`;
-  const pdf = existsSync(join(root, PROOF_DIR, id + '.pdf')) ? ` <a class="dl" href="/proof/${id}.pdf">${esc(L.pdf)}</a>` : '';
+  const pdf = existsSync(join(root, PROOF_DIR, id + '.pdf')) ? ` <a class="dl" href="/proof/${id}.pdf" aria-label="${esc(fill(L.pdfOf, { caption: f.caption }))}">${esc(L.pdf)}</a>` : '';
   return `<figure class="proof" id="${id}">\n<figcaption>${esc(f.caption)}${pdf}</figcaption>\n<div class="pair">\n<div><p class="label">${esc(L.seen)}</p><div class="sheet">${image}</div></div>\n<div><p class="label">${esc(L.read)}</p>${pre(id, L.read)}</div>\n</div>${raw}\n</figure>`;
 }
 
@@ -222,7 +222,7 @@ export function staticPageMarkdown(s, page, origin) {
     const f = p.figures[id], L = p.labels, img = proof.images[id];
     if (!img) return `**${f.caption}**: ${L.docx}\n\n${fence(proof.text(id))}`;
     const raw = existsSync(join(root, PROOF_DIR, id + '.raw.txt')) ? `\n\n${L.raw}:\n\n${fence(proof.text(id + '.raw'))}` : '';
-    const pdf = existsSync(join(root, PROOF_DIR, id + '.pdf')) ? ` ([${L.pdf}](${origin}/proof/${id}.pdf))` : '';
+    const pdf = existsSync(join(root, PROOF_DIR, id + '.pdf')) ? ` ([${fill(L.pdfOf, { caption: f.caption })}](${origin}/proof/${id}.pdf))` : '';
     return `**${f.caption}**${pdf}\n\n![${f.alt}](${origin}/proof/${id}.webp)\n\n${L.read}:\n\n${fence(proof.text(id))}${raw}`;
   };
   const section = (x) => [`## ${x.heading}`, ...(x.paragraphs || []).map(md), ...(x.figure && proof ? [fig(x.figure)] : []),

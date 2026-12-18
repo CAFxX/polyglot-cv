@@ -165,7 +165,7 @@
       if (now && !C.sameStamp(now, stamp) && !(keep && C.sameStamp(now, keep))) {
         if (keep) showConflict(now, true);
         else if (json === base && !conflict) adoptStored();
-        else showConflict(now);
+        else showConflict(now, !!conflict && !C.sameStamp(now, conflict)); // a newer save over an open notice: "again"
         return;
       }
       if (keep || !now || json !== base) {
@@ -188,7 +188,7 @@
     if (!now || C.sameStamp(now, stamp) || (conflict && C.sameStamp(now, conflict))) return;
     // the same revision as this tab's own save, by another tab: both saved at once and this tab's save was replaced
     const race = stamp && stamp.by === TAB && now.rev === stamp.rev;
-    if (race || conflict || dirty()) showConflict(now); else adoptStored();
+    if (race || conflict || dirty()) showConflict(now, !!conflict); else adoptStored(); // (an open notice: it changed again)
   }
   /** Shows the stored document (another tab's save) in place of this tab's. */
   function adoptStored() {
