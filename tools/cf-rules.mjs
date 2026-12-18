@@ -9,6 +9,7 @@
 //   node tools/cf-rules.mjs remove             rollback: delete only this repository's rules (others stay)
 //   node tools/cf-rules.mjs verify [origin]    check the live site: HTML by default, Markdown for Accept: text/markdown,
 //                                              Vary: Accept on both, separate ETags and revalidation per variant
+//   node tools/cf-rules.mjs pages siteDir      print the pages list for tools/cf-rules.json from a built site's sitemap
 //
 // Environment: CLOUDFLARE_API_TOKEN (Zone → Transform Rules: Edit and Account → Account Rulesets: Read, per Cloudflare's
 // docs; Zone → Zone: Read to look the zone up by name, or
@@ -25,8 +26,11 @@
 // - Response header transform rules (http_response_headers_transform) run last, after caching decisions, so `Vary`
 //   reaches browsers and other caches (and 304 responses) without changing how Cloudflare caches. The match uses
 //   raw.http.request.uri.path (the path before the rewrite), so it covers both variants of a page and nothing else.
-// - Free plan: 10 active Transform Rules; this adds one URL rewrite rule per page and one response header rule.
-//   No regular expressions (not on Free): `contains` and `in {…}` only.
+// - Free plan: 10 active Transform Rules, shared with the zone's other sites; this adds two, whatever the number of
+//   pages: one URL rewrite rule (a dynamic rewrite: `concat(http.request.uri.path, "index.md")`, the page's own path +
+//   index.md; concat() is available on every plan, developers.cloudflare.com ruleset-engine/rules-language/functions)
+//   matched by an exact set of paths (`in {…}`, the HTML pages of the sitemap, every one ending in "/"), and one
+//   response header rule. No regular expressions (not on Free): `contains` and `in {…}` only.
 import { readFileSync, existsSync, appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -39,31 +43,33 @@ export function loadConfig(file = join(dirname(fileURLToPath(import.meta.url)), 
   const host = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/, path = /^\/[A-Za-z0-9._~/-]*$/;
   if (!host.test(c.host) || !host.test(c.zone) || !(c.host === c.zone || c.host.endsWith('.' + c.zone))) throw new Error('cf-rules.json: host must be in zone');
   if (!/^[a-z0-9-]+-$/.test(c.refPrefix || '')) throw new Error('cf-rules.json: refPrefix must look like "name-"');
-  const pages = Object.entries(c.pages || {});
-  if (!pages.length) throw new Error('cf-rules.json: no pages');
-  for (const [p, md] of pages) if (!path.test(p) || !path.test(md) || !md.endsWith('.md') || p === md) throw new Error(`cf-rules.json: bad page ${p} → ${md}`);
+  if (!Array.isArray(c.pages) || !c.pages.length) throw new Error('cf-rules.json: no pages');
+  // each page's Markdown is <path>index.md (the dynamic rewrite), so every page is a directory path
+  for (const p of c.pages) if (typeof p !== 'string' || !path.test(p) || !p.endsWith('/') || p.includes('//')) throw new Error(`cf-rules.json: bad page ${p} (want a path ending in "/")`);
+  if (new Set(c.pages).size !== c.pages.length) throw new Error('cf-rules.json: a page is listed twice');
   return c;
 }
+/** The Markdown version of a page: written by tools/build-site.mjs, served for it by the rewrite. */
+export const mdOf = (p) => p + 'index.md';
 
 const str = (s) => JSON.stringify(s); // values are checked by loadConfig: no quotes or backslashes
-const slug = (p) => p === '/' ? 'root' : p.replace(/^\/|\/$/g, '').replace(/[^A-Za-z0-9]+/g, '-');
 
-/** The rules this repository owns, per phase (stable `ref`s, so rule ids survive updates). */
+/** The rules this repository owns, per phase (stable `ref`s, so rule ids survive updates): one of each. */
 export function buildRules(c) {
-  const pages = Object.entries(c.pages);
+  const set = `{${c.pages.map(str).join(' ')}}`;
   const accept = 'any(lower(http.request.headers["accept"][*])[*] contains "text/markdown")';
-  const rewrite = pages.map(([p, md]) => ({
-    ref: `${c.refPrefix}rewrite-${slug(p)}`,
-    description: `${c.refPrefix.slice(0, -1)}: ${c.host}${p} -> ${md} for Accept: text/markdown (Markdown for agents; managed by tools/cf-rules.mjs in the polyglot-cv repository)`,
-    expression: `(http.host eq ${str(c.host)} and http.request.uri.path eq ${str(p)} and http.request.method in {"GET" "HEAD"} and ${accept})`,
+  const rewrite = [{
+    ref: `${c.refPrefix}rewrite`,
+    description: `${c.refPrefix.slice(0, -1)}: ${c.host}<page> -> <page>index.md for Accept: text/markdown, on the ${c.pages.length} pages listed (Markdown for agents; managed by tools/cf-rules.mjs in the polyglot-cv repository)`,
+    expression: `(http.host eq ${str(c.host)} and http.request.uri.path in ${set} and http.request.method in {"GET" "HEAD"} and ${accept})`,
     action: 'rewrite',
-    action_parameters: { uri: { path: { value: md } } },
+    action_parameters: { uri: { path: { expression: 'concat(http.request.uri.path, "index.md")' } } },
     enabled: true,
-  }));
+  }];
   const headers = [{
     ref: `${c.refPrefix}vary-accept`,
     description: `${c.refPrefix.slice(0, -1)}: Vary: Accept on the pages of ${c.host} that also answer in Markdown (managed by tools/cf-rules.mjs in the polyglot-cv repository)`,
-    expression: `(http.host eq ${str(c.host)} and raw.http.request.uri.path in {${pages.map(([p]) => str(p)).join(' ')}})`,
+    expression: `(http.host eq ${str(c.host)} and raw.http.request.uri.path in ${set})`,
     action: 'rewrite',
     // add, not set: a Vary the response already has (Accept-Encoding) stays
     action_parameters: { headers: { Vary: { operation: 'add', value: 'Accept' } } },
@@ -97,19 +103,23 @@ export function mergeRules(existing, ours, prefix) {
   return out;
 }
 
-/** Checks the configured pages against a built site: every HTML page in the sitemap has its Markdown file. */
-export function checkSite(c, siteDir) {
+/** The HTML pages of a built site's sitemap (the list tools/cf-rules.json must hold, in the sitemap's order). */
+export function sitemapPages(c, siteDir) {
   const xml = readFileSync(join(siteDir, 'sitemap.xml'), 'utf8');
   const paths = [...xml.matchAll(/<loc>https:\/\/([^/<]+)(\/[^<]*)<\/loc>/g)].map((m) => {
     if (m[1] !== c.host) throw new Error(`sitemap URL on ${m[1]}, rules are for ${c.host}`);
     return m[2];
   });
-  const html = paths.filter((p) => /(?:\/|\.html?)$/.test(p));
-  const missing = html.filter((p) => !c.pages[p]);
-  if (missing.length) throw new Error('sitemap pages without a Markdown rule in tools/cf-rules.json: ' + missing.join(' '));
-  for (const [p, md] of Object.entries(c.pages)) {
+  return paths.filter((p) => /(?:\/|\.html?)$/.test(p));
+}
+/** Checks the configured pages against a built site: exactly the HTML pages of its sitemap, each with its Markdown file. */
+export function checkSite(c, siteDir) {
+  const html = sitemapPages(c, siteDir);
+  const missing = html.filter((p) => !c.pages.includes(p));
+  if (missing.length) throw new Error('sitemap pages missing from the pages of tools/cf-rules.json: ' + missing.join(' ') + ` (the list for it: node tools/cf-rules.mjs pages ${siteDir})`);
+  for (const p of c.pages) {
     if (!html.includes(p)) throw new Error(`tools/cf-rules.json page ${p} is not an HTML page of the sitemap`);
-    if (!existsSync(join(siteDir, md))) throw new Error(`the site has no ${md} for ${p}`);
+    if (!existsSync(join(siteDir, mdOf(p)))) throw new Error(`the site has no ${mdOf(p)} for ${p}`);
   }
   return html;
 }
@@ -218,7 +228,7 @@ export async function verify(origin, c, { fetchImpl = fetch, tries = 12, wait = 
   let last;
   for (let i = 1; i <= tries; i++) {
     const fails = [];
-    try { for (const [p, md] of Object.entries(c.pages)) fails.push(...await verifyPage(origin, p, md, fetchImpl, log)); }
+    try { for (const p of c.pages) fails.push(...await verifyPage(origin, p, mdOf(p), fetchImpl, log)); }
     catch (e) { fails.push(e.message); }
     if (!fails.length) return;
     last = fails;
@@ -274,6 +284,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const c = loadConfig();
     const token = process.env.CLOUDFLARE_API_TOKEN;
     let done;
+    if (cmd === 'pages') { // the pages list for tools/cf-rules.json, from a built site's sitemap
+      if (!arg) throw new Error('usage: node tools/cf-rules.mjs pages <siteDir>');
+      console.log(JSON.stringify(sitemapPages(c, arg), null, 2)); process.exit(0);
+    }
     if (cmd === 'verify') { await verify((arg || `https://${c.host}`).replace(/\/$/, ''), c); done = 'live site negotiates HTML/Markdown with Vary: Accept'; }
     else if (cmd === 'plan' || cmd === 'apply' || cmd === 'remove') {
       if (arg && cmd !== 'remove') console.log(`site ${arg}: HTML pages ${checkSite(c, arg).join(' ')} all have their Markdown`);
@@ -288,7 +302,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         if (cmd === 'plan') console.log(JSON.stringify(rep, null, 2));
         done = cmd === 'plan' ? 'Cloudflare accepted the rules (dry run); nothing changed' : 'rules applied';
       }
-    } else { console.error('usage: node tools/cf-rules.mjs plan|apply [siteDir] | remove | verify [origin]'); process.exit(2); }
+    } else { console.error('usage: node tools/cf-rules.mjs plan|apply [siteDir] | remove | verify [origin] | pages <siteDir>'); process.exit(2); }
     console.log(done); report(true, cmd, done);
   } catch (e) { console.error('FAIL ' + e.message); report(false, cmd, e.message); process.exit(1); }
 }

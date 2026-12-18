@@ -13,7 +13,8 @@ import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strings, syncSources, pageText, proofData, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, PAGES } from '../tools/site-pages.mjs';
+import { strings, syncSources, pageText, proofData, staticPaths, pageAt, formPage, layoutHref, cjkFontPath, ogImageFile, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, FORM_PAGES, PAGES } from '../tools/site-pages.mjs';
+import { loadConfig, checkSite } from '../tools/cf-rules.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -38,46 +39,56 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   const origin = new URL(locs[0]).origin;
   const pages = locs.filter((l) => /(?:\/|\.html?)$/.test(new URL(l).pathname));
-  const want = ['/', ...STATIC_PAGES.map((p) => PAGES[p])];
-  d(want.every((p) => pages.includes(origin + p)), `the sitemap lists the HTML pages ${want.join(' ')} (${pages.length} HTML pages)`);
+  const want = ['/', ...staticPaths().map(([, , u]) => u)];
+  d(want.length === pages.length && want.every((p) => pages.includes(origin + p)), `the sitemap lists the HTML pages ${want.join(' ')} (${pages.length} HTML pages)`);
+  let cf = null; try { cf = checkSite(loadConfig(), dir); } catch (e) { d(false, 'tools/cf-rules.json: ' + e.message); }
+  if (cf) d(true, `tools/cf-rules.json negotiates exactly the sitemap's ${cf.length} HTML pages, each with its <page>index.md`);
   const s = strings(DEFAULT_LANG);
   const snippet = token ? `<!-- Cloudflare Web Analytics --><script type='module' src='${BEACON_SRC}' data-cf-beacon='{"token": "${token}"}'></script><!-- End Cloudflare Web Analytics -->` : null;
-  const images = new Set();
+  const images = new Map(); // image URL → the pages that use it
   for (const loc of pages) {
-    const path = new URL(loc).pathname, f = fileOf(dir, path);
-    if (!existsSync(f)) { d(false, `${path}: no file`); continue; }
-    const html = readFileSync(f, 'utf8'), head = html.slice(0, html.indexOf('</head>'));
+    const path = new URL(loc).pathname, f = fileOf(dir, path), at = pageAt(path);
+    if (!existsSync(f) || !at) { d(false, `${path}: no file, or not a page of site-strings/`); continue; }
+    const ls = strings(at.lang), html = readFileSync(f, 'utf8'), head = html.slice(0, html.indexOf('</head>'));
     const miss = [];
     const want = (name, v, test = (x) => !!x && x.trim().length > 0) => { if (!test(v)) miss.push(`${name}=${JSON.stringify(v)}`); return v; };
     const title = want('title', attr(head, /<title>([^<]*)<\/title>/));
     const desc = want('description', metaN(head, 'description'));
+    want('html lang', attr(html, /^<!DOCTYPE html>\s*<html lang="([^"]+)"/i), (v) => v === at.lang);
     want('canonical', attr(head, /<link rel="canonical" href="([^"]*)">/), (v) => v === loc);
-    want('hreflang en', attr(head, /<link rel="alternate" hreflang="en" href="([^"]*)">/), (v) => v === loc);
+    // each page exists in one language: hreflang names it and x-default is itself, and nothing else
+    want(`hreflang ${at.lang}`, attr(head, new RegExp(`<link rel="alternate" hreflang="${at.lang}" href="([^"]*)">`)), (v) => v === loc);
     want('hreflang x-default', attr(head, /<link rel="alternate" hreflang="x-default" href="([^"]*)">/), (v) => v === loc);
+    want('hreflang count', (head.match(/ hreflang="/g) || []).length, (v) => v === 2);
+    want('og:locale', metaP(head, 'og:locale'), (v) => v === ls.locale);
     want('og:title', metaP(head, 'og:title')); want('og:description', metaP(head, 'og:description'), (v) => v === desc);
     want('og:url', metaP(head, 'og:url'), (v) => v === loc); want('og:type', metaP(head, 'og:type'), (v) => v === 'website');
     want('og:site_name', metaP(head, 'og:site_name'), (v) => v === s.name); want('og:locale', metaP(head, 'og:locale'), (v) => /^[a-z]{2,3}_[A-Z]{2}$/.test(v || ''));
     const img = want('og:image', metaP(head, 'og:image'), (v) => !!v && v.startsWith(origin + '/') && v.endsWith('.png'));
     want('og:image:width', metaP(head, 'og:image:width'), (v) => v === '1200'); want('og:image:height', metaP(head, 'og:image:height'), (v) => v === '630');
-    want('og:image:alt', metaP(head, 'og:image:alt'));
+    const altWant = at.page === 'app' ? s.ogImageAlt : ls.pages[at.page].ogImageAlt || ls.ogImageAlt;
+    want('og:image:alt', metaP(head, 'og:image:alt'), (v) => v === altWant && v.length > 30);
     want('twitter:card', metaN(head, 'twitter:card'), (v) => v === 'summary_large_image');
     want('twitter:title', metaN(head, 'twitter:title')); want('twitter:description', metaN(head, 'twitter:description'), (v) => v === desc);
-    want('twitter:image', metaN(head, 'twitter:image'), (v) => v === img); want('twitter:image:alt', metaN(head, 'twitter:image:alt'));
-    d(!miss.length, `${path}: title, description, canonical, hreflang, Open Graph and Twitter tags` + (miss.length ? ' — wrong or missing: ' + miss.join(', ') : ''));
-    if (img) images.add(img);
+    want('twitter:image', metaN(head, 'twitter:image'), (v) => v === img); want('twitter:image:alt', metaN(head, 'twitter:image:alt'), (v) => v === altWant);
+    d(!miss.length, `${path}: lang, title, description, canonical, hreflang, Open Graph and Twitter tags` + (miss.length ? ' — wrong or missing: ' + miss.join(', ') : ''));
+    if (img) images.set(img, (images.get(img) || []).concat(at.page));
     // the words come from the catalog
-    const t = pageText(s, path === '/' ? 'app' : path.replace(/^\/|\/$/g, ''));
-    d(title === t.title && desc === t.description && metaP(head, 'og:title') === t.ogTitle, `${path}: title and description are site-strings/${DEFAULT_LANG}.json's`);
+    const t = pageText(ls, at.page);
+    d(title === t.title && desc === t.description && metaP(head, 'og:title') === t.ogTitle, `${path}: title and description are site-strings/${at.lang}.json's`);
     const n = html.split('static.cloudflareinsights.com').length - 1;
     d(token ? n === 1 && html.includes(snippet) && html.indexOf(snippet) < html.indexOf('</head>') : n === 0, `${path}: ${token ? 'carries the Cloudflare Web Analytics snippet once, in the head' : 'no analytics (no token)'}`);
   }
-  // the image: one, on the site, a 1200×630 PNG, small
-  for (const u of images) {
+  // the images: on the site, 1200×630 PNGs, small; one shared by the app and the site's own pages, one per form page
+  for (const [u, used] of images) {
     const f = join(dir, new URL(u).pathname), b = existsSync(f) ? readFileSync(f) : null;
     const png = b && b.subarray(1, 4).toString() === 'PNG' && b.subarray(12, 16).toString() === 'IHDR';
-    d(png && b.readUInt32BE(16) === 1200 && b.readUInt32BE(20) === 630 && b.length < 300 * 1024, `og:image ${new URL(u).pathname} is a 1200×630 PNG on the site (${b ? Math.round(b.length / 1024) + ' KB' : 'missing'})`);
+    const src = readFileSync(join(root, ogImageFile(used[0])));
+    d(png && b.readUInt32BE(16) === 1200 && b.readUInt32BE(20) === 630 && b.length < 300 * 1024 && b.equals(src), `og:image ${new URL(u).pathname} (${used.join(', ')}) is ${ogImageFile(used[0])}, a 1200×630 PNG on the site (${b ? Math.round(b.length / 1024) + ' KB' : 'missing'})`);
   }
-  d(images.size === 1, 'every page shares the one link-preview image');
+  const shared = [...images.values()].find((x) => x.includes('app'));
+  d(images.size === FORM_PAGES.length + 1 && shared && STATIC_PAGES.every((x) => shared.includes(x)) && FORM_PAGES.every((x) => [...images.values()].some((v) => v.length === 1 && v[0] === x)),
+    `the app and the site's own pages share one link-preview image; each of the ${FORM_PAGES.length} form pages has its own`);
   // JSON-LD of the app page
   const app = readFileSync(join(dir, 'index.html'), 'utf8'), appHead = app.slice(0, app.indexOf('</head>'));
   let ld = null; try { ld = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/.exec(appHead)[1]); } catch (e) { /* reported below */ }
@@ -93,12 +104,42 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
   d(hdr.includes(`\n/polyglot-cv.html\n  Link: <${origin}/>; rel="canonical"\n`), '_headers: the single-file download names / as its canonical URL');
   d(!/Content-Security-Policy/i.test(hdr), '_headers sets no Content-Security-Policy (none to widen for the beacon)');
   // links to the static pages: from the app page's footer, from every static page's footer, from llms.txt
-  const llms = readFileSync(join(dir, 'llms.txt'), 'utf8');
-  for (const p of STATIC_PAGES) {
-    const u = PAGES[p], others = STATIC_PAGES.filter((x) => x !== p).map((x) => PAGES[x]);
-    d(new RegExp(`<footer class="site-foot">.*<a href="${u}">`).test(app), `${u} is linked from the app page's footer`);
-    d(others.every((o) => readFileSync(fileOf(dir, o), 'utf8').includes(`<a href="${u}">`)), `${u} is linked from the other static pages`);
+  const llms = readFileSync(join(dir, 'llms.txt'), 'utf8'), all = staticPaths().map(([, , u]) => u);
+  const foot = (html) => { const m = /<footer[^>]*>([\s\S]*?)<\/footer>/.exec(html); return m ? m[1] : ''; };
+  for (const u of all) {
+    const others = all.filter((x) => x !== u), a = new RegExp(`<a href="${u}"[ >]`);
+    d(a.test(foot(app)), `${u} is linked from the app page's footer`);
+    d(others.every((o) => a.test(foot(readFileSync(fileOf(dir, o), 'utf8')))), `${u} is linked from the footer of every other static page`);
     d(llms.includes(`](${u.slice(1)})`), `${u} is linked from llms.txt`);
+  }
+  d(/<nav aria-labelledby="site-forms"><span class="foot-h" id="site-forms">Forms:<\/span>/.test(app), 'the app page\'s footer lists the form pages under "Forms"');
+  // every link on the static pages that stays on the site reaches a file of the site (and its #anchor)
+  const broken = [];
+  for (const u of all) {
+    const html = readFileSync(fileOf(dir, u), 'utf8');
+    for (const [, href] of html.matchAll(/<a [^>]*href="(\/[^"]*)"/g)) {
+      const x = new URL(href.replace(/&amp;/g, '&'), origin), f = fileOf(dir, x.pathname);
+      if (!existsSync(f)) { broken.push(`${u} → ${href}`); continue; }
+      if (x.hash && !readFileSync(f, 'utf8').includes(` id="${x.hash.slice(1)}"`)) broken.push(`${u} → ${href} (no such anchor)`);
+    }
+  }
+  d(!broken.length, 'every link of the static pages to the site reaches a page (and its anchor)' + (broken.length ? ': ' + broken.join(', ') : ''));
+  // the form pages: their buttons open the app ready for their layout; cross-links; CJK fonts from the site's own mirror
+  const layoutIds = new Set(['default', ...readdirSync(join(root, 'js', 'layouts')).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3))]);
+  for (const id of FORM_PAGES) {
+    const f = formPage(id), html = readFileSync(fileOf(dir, f.path), 'utf8'), md = readFileSync(join(dir, f.path, 'index.md'), 'utf8');
+    const href = layoutHref(f.lang, f.layout), n = html.split(`href="${esc(href)}"`).length - 1;
+    d(layoutIds.has(f.layout) && n >= 2 && md.includes(`](${origin}${href})`), `${f.path}: its button (${n}×, and in its Markdown) opens the app ready for the ${f.layout} layout (${href})`);
+    d(!f.p.faq || (f.p.faq.every((x) => html.includes(`<h3>${esc(x.q)}</h3>`) && md.includes(`### ${x.q}`)) && !/FAQPage/.test(html)), `${f.path}: ${f.p.faq ? f.p.faq.length + ' questions as headings' : 'no FAQ'} (no FAQ rich-result markup)`);
+  }
+  const link = (from, to) => readFileSync(fileOf(dir, from), 'utf8').match(new RegExp(`<main[\\s\\S]*<a href="${to}[#"]`));
+  d(link('/ja/rirekisho/', '/ja/shokumu-keirekisho/') && link('/ja/shokumu-keirekisho/', '/ja/rirekisho/'), '/ja/rirekisho/ and /ja/shokumu-keirekisho/ link to each other in their text');
+  d(FORM_PAGES.every((id) => link(formPage(id).path, '/proof/')) && ['/us-federal-resume/', '/europass-cv/'].every((u) => link(u, '/ats-friendly-resume/')), 'every form page links to /proof/ in its text; the English ones also to /ats-friendly-resume/');
+  const fonts = { ja: 'jp', ko: 'kr' }, mirror = existsSync(join(dir, 'fonts', 'mirror'));
+  for (const u of all) {
+    const html = readFileSync(fileOf(dir, u), 'utf8'), urls = [...html.matchAll(/@font-face\{[^}]*\}/g)].map((m) => (/url\("([^"]+)"\)/.exec(m[0]) || [])[1]);
+    const okUrls = Object.values(fonts).every((k) => urls.includes(cjkFontPath(k))) && urls.every((x) => x && x.startsWith('/fonts/mirror/') && (!mirror || existsSync(join(dir, x))));
+    d(okUrls && !/fonts\.(googleapis|gstatic)\.com|cdn\.jsdelivr|unpkg\.com/.test(html), `${u}: CJK text falls back to the site's own Noto Sans JP / KR (${mirror ? 'present in' : 'paths of'} the font mirror), never a third-party font host`);
   }
   d(readFileSync(join(dir, 'ats-friendly-resume', 'index.html'), 'utf8').includes('<a href="/proof/">'), '/ats-friendly-resume/ links to /proof/ in its text');
   // the proof page shows the committed evidence: every image (with its size, alt text, lazy below the fold) and text
@@ -147,15 +188,20 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       const r = await p.evaluate(() => ({ h1: document.querySelector('h1') && document.querySelector('h1').innerText, h2: [...document.querySelectorAll('h2')].map((x) => x.innerText), text: document.body.innerText, home: !!document.querySelector('a[href="/"]'), visible: document.querySelector('main').getBoundingClientRect().height }));
       d(r.h1 === s.heading && JSON.stringify(r.h2) === JSON.stringify(s.sections.map((x) => x.heading)) && r.home && r.visible > 200, 'the privacy page renders without JavaScript: heading, every section, a link to the app');
       d(/local storage/.test(r.text) && /Cloudflare Web Analytics/.test(r.text) && /no cookies/i.test(r.text) && /offline/.test(r.text) && /Network/.test(r.text), 'it says where the CV is kept, what the analytics collect, and how to check');
-      for (const page of STATIC_PAGES.filter((x) => x !== 'privacy')) {
-        const sp = strings(DEFAULT_LANG).pages[page];
-        await p.goto(origin + PAGES[page]);
-        const q = await p.evaluate(() => ({ h1: document.querySelector('h1').innerText, h2: [...document.querySelectorAll('h2')].map((x) => x.innerText), heads: [...document.querySelectorAll('h1,h2,h3,h4')].map((x) => +x.tagName[1]), home: !!document.querySelector('a[href="/"]'), width: document.documentElement.scrollWidth, imgs: [...document.images].map((i) => ({ ok: i.complete && i.naturalWidth > 0, alt: i.alt })), pres: [...document.querySelectorAll('pre')].map((x) => x.tabIndex) }));
-        d(q.h1 === sp.heading && JSON.stringify(q.h2) === JSON.stringify(sp.sections.map((x) => x.heading)) && q.home && q.heads[0] === 1 && q.heads.every((h, i) => !i || h <= q.heads[i - 1] + 1), `${PAGES[page]} renders without JavaScript: one h1, every section's h2 in order, a link to the app`);
-        d(q.imgs.every((i) => i.ok && i.alt.length > 20) && q.pres.every((t) => t === 0), `${PAGES[page]}: ${q.imgs.length} images load and have alt text; extracted text is keyboard-scrollable`);
+      for (const [lang, page, u] of staticPaths().filter(([, x]) => x !== 'privacy')) {
+        const ls = strings(lang), sp = ls.pages[page];
+        await p.goto(origin + u);
+        const q = await p.evaluate(() => ({ lang: document.documentElement.lang, h1: document.querySelector('h1').innerText, h2: [...document.querySelectorAll('main h2')].map((x) => x.innerText), heads: [...document.querySelectorAll('h1,h2,h3,h4')].map((x) => +x.tagName[1]), home: !!document.querySelector('a[href="/"]'), width: document.documentElement.scrollWidth, imgs: [...document.images].map((i) => ({ ok: i.complete && i.naturalWidth > 0, alt: i.alt })), pres: [...document.querySelectorAll('pre')].map((x) => x.tabIndex),
+          font: getComputedStyle(document.body).fontFamily, foot: [...document.querySelectorAll('footer a[lang], footer span[lang]')].map((x) => [x.lang, getComputedStyle(x).fontFamily]) }));
+        const h2 = sp.sections.map((x) => x.heading).concat(sp.faq && sp.faq.length ? [ls.nav.faq] : []);
+        d(q.lang === lang && q.h1 === sp.heading && JSON.stringify(q.h2) === JSON.stringify(h2) && q.home && q.heads[0] === 1 && q.heads.every((h, i) => !i || h <= q.heads[i - 1] + 1), `${u} renders without JavaScript (lang ${q.lang}): one h1, every section's h2 in order${sp.faq ? ', the questions' : ''}, a link to the app`);
+        d(q.imgs.every((i) => i.ok && i.alt.length > 20) && q.pres.every((t) => t === 0), `${u}: ${q.imgs.length} images load and have alt text; extracted text is keyboard-scrollable`);
+        // Japanese and Korean text: the reader's CJK fonts, then the site's own Noto Sans JP / KR (Korean first for Korean)
+        const jp = q.font.indexOf('PCV JP'), kr = q.font.indexOf('PCV KR');
+        d(jp > 0 && kr > 0 && (lang === 'ko' ? kr < jp : jp < kr) && q.foot.every(([l, ff]) => l !== 'ko' || ff.indexOf('PCV KR') < ff.indexOf('PCV JP')), `${u}: CJK fonts in the font stack (${lang === 'ko' ? 'Korean' : 'Japanese'} first; Korean first for the Korean link in the footer)`);
         await p.setViewportSize({ width: 360, height: 740 }); await p.reload();
         const w = await p.evaluate(() => document.documentElement.scrollWidth);
-        d(w <= 360, `${PAGES[page]}: no sideways scrolling on a 360 px wide phone (${w} px)`);
+        d(w <= 360, `${u}: no sideways scrolling on a 360 px wide phone (${w} px)`);
         await p.setViewportSize({ width: 1280, height: 720 });
       }
       await ctx.close();
@@ -182,6 +228,7 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       await p.evaluate(() => navigator.serviceWorker.ready);
       await p.reload(); await up(); // now controlled by the service worker
       await p.goto(origin + '/privacy/');
+      await p.goto(origin + '/ja/rirekisho/');
       await p.goto(origin + '/proof/'); await p.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
       await p.goto(origin + '/'); await up();
       await p.waitForTimeout(500);
