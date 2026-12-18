@@ -13,7 +13,10 @@
 //                                              and pdftoppm, Python 3 with Pillow and docx2txt; network for any font
 //                                              the national samples need, fetched with curl, cached in .cache/og-fonts)
 //        node tools/proof-assets.mjs --check   regenerate the text only and compare it with the committed text: fails
-//                                              when the page would no longer show what the app produces (CI, test job)
+//                                              when the page would no longer show what the app produces (CI, test job).
+//                                              The template is not the app's: its text is read from the committed
+//                                              template.pdf (Chromium prints it with slightly different glyph positions
+//                                              on different machines, which changes how pdftotext spaces some words)
 // pdftotext's output differs between poppler versions: the one named in manifest.json is used (the PDFTOTEXT or
 // PDFTOTEXT_ALT environment variable, or pdftotext on the PATH, whichever reports that version).
 import { createRequire } from 'node:module';
@@ -113,10 +116,10 @@ ${b.phone ? `<div>${icon(ICON.phone)}<span>${esc(b.phone)}</span></div>` : ''}${
 }
 
 /** Builds every item; returns { files: { name → Buffer|string }, texts: { id → text }, versions }. */
-export async function build({ images = true } = {}) {
+export async function build({ images = true, committedTemplate = false } = {}) {
   const ptt = pdftotext();
   const docx2txtVersion = run('python3', ['-I', '-c', 'import importlib.metadata as m; print(m.version("docx2txt"))'], { encoding: 'utf8' }).trim();
-  let chromiumVersion;
+  let chromiumVersion, sample;
   const tmp = mkdtempSync(join(tmpdir(), 'pcv-proof-'));
   const cache = join(root, '.cache', 'og-fonts'); mkdirSync(cache, { recursive: true });
   const browser = await chromium.launch();
@@ -132,10 +135,15 @@ export async function build({ images = true } = {}) {
     const app = await ctx.newPage();
     await app.goto('file://' + join(root, 'index.html'));
     await app.waitForFunction(() => window.PCV && window.PCV.app);
+    sample = await app.evaluate(() => window.PCV.model.sample('en'));
     const fonts = JSON.parse(readFileSync(join(root, 'js', 'fonts.js'), 'utf8').match(/PCV\.FONTS = (\{.*\});/s)[1]);
     for (const it of ITEMS) {
       const ext = it.docx ? 'docx' : 'pdf', file = join(tmp, `${it.id}.${ext}`);
-      if (it.template) {
+      if (it.template && committedTemplate) {
+        // Chromium's glyph positions vary a little between machines, enough to change how pdftotext spaces letter-spaced
+        // text: the check reads the committed template PDF (the one the page offers), not a new print of it
+        writeFileSync(file, readFileSync(join(PROOF_DIR, 'template.pdf')));
+      } else if (it.template) {
         const m = await app.evaluate(() => window.PCV.model.sample('en'));
         const p = await browser.newPage();
         await p.setContent(templateHtml(m, fonts)); await p.evaluate(() => document.fonts.ready);
@@ -176,14 +184,17 @@ export async function build({ images = true } = {}) {
     chromium: `Chromium ${chromiumVersion} (Playwright's page.pdf())`,
   };
   const commands = { pdftotext: ['pdftotext', ...EXTRACT.pdf, 'file.pdf', '-'].join(' '), docx2txt: 'python3 -c "import docx2txt; print(docx2txt.process(\'file.docx\'))"' };
-  return { files, texts, sizes, versions, commands };
+  return { files, texts, sizes, versions, commands, sample };
 }
 
 export const manifest = () => JSON.parse(readFileSync(join(PROOF_DIR, 'manifest.json'), 'utf8'));
 
 /** Regenerates the text and compares it with the committed files → [[ok, message]]. */
 export async function check() {
-  const out = [], { texts } = await build({ images: false });
+  const out = [], { texts, sample } = await build({ images: false, committedTemplate: true });
+  const values = [sample.basics.name, sample.basics.email, ...sample.work.map((w) => w.position), ...sample.education.map((e) => e.institution)];
+  const flat = (t) => t.replace(/\s+/g, ' ');
+  out.push([values.every((v) => flat(texts.template).includes(v)), 'the committed template.pdf holds the current English sample (name, email, every job title and school)']);
   for (const it of ITEMS) for (const id of it.raw ? [it.id, it.id + '.raw'] : [it.id]) {
     const f = join(PROOF_DIR, `${id}.txt`), have = existsSync(f) ? readFileSync(f, 'utf8') : null, now = texts[id];
     out.push([have === now, `assets/proof/${id}.txt is what ${it.docx ? 'docx2txt' : id.endsWith('.raw') ? 'pdftotext -raw' : 'pdftotext'} reads from ${it.template ? 'the comparison template' : `the app's ${it.sample}/${it.layout} ${it.docx ? 'DOCX' : 'PDF'}`} today` + (have === now ? '' : have == null ? ' (missing)' : ' — it changed: run node tools/proof-assets.mjs and commit assets/proof/' + diffHint(have, now))]);
