@@ -455,7 +455,7 @@ G('pdf-extract', async () => {
       en: [2, 2, 2, 2, 2, 4], ar: [1, 1, 1, 1, 2, 2], ja: [1, 1, 2, 1, 2, 4], ko: [1, 1, 2, 1, 2, 3], de: [1, 1, 2, 1, 2, 2], us: [1, 1, 2, 2, 2, 3], all: [2, 2, 2, 2, 2, 5] };
     // Known defects awaiting a decision (the Korean form's narrow 직급 cell): listed so that they stay visible; each must
     // still occur (a fixed one fails until it is removed from here)
-    const PENDING = { pages: { 'de-kr-standard': 3 }, cuts: { 'us-kr-standard': ['Adminis'], 'de-kr-standard': ['Projektl', 'Consult'] } };
+    const PENDING = { pages: {}, cuts: {} }; // e.g. { pages: { 'de-kr-standard': 3 }, cuts: { 'us-kr-standard': ['Adminis'] } }
     const pendingSeen = new Set();
     for (const sample of ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all']) for (const lay of ALL) {
       const r = await page.evaluate(async ({ sample, lay, ex, rn, at }) => {
@@ -498,7 +498,7 @@ G('pdf-extract', async () => {
       writeFileSync(f, Buffer.from(r));
       for (const { id, text, error } of await X.readPdf(f, t, { page })) {
         const x = (text || '').replace(/[ \t]+/g, ' ');
-        const lost = xs.spare(id, 'values', { sample: 'ko', layout: 'kr-standard' }, ['홍 길 동', 'A B C'].filter((v) => !x.includes(v)).map((v) => `work: missing: “${v}”`));
+        const lost = xs.spare(id, 'values', { sample: 'ko-spaces', layout: 'kr-standard' }, ['홍 길 동', 'A B C'].filter((v) => !x.includes(v)).map((v) => `work: missing: “${v}”`));
         check(error == null && !lost.length, `kr-standard: ${id}: the person's "홍 길 동" and "A B C" keep their spaces` + (lost.length ? ' — ' + lost.join(' | ') : error ? ': ' + error : ''));
       }
     }

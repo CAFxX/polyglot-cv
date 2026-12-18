@@ -26,8 +26,8 @@ const MINER_RANGE = 'import sys\nfrom pdfminer.high_level import extract_text\ns
  *  (checkText), 'order' (checkEntries), 'clean' (checkClean). A problem is spared only when a row matches its reader,
  *  document, check and text; every other reading of every sample in every layout is held to every check. The rows are
  *  exact: a row that spares nothing in a run, or that names a document on which its check passes, fails the run
- *  (Exemptions.done), unless the row lists the document in mayPass (a reading seen to pass in some runs and fail in
- *  others: the Korean sample in pdfminer.six, whose grouping of that grid flips between runs). Listed in README.md (Tests) too; the ATS page (site-strings/en.json) says the same. */
+ *  (Exemptions.done), unless the row lists the document in mayPass (a reading that passes there for some of the row's
+ *  readers and fails for others). Listed in README.md (Tests) too; the ATS page (site-strings/en.json) says the same. */
 const docs = (layouts, samples) => layouts.flatMap((l) => samples.map((s) => `${s}-${l}`));
 const LTR = ['en', 'ja', 'ko', 'de', 'us', 'all'], ALL_SAMPLES = ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all'], FORMS = ['jp-rirekisho', 'jp-shokumu', 'kr-standard'];
 const RTL_LAYOUTS = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
@@ -41,16 +41,12 @@ export const EXEMPT = [
     reason: 'pdfminer.six does no bidi reordering: right-to-left text comes out in visual order, backwards' },
   { id: 'pdfminer-rtl-labels', readers: /^pdfminer/, docs: ['ar-default'], checks: { clean: /letter-spaced label/ },
     reason: 'the same: the letter-spaced Arabic section headings come out backwards' },
-  { id: 'pdfminer-columns', readers: /^pdfminer/, docs: docs(['de-lebenslauf', 'jp-rirekisho', 'kr-standard'], LTR), checks: { values: /./ }, mayPass: ['ko-kr-standard'],
-    reason: "pdfminer.six's layout analysis groups the cells of a form's column into one text box (the Lebenslauf's date and label column, the 履歴書's year and month columns, the Korean form's grid): a column is read apart from its rows" },
-  { id: 'pdfminer-columns-order', readers: /^pdfminer/, docs: [...docs(['de-lebenslauf'], ['ja', 'ko', 'us']), ...docs(['jp-rirekisho'], LTR), ...docs(['jp-shokumu'], ['de', 'ko']), ...docs(['kr-standard'], LTR)], checks: { order: /./ },
-    reason: "the same column grouping puts some entries' dates or titles after the next entry (the Lebenslauf, the 履歴書, the 職務経歴書's 期間 column, the Korean form's grid)" },
-  { id: 'kr-grid', readers: DEFAULT_MODE, docs: docs(['kr-standard'], LTR), checks: { values: /^(?!.*Systems Administrator)/ },
-    reason: "the Korean form keeps the government form's grid: pdftotext's default mode reads its career table column by column (all companies, then all duties, positions, periods) and runs together the lines of neighbouring cells that share a baseline (the cells are only 6.8 pt apart); it also drops a hyphen that ends a line in a narrow cell (IT-/Projektleiter). In stored order (-raw), PDF.js, the tags, python-docx, docx2txt, mammoth and LibreOffice it reads row by row" },
-  { id: 'kr-grid-order', readers: DEFAULT_MODE, docs: docs(['kr-standard'], ['en', 'ja', 'de']), checks: { order: /./ },
-    reason: 'the same: entries of the career table come out of order' },
-  { id: 'kr-cut-pending', readers: DEFAULT_MODE, docs: ['us-kr-standard'], checks: { values: /Systems Administrator/ },
-    reason: 'OUR defect, pending a decision on the 직급 cell: "Administrator" is cut in two there without a hyphen (see the cut-word check); listed so that it stays visible' },
+  { id: 'pdfminer-columns', readers: /^pdfminer/, docs: docs(['de-lebenslauf', 'jp-rirekisho'], LTR), checks: { values: /./ },
+    reason: "pdfminer.six's layout analysis groups the cells of a form's column into one text box (the Lebenslauf's date and label column, the 履歴書's year and month columns): a column is read apart from its rows" },
+  { id: 'pdfminer-columns-order', readers: /^pdfminer/, docs: [...docs(['de-lebenslauf'], ['ja', 'ko', 'us']), ...docs(['jp-rirekisho'], LTR), ...docs(['jp-shokumu'], ['de', 'ko'])], checks: { order: /./ },
+    reason: "the same column grouping puts some entries' dates or titles after the next entry (the Lebenslauf, the 履歴書, the 職務経歴書's 期間 column)" },
+  { id: 'kr-head', readers: /^(pdftotext(?! .*-raw$).*|pdfminer.*)$/, docs: ['ko-kr-standard', 'us-kr-standard', 'all-kr-standard'], checks: { values: /^the name is not at the start/ }, mayPass: ['all-kr-standard'],
+    reason: "the Korean form opens with its 구분 / 지원직무 row (the kind of application and the position applied for) above the name: tools that read by position read that row first, a long position past the test's 40 characters. Stored order (-raw), PDF.js and the tags read the name first" },
   { id: 'shokumu-rtl', readers: DEFAULT_MODE, docs: ['ar-jp-shokumu'], checks: { values: /date missing/, order: /./ },
     reason: "an Arabic CV on the 職務経歴書: pdftotext's default mode reads its right-aligned text and the 期間 column side by side and moves the range's wave dash" },
   { id: 'labels-rtl', readers: /^(pdftotext.* -raw|pdfminer.*)$/, docs: ['jp-rirekisho-rtl-case', 'us-federal-rtl-case'], checks: { labels: /missing: “[\u0600-\u06ff]/ },

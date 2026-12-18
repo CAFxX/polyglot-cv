@@ -49,7 +49,7 @@
   const texts = () => flat(T_);
 
   async function render(ctx) {
-    const { m, b, s, INK, MUTED, mm, st, M, U, tag } = ctx;
+    const { T, m, b, s, INK, MUTED, mm, st, M, U, tag } = ctx;
     // Structure: H1 응시원서[이력서 포함] (and 자기소개서), H2 □ parts, H3 numbered items; every ruled block a Table whose
     // columns are every cell edge of its rows (ColSpan), the shaded label column a TH over all rows (RowSpan), header rows
     // TH (Scope Column), label cells in a row TH (Scope Row); a block continued on the next page repeats its header and
@@ -100,27 +100,67 @@
     /** Lines of a table cell, as readable as the cell allows: lines break where Unicode allows (UAX #14: between words,
      *  after a hyphen as in "IT-" / "Projektleiter", between Korean syllables as the form does); a word of a spaced script
      *  still wider than its cell (an English or German title in the narrow 직급 column) is set a little smaller, down to
-     *  8 pt or 80 % of the cell's size, whichever is larger; only a word wider than that is cut in two, at its full size.
-     *  Text in scripts written without spaces (Chinese, Japanese, Thai, Lao, Khmer, Myanmar, Tibetan, Korean) is left as
-     *  it is. */
+     *  75 %, then hyphenated (a visible hyphen, between syllables where it can: "Admi-nistra-tor"). Text in scripts
+     *  written without spaces (Chinese, Japanese, Thai, Lao, Khmer, Myanmar, Tibetan, Korean) is left as it is.
+     *  → lines, with .hyphenated when a word was hyphenated (that cell's text is then read from a reading line, see row). */
     const UNSPACED = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+    const VOWEL = /[aeiouyäöüàâéèêëîïôûùáíóúåæø]/i;
+    /** A word too wide for `w`: pieces that fit with a hyphen, each break as late as it fits and, among the last three
+     *  places that fit, between a vowel and a consonant that starts a syllable (V-CV) when there is one. */
+    const hyphenate = (word, style, w) => {
+      const width = (t) => (layOne(t, style, 1e4)[0] || { width: 0 }).width, ch = Array.from(word), out = [];
+      let i = 0;
+      while (i < ch.length) {
+        if (width(ch.slice(i).join('')) <= w) { out.push(ch.slice(i).join('')); break; }
+        let j = i + 1; while (j < ch.length - 1 && width(ch.slice(i, j + 1).join('') + '-') <= w) j++;
+        let cut = j; for (let k = j; k > Math.max(i + 1, j - 3); k--) if (VOWEL.test(ch[k - 1]) && !VOWEL.test(ch[k]) && k + 1 < ch.length && VOWEL.test(ch[k + 1])) { cut = k; break; }
+        if (cut - i < 2 || ch.length - cut < 2) cut = Math.max(i + 1, j);
+        out.push(ch.slice(i, cut).join('') + '-'); i = cut;
+      }
+      return out.join('');
+    };
     const cellLay = (text, style, w, form) => {
       let k = 1, ls = lay(text, style, w, 1, form);
-      if (!text || UNSPACED.test(text)) return ls;
-      const floor = Math.max(8, style.size * 0.8) / style.size;
-      while (ls.some((l) => l.cut) && k - 0.05 >= floor - 1e-9) { k -= 0.05; ls = lay(text, style, w, k, form); }
-      return ls.some((l) => l.cut) ? lay(text, style, w, 1, form) : ls;
+      if (!text || UNSPACED.test(text) || !ls.some((l) => l.cut)) return ls;
+      while (ls.some((l) => l.cut) && k > 0.76) { k -= 0.05; ls = lay(text, style, w, k, form); }
+      if (!ls.some((l) => l.cut)) return ls;
+      const fit = String(text).replace(/\S+/g, (wd) => (width1(wd, style) > w ? hyphenate(wd, style, w) : wd));
+      return Object.assign(lay(fit, style, w, 1, form), { hyphenated: true });
     };
+    const width1 = (t, style) => (layOne(t, style, 1e4)[0] || { width: 0 }).width;
     /** cells: [{ w (HWP units), text, label (bold, shaded, centred), head (centred), align, small, tel (a phone number in the
-     *  text: a tel: link) }]; min height in HWP units. */
-    const row = (cells, min = 2040) => {
+     *  text: a tel: link) }]; min height in HWP units. o.reading: the row is drawn for the eye only (artifact outlines),
+     *  and read from one invisible line: each cell's text, whole, in order (company, duty, position, period), as that
+     *  cell's content in the structure. The career and certificate tables, whose cells extractors that guess the order from the
+     *  page read column by column, and any row in which a word had to be hyphenated, are drawn so. */
+    const row = (cells, min = 2040, o = {}) => {
       const ls = cells.map((c) => { const sty = c.label ? LBL : c.small ? SMALL : VAL; return cellLay(c.text, c.tel ? U.telStyle(sty, c.tel) : sty, c.w * K - 2 * PX, c.label || c.head); });
-      return { cells, ls, h: Math.max(min * K, ...ls.map((l) => sum(l.map((x) => ({ h: x.height }))) + 2 * PY)) };
+      return { cells, ls, reading: !!(o.reading || ls.some((l) => l.hyphenated)), h: Math.max(min * K, ...ls.map((l) => sum(l.map((x) => ({ h: x.height }))) + 2 * PY)) };
     };
     const head = (cols, labels, min = 2040) => Object.assign(row(cols.map((w, i) => ({ w, text: labels[i], head: true })), min), { header: true });
+    /** A row's text for readers: one invisible line (text render mode 3, the embedded fonts) along the row's top, each
+     *  cell's text whole (line breaks and hyphens of the visible cell gone), separated by a space, as that cell's content
+     *  (TD / TH with its MCIDs); set small enough to fit the row, never wrapped. Readers and the structure get each cell
+     *  once, in order; the eye gets the cells drawn as artifacts. */
+    const readingLine = (pg, cells, x0, x1, top) => {
+      const parts = cells.map(([, , c]) => String(c.text || '').replace(/\s+/g, ' ').trim()); // (an empty cell: nothing)
+      const style = (size) => Object.assign({}, VAL, { size, invisible: true });
+      const lineOf = (t, size) => T.layout([Object.assign({ text: t }, style(size))], 1e5, { dir: 'ltr', protrude: false }).lines[0];
+      // cells parted by a gap of a third of an em (extractors put a space there, as between words)
+      const natural = parts.reduce((a, t) => a + (t ? (lineOf(t, VAL.size) || { width: 0 }).width + VAL.size / 3 : 0), 0);
+      const size = Math.min(VAL.size, VAL.size * (x1 - x0) / Math.max(natural, 1));
+      let x = x0;
+      cells.forEach(([type, attrs], i) => {
+        const l = parts[i] ? lineOf(parts[i], size) : null;
+        if (!l) { tag.el(type, attrs, () => {}); return; }
+        tag.el(type, attrs, () => T.drawLine(pg, l, top, { x0: x, x1: x + l.width }, 'start', 'ltr'));
+        x += l.width + size / 3;
+      });
+    };
     /** o: { spans (ColSpan per cell), repeat (a header drawn again: artifact, no cells), first (cells drawn before the
      *  row's own: the block's label) } */
     const drawRow = (pg, r, x, top, o = {}) => {
+      const cellsRead = [];
       const cells = () => {
         if (o.first) o.first();
         let xx = x;
@@ -131,10 +171,12 @@
           const span = o.spans && o.spans[i] > 1 ? { ColSpan: o.spans[i] } : {};
           const th = c.label || c.head, attrs = th ? Object.assign({ A: Object.assign({ O: 'Table', Scope: r.header ? 'Column' : 'Row' }, span) }, KO) : Object.keys(span).length ? { A: Object.assign({ O: 'Table' }, span) } : null;
           const drawCell = () => ctx.drawLines(pg, ls, top - (c.top ? PY : (r.h - lh) / 2), { x0: xx + PX, x1: xx + w - PX }, al);
-          if (o.repeat || o.plain) drawCell(); else tag.el(th ? 'TH' : 'TD', attrs, drawCell);
+          if (r.reading && !o.repeat) { tag.artifact(drawCell); cellsRead.push([th ? 'TH' : 'TD', attrs, c]); }
+          else if (o.repeat || o.plain) drawCell(); else tag.el(th ? 'TH' : 'TD', attrs, drawCell);
           if (i) ctx.line(pg, xx, top, xx, top - r.h, { width: THIN });
           xx += w;
         });
+        if (cellsRead.length) readingLine(pg, cellsRead, x + PX, xx - PX, top - PY);
       };
       if (o.repeat) tag.pagination(cells); else if (o.plain) tag.el(o.plain, KO, cells); else tag.el('TR', null, cells);
     };
@@ -231,10 +273,10 @@
     gap(807);
     const wc = [10145, 9013, 4378, 12799];
     place(block(T_.career, 6018, [head(wc, [T_.company, T_.duty, T_.rank, T_.period], 1757)], padRows(work.map((w) => row([
-      { w: wc[0], text: w.name }, { w: wc[1], text: w.summary || w.department }, { w: wc[2], text: w.position, align: 'center' }, { w: wc[3], text: span(ym, w.startDate, w.endDate), align: 'center', small: true }], 1907)), 2, () => row([{ w: wc[0] }, { w: wc[1] }, { w: wc[2] }, { w: wc[3], text: `${T_.y}   ${T_.m} ${T_.tilde}    ${T_.y}   ${T_.m}`, align: 'center', small: true }], 1907))));
+      { w: wc[0], text: w.name }, { w: wc[1], text: w.summary || w.department }, { w: wc[2], text: w.position, align: 'center' }, { w: wc[3], text: span(ym, w.startDate, w.endDate), align: 'center', small: true }], 1907, { reading: true })), 2, () => row([{ w: wc[0] }, { w: wc[1] }, { w: wc[2] }, { w: wc[3], text: `${T_.y}   ${T_.m} ${T_.tilde}    ${T_.y}   ${T_.m}`, align: 'center', small: true }], 1907))));
     const cc = [10145, 9013, 8730, 8447];
     place(block(T_.cert, 6018, [head(cc, [T_.certName, T_.certNo, T_.issuer, T_.certDate])], padRows(certs.map((c) => row([
-      { w: cc[0], text: c.name }, { w: cc[1], text: c.number, align: 'center' }, { w: cc[2], text: c.issuer, align: 'center' }, { w: cc[3], text: dot(c.date), align: 'center' }])), 2, () => row(cc.map((w) => ({ w }))))));
+      { w: cc[0], text: c.name }, { w: cc[1], text: c.number, align: 'center' }, { w: cc[2], text: c.issuer, align: 'center' }, { w: cc[3], text: dot(c.date), align: 'center' }], 2040, { reading: true })), 2, () => row(cc.map((w) => ({ w }))))));
     if (!blind) {
       const ec = [10145, 9013, 17177];
       place(block(T_.edu, 6018, [head(ec, [T_.eduLevel, T_.major, T_.eduStatus], 2323)], Object.entries(T_.levels).map(([k, name]) => {

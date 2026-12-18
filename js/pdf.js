@@ -433,7 +433,7 @@
           const st = styleOf(i);
           const text = cps.slice(i, j).join('');
           const sh = this.shape(fonts[i], text, levels[i] % 2 === 1);
-          runs.push({ text, font: fonts[i], size: st.size, color: st.color, tracking: st.tracking || 0, link: st.link, fake: BOLD.has(st.face) && this.fakeBold.has(fonts[i]), level: levels[i], shaped: sh, width: (sh.adv * st.size) / sh.upm + (st.tracking || 0) * sh.glyphs.length, order: runs.length });
+          runs.push({ text, font: fonts[i], size: st.size, color: st.color, tracking: st.tracking || 0, link: st.link, invisible: st.invisible, fake: BOLD.has(st.face) && this.fakeBold.has(fonts[i]), level: levels[i], shaped: sh, width: (sh.adv * st.size) / sh.upm + (st.tracking || 0) * sh.glyphs.length, order: runs.length });
           i = j;
         }
         const maxSize = Math.max(...runs.map((r) => r.size), 0) || Math.max(...spans.map((s) => s.size));
@@ -493,6 +493,7 @@
       if (r.fake) ops.push(PDFLib.setStrokingRgbColor(c[0], c[1], c[2]), PDFLib.setLineWidth(r.size * 0.035));
       ops.push(beginText());
       if (r.fake) ops.push(PDFLib.setTextRenderingMode(PDFLib.TextRenderingMode.FillAndOutline));
+      if (r.invisible) ops.push(PDFLib.setTextRenderingMode(PDFLib.TextRenderingMode.Invisible)); // (text that is read, not seen: see ctx.readingLine)
       // Letter-spaced text: the spacing is part of each glyph's advance in a font instance of its own (see tracked), so
       // text extraction finds the letters touching and reads whole words, where a Tc gap reads as spaces between letters.
       const base = r.tracking ? this.tracked(r.font, r.size, r.tracking) : r.font;
