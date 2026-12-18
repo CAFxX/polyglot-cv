@@ -2,9 +2,11 @@
 //
 // URL scheme (decided now, for proper i18n later): English, the default language, at the root (`/`, `/privacy/`); every
 // other language under its BCP 47 tag (`/de/`, `/de/privacy/`, `/ja/…`). Each page names its canonical URL and, with
-// <link rel="alternate" hreflang>, every language it exists in plus x-default (the English page). Only `en` exists
-// today; adding site-strings/<lang>.json adds that language's static pages. The app page itself (`/`) is English only
-// until the app's own interface is translated (APP_LANGS).
+// <link rel="alternate" hreflang>, every language it exists in plus x-default (the English page, or the page itself when
+// it exists in one language only). A page exists in the languages whose catalog has it: the form pages (FORM_PAGES) are
+// written natively for one audience each (/ja/rirekisho/, /de/lebenslauf/, /us-federal-resume/ …), so each has one
+// language. The app page itself (`/`) is English only until the app's own interface is translated (APP_LANGS); pages
+// in other languages link to it there.
 //
 // Used by tools/build-agent-files.mjs (syncSources: the pitch in index.html, manifest.webmanifest, llms.txt and
 // README.md, checked by CI to be up to date) and tools/build-site.mjs (the head of every deployed page, the static pages,
@@ -17,12 +19,21 @@ export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_LANG = 'en';
 export const APP_LANGS = ['en'];
 /** page id → path below the language prefix */
-export const PAGES = { app: '/', privacy: '/privacy/', 'ats-friendly-resume': '/ats-friendly-resume/', proof: '/proof/' };
-/** The static pages, in the order the footers list them. */
+export const PAGES = {
+  app: '/', privacy: '/privacy/', 'ats-friendly-resume': '/ats-friendly-resume/', proof: '/proof/',
+  rirekisho: '/rirekisho/', 'shokumu-keirekisho': '/shokumu-keirekisho/', lebenslauf: '/lebenslauf/', iryeokseo: '/iryeokseo/',
+  'us-federal-resume': '/us-federal-resume/', 'europass-cv': '/europass-cv/',
+};
+/** The static pages about the site and résumé parsing, in the order the footers list them (English). */
 export const STATIC_PAGES = ['ats-friendly-resume', 'proof', 'privacy'];
+/** The form pages (one per national form or format, each in the language of its audience), in the order the footers'
+ *  "Forms" list gives them. Each names the app layout its button opens (`/?layout=<id>`, js/app.js). */
+export const FORM_PAGES = ['rirekisho', 'shokumu-keirekisho', 'lebenslauf', 'iryeokseo', 'us-federal-resume', 'europass-cv'];
 /** The /proof/ page's evidence (tools/proof-assets.mjs): images, extracted text, the tools' versions. Served at /proof/. */
 export const PROOF_DIR = 'assets/proof';
 export const OG_IMAGE = { file: 'assets/og-image-en.png', width: 1200, height: 630 };
+/** A form page's own link-preview image (tools/og-image.mjs), same size. */
+export const ogImageFile = (page) => (FORM_PAGES.includes(page) ? `assets/og-image-${page}.png` : OG_IMAGE.file);
 export const BEACON_SRC = 'https://static.cloudflareinsights.com/beacon.min.js';
 
 export const langs = () => readdirSync(join(root, 'site-strings')).filter((f) => /^[a-z]{2,3}(-[A-Za-z0-9]+)*\.json$/.test(f)).map((f) => f.slice(0, -5)).sort((a, b) => (a === DEFAULT_LANG ? -1 : b === DEFAULT_LANG ? 1 : a < b ? -1 : 1));
@@ -31,6 +42,25 @@ export const strings = (lang = DEFAULT_LANG) => JSON.parse(readFileSync(join(roo
 export const pagePath = (lang, page) => (lang === DEFAULT_LANG ? '' : '/' + lang) + PAGES[page];
 /** The languages a page exists in. */
 export const pageLangs = (page) => (page === 'app' ? APP_LANGS : langs().filter((l) => strings(l).pages && strings(l).pages[page]));
+/** The app's address from a page in `lang` (the app exists in APP_LANGS only). */
+export const appPath = (lang) => pagePath(APP_LANGS.includes(lang) ? lang : DEFAULT_LANG, 'app');
+/** A form page: { page, lang, s (its catalog), p (its texts), path, layout } (each exists in one language). */
+export function formPage(page) {
+  const [lang, ...more] = pageLangs(page);
+  if (!lang || more.length) throw new Error(`form page ${page}: in ${lang ? [lang, ...more].join(', ') : 'no'} language(s), want exactly one`);
+  const s = strings(lang), p = s.pages[page];
+  return { page, lang, s, p, path: pagePath(lang, page), layout: p.layout || 'default' };
+}
+/** The app opened ready for a layout (js/app.js reads ?layout= once and removes it from the address). */
+export const layoutHref = (lang, layout) => `${appPath(lang)}?layout=${encodeURIComponent(layout)}`;
+/** Every static page of every language: [lang, page, path], in footer order. */
+export const staticPaths = () => langs().flatMap((l) => Object.keys(PAGES).filter((p) => p !== 'app' && pageLangs(p).includes(l)).map((p) => [l, p, pagePath(l, p)]));
+/** The language and page id of a site path ('/' → app), or null. */
+export function pageAt(path) {
+  if (path === '/') return { lang: DEFAULT_LANG, page: 'app' };
+  const hit = staticPaths().find(([, , u]) => u === path);
+  return hit ? { lang: hit[0], page: hit[1] } : null;
+}
 
 const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const jsonInHtml = (o) => JSON.stringify(o).replace(/</g, '\\u003c');
@@ -65,19 +95,21 @@ export function analyticsSnippet(token) {
 }
 
 /** canonical, hreflang alternates, Open Graph and Twitter tags of a deployed page. */
-export function headTags(s, page, { origin, ogImageUrl }) {
+export function headTags(s, page, { origin, ogImageUrl, ogImageAlt = (page !== 'app' && s.pages[page].ogImageAlt) || s.ogImageAlt }) {
   const t = pageText(s, page), url = origin + pagePath(s.lang, page), others = pageLangs(page);
   const alt = others.map((l) => `<link rel="alternate" hreflang="${l}" href="${origin + pagePath(l, page)}">`);
-  if (others.includes(DEFAULT_LANG)) alt.push(`<link rel="alternate" hreflang="x-default" href="${origin + pagePath(DEFAULT_LANG, page)}">`);
+  // x-default: the English page; a page in one language only is its own default
+  const xDefault = others.includes(DEFAULT_LANG) ? DEFAULT_LANG : others.length === 1 ? others[0] : null;
+  if (xDefault) alt.push(`<link rel="alternate" hreflang="x-default" href="${origin + pagePath(xDefault, page)}">`);
   const meta = (k, v, attr = 'property') => `<meta ${attr}="${k}" content="${esc(v)}">`;
   return [
     `<link rel="canonical" href="${url}">`, ...alt,
     meta('og:type', 'website'), meta('og:site_name', s.name), meta('og:locale', s.locale),
     ...others.filter((l) => l !== s.lang).map((l) => meta('og:locale:alternate', strings(l).locale)),
     meta('og:title', t.ogTitle), meta('og:description', t.description), meta('og:url', url),
-    meta('og:image', ogImageUrl), meta('og:image:type', 'image/png'), meta('og:image:width', OG_IMAGE.width), meta('og:image:height', OG_IMAGE.height), meta('og:image:alt', s.ogImageAlt),
+    meta('og:image', ogImageUrl), meta('og:image:type', 'image/png'), meta('og:image:width', OG_IMAGE.width), meta('og:image:height', OG_IMAGE.height), meta('og:image:alt', ogImageAlt),
     meta('twitter:card', 'summary_large_image', 'name'), meta('twitter:title', t.ogTitle, 'name'), meta('twitter:description', t.description, 'name'),
-    meta('twitter:image', ogImageUrl, 'name'), meta('twitter:image:alt', s.ogImageAlt, 'name'),
+    meta('twitter:image', ogImageUrl, 'name'), meta('twitter:image:alt', ogImageAlt, 'name'),
   ].join('\n');
 }
 
@@ -121,13 +153,57 @@ function sectionHtml(s, p, x, proof, state) {
   return out.join('\n');
 }
 
+/* CJK text on the static pages (Japanese and Korean pages, and the form names in every footer): the reader's own
+ * fonts first (by family, then each face by its full or PostScript name: macOS/iOS, Windows, Android, Noto CJK), the
+ * site's own mirror of Noto Sans JP / KR (tools/build-site.mjs, fonts/mirror/) only where none of them is installed;
+ * never a third-party font host. Regular weight only (headings are synthesised bold), so at most one file per script. */
+const CJK_FONTS = {
+  jp: { face: 'PCV JP', families: ['Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'YuGothic', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans JP'],
+    local: ['Hiragino Sans W3', 'HiraginoSans-W3', 'Hiragino Kaku Gothic ProN W3', 'HiraKakuProN-W3', 'Yu Gothic UI Regular', 'YuGothicUI-Regular', 'Yu Gothic Regular', 'YuGothic-Regular', 'Meiryo', 'Noto Sans CJK JP Regular', 'NotoSansCJKjp-Regular', 'Noto Sans JP Regular', 'NotoSansJP-Regular', 'Source Han Sans JP Regular', 'SourceHanSansJP-Regular'],
+    range: 'U+3000-30FF, U+3190-319F, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF' },
+  kr: { face: 'PCV KR', families: ['Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans KR'],
+    local: ['Apple SD Gothic Neo Regular', 'AppleSDGothicNeo-Regular', 'Malgun Gothic', 'MalgunGothic', 'Noto Sans CJK KR Regular', 'NotoSansCJKkr-Regular', 'Noto Sans KR Regular', 'NotoSansKR-Regular', 'Source Han Sans KR Regular', 'SourceHanSansKR-Regular'],
+    range: 'U+1100-11FF, U+3000-303F, U+3130-318F, U+3200-32FF, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF, U+4E00-9FFF, U+FF00-FFEF' },
+};
+/** The mirror path (fonts/mirror/…, as tools/build-site.mjs writes it) of the primary regular source of a CJK font. */
+export function cjkFontPath(key) {
+  const t = JSON.parse(readFileSync(join(root, 'js', 'font-table.js'), 'utf8').match(/PCV\.FONT_TABLE = (\{.*\});/s)[1]);
+  const src = t.cjk[key].r[0][0]; // same naming as mirrorPath() in js/pdf.js
+  return '/fonts/mirror/' + src[0] + '/' + decodeURIComponent(src.slice(2)).replace(/[^A-Za-z0-9._/-]/g, '_');
+}
+const quoteFont = (f) => `"${f}"`;
+function cjkCss() {
+  const faces = Object.entries(CJK_FONTS).map(([k, f]) => `@font-face{font-family:"${f.face}";font-style:normal;font-weight:400;font-display:swap;src:${f.local.map((n) => `local("${n}")`).join(',')},url("${cjkFontPath(k)}") format("truetype");unicode-range:${f.range}}`);
+  const stack = (first, second) => [...first.families, first.face, ...second.families, second.face].map(quoteFont).join(',');
+  return [...faces,
+    `:root{--cjk:${stack(CJK_FONTS.jp, CJK_FONTS.kr)}}`,
+    `:lang(ko){--cjk:${stack(CJK_FONTS.kr, CJK_FONTS.jp)}}`].join('\n');
+}
+const ui = '"Source Sans 3",-apple-system,"Segoe UI",system-ui,"Noto Sans",var(--cjk),sans-serif';
+
+/** The footers' links: the site's own pages (English), then every form page, each in its own language. */
+function footerLinks(s, current) {
+  const en = strings(DEFAULT_LANG);
+  const link = (lang, page, label) => {
+    const u = pagePath(lang, page), l = lang === s.lang ? '' : ` lang="${lang}"`;
+    return u === current ? `<span aria-current="page"${l}>${esc(label)}</span>` : `<a href="${u}"${l}${lang === s.lang ? '' : ` hreflang="${lang}"`}>${esc(label)}</a>`;
+  };
+  return {
+    site: STATIC_PAGES.filter((x) => en.pages[x] && en.nav[x]).map((x) => link(DEFAULT_LANG, x, en.nav[x])),
+    forms: FORM_PAGES.map((x) => { const f = formPage(x); return link(f.lang, x, f.s.nav[x]); }),
+  };
+}
+
 /** A static page of the site (no JavaScript; the look of the app: its colours, type and bar). */
 export function staticPage(s, page, { head = '', analytics = '' } = {}) {
-  const p = s.pages[page], t = pageText(s, page), home = pagePath(s.lang, 'app');
+  const p = s.pages[page], t = pageText(s, page), home = appPath(s.lang), current = pagePath(s.lang, page);
   const proof = p.figures ? proofData() : null, state = { figures: 0 };
   if (p.figures && !proof) throw new Error(`${page}: no ${PROOF_DIR}/manifest.json (run node tools/proof-assets.mjs)`);
-  const body = p.sections.map((x) => sectionHtml(s, p, x, proof, state)).join('\n');
-  const links = STATIC_PAGES.filter((x) => s.pages[x] && s.nav[x]).map((x) => x === page ? `<span aria-current="page">${esc(s.nav[x])}</span>` : `<a href="${pagePath(s.lang, x)}">${esc(s.nav[x])}</a>`);
+  const form = FORM_PAGES.includes(page);
+  const cta = form ? `<p class="cta"><a class="btn" href="${esc(layoutHref(s.lang, p.layout || 'default'))}">${esc(p.cta)}</a></p>${p.ctaNote ? `\n<p class="note">${inline(p.ctaNote)}</p>` : ''}` : '';
+  const faq = p.faq && p.faq.length ? `\n<section class="faq">\n<h2>${esc(s.nav.faq)}</h2>\n${p.faq.map((x) => `<h3>${esc(x.q)}</h3>\n<p>${inline(x.a)}</p>`).join('\n')}\n</section>` : '';
+  const body = p.sections.map((x) => sectionHtml(s, p, x, proof, state)).join('\n') + faq + (cta ? '\n' + cta : '');
+  const f = footerLinks(s, current);
   return `<!DOCTYPE html>
 <html lang="${s.lang}" dir="${s.dir}">
 <head>
@@ -142,13 +218,17 @@ export function staticPage(s, page, { head = '', analytics = '' } = {}) {
 <link rel="alternate" type="text/markdown" href="${pagePath(s.lang, page)}index.md">
 ${head}
 <style>
-:root{color-scheme:light dark;--bg:#f4f2ee;--panel:#fff;--ink:#1d2026;--muted:#666d79;--line:#e1ded8;--accent:#1f5f6b;--accent-2:#e9f1f2;--code:#f7f6f3;--ui:"Source Sans 3",-apple-system,"Segoe UI",system-ui,"Noto Sans",sans-serif;--mono:ui-monospace,"SFMono-Regular","JetBrains Mono","DejaVu Sans Mono",Menlo,Consolas,monospace}
+:root{color-scheme:light dark;--bg:#f4f2ee;--panel:#fff;--ink:#1d2026;--muted:#666d79;--line:#e1ded8;--accent:#1f5f6b;--accent-2:#e9f1f2;--code:#f7f6f3;--mono:ui-monospace,"SFMono-Regular","JetBrains Mono","DejaVu Sans Mono",Menlo,Consolas,monospace}
 @media (prefers-color-scheme:dark){:root{--bg:#14161a;--panel:#1e2127;--ink:#e8eaed;--muted:#a3aab6;--line:#363b45;--accent:#6cc4d3;--accent-2:#223a40;--code:#181a1f}}
+${cjkCss()}
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.55 var(--ui);color:var(--ink);background:var(--bg)}
+body{margin:0;font:16px/1.55 ${ui};color:var(--ink);background:var(--bg)}
+:lang(ja),:lang(ko){font-family:${ui};line-break:strict}
+:lang(ja) main,:lang(ko) main{line-height:1.75}
+:lang(ko){word-break:keep-all;overflow-wrap:anywhere}
 .bar{display:flex;align-items:center;gap:8px;padding:8px 18px;min-height:61px;background:var(--panel);border-bottom:1px solid var(--line)}
 .logo{color:var(--accent);font-family:Georgia,serif;font-size:22px;line-height:1}
-.brand{font-weight:600;font-size:17px;color:inherit;text-decoration:none}
+.brand{font-weight:600;font-size:17px;color:inherit;text-decoration:none;white-space:nowrap}
 .spacer{flex:1}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:7px 13px;border-radius:8px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600}
 @media (prefers-color-scheme:dark){.btn{color:#0a2227}}
@@ -185,6 +265,11 @@ figure.small figcaption{font-size:16px}
 footer{max-width:44rem;margin:0 auto 40px;padding:0 28px;color:var(--muted);font-size:14px}
 footer nav{display:flex;flex-wrap:wrap;gap:4px 18px;margin-bottom:8px}
 footer nav a,footer nav span{display:inline-block;padding:4px 0}
+footer .foot-h{font-weight:600}
+.cta{margin:24px 0 8px}
+.note{font-size:14px;color:var(--muted)}
+.faq h3{font-size:16px;line-height:1.4;margin:18px 0 4px}
+@media (max-width:560px){.bar .bar-cta{display:none}}
 @media (max-width:760px){.pair{grid-template-columns:1fr}pre.extract{max-height:26rem;font-size:12px}main{margin:12px 8px;padding:4px 16px 16px}footer{padding:0 16px}h1{font-size:24px}}
 </style>
 ${analytics}
@@ -193,16 +278,18 @@ ${analytics}
 <header class="bar">
 <span class="logo" aria-hidden="true">¶</span><a class="brand" href="${home}">${esc(s.name)}</a>
 <span class="spacer"></span>
-<a class="btn" href="${home}">${esc(s.nav.app)}</a>
+${form ? `<a class="btn bar-cta" href="${esc(layoutHref(s.lang, p.layout || 'default'))}">${esc(p.cta)}</a>` : `<a class="btn" href="${home}">${esc(s.nav.app)}</a>`}
 </header>
 <main${proof ? ' class="wide"' : ''}>
 <h1>${esc(p.heading)}</h1>
-<p class="lead">${esc(p.description)}</p>
-${body}
+<p class="lead">${esc(p.intro || p.description)}</p>
+${cta ? cta + '\n' : ''}${body}
 </main>
 <footer>
-<nav aria-label="${esc(s.name)}">${links.join('\n')}</nav>
-<a href="${home}">${esc(s.name)}</a> · ${esc(s.headline)}
+<nav aria-label="${esc(s.name)}">${f.site.join('\n')}</nav>
+<nav aria-labelledby="foot-forms"><span class="foot-h" id="foot-forms">${esc(s.nav.forms)}:</span>
+${f.forms.join('\n')}</nav>
+<a href="${home}">${esc(s.name)}</a>${s.headline ? ` · ${esc(s.headline)}` : ''}
 </footer>
 </body>
 </html>
@@ -211,7 +298,8 @@ ${body}
 
 /** The deployed app page's footer: links to the static pages (tools/build-site.mjs; css/app.css .site-foot). */
 export function siteFooter(s) {
-  return `<footer class="site-foot"><nav aria-label="${esc(s.name)}">${STATIC_PAGES.filter((x) => s.pages[x] && s.nav[x]).map((x) => `<a href="${pagePath(s.lang, x)}">${esc(s.nav[x])}</a>`).join(' ')}</nav></footer>`;
+  const f = footerLinks(s, pagePath(s.lang, 'app'));
+  return `<footer class="site-foot"><nav aria-label="${esc(s.name)}">${f.site.join(' ')}</nav><nav aria-labelledby="site-forms"><span class="foot-h" id="site-forms">${esc(s.nav.forms)}:</span> ${f.forms.join(' ')}</nav></footer>`;
 }
 
 /** The Markdown version of a static page (served at its URL for Accept: text/markdown). */
@@ -228,13 +316,16 @@ export function staticPageMarkdown(s, page, origin) {
   const section = (x) => [`## ${x.heading}`, ...(x.paragraphs || []).map(md), ...(x.figure && proof ? [fig(x.figure)] : []),
     ...(x.listIntro ? [md(x.listIntro)] : []), ...(x.list ? [x.list.map((q) => '- ' + md(q)).join('\n')] : []), ...(x.checklist ? [x.checklist.map((q) => '- [ ] ' + md(q)).join('\n')] : []),
     ...(x.after || []).map(md), ...(x.figures && proof ? x.figures.map(fig) : [])].join('\n\n');
+  const form = FORM_PAGES.includes(page);
+  const cta = form ? `[${p.cta}](${origin}${layoutHref(s.lang, p.layout || 'default')})${p.ctaNote ? '\n\n' + md(p.ctaNote) : ''}\n\n` : '';
+  const faq = p.faq && p.faq.length ? `\n\n## ${s.nav.faq}\n\n${p.faq.map((x) => `### ${x.q}\n\n${md(x.a)}`).join('\n\n')}` : '';
   return `# ${p.heading}
 
-> ${p.description}
+> ${p.intro || p.description}
 
-${p.sections.map(section).join('\n\n')}
+${cta}${p.sections.map(section).join('\n\n')}${faq}
 
-[${s.name}](${origin + pagePath(s.lang, 'app')}): ${s.headline}
+[${s.name}](${origin + appPath(s.lang)})${s.headline ? ': ' + s.headline : ''}
 `;
 }
 

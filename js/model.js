@@ -352,5 +352,15 @@
     if (layout === 'us-federal') (m.work || []).forEach((w, i) => check(((w && w.supervisor) || {}).phone, entryPath('work', w, i) + '.supervisor.phone'));
     return out;
   }
-  PCV.model = { SECTION_ORDER, ARRAYS, defaults, entryPath, phoneWarnings, empty, normalize, imported, forExport, isFullDate, needsScheme, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']) };
+  /** The sample that shows each layout (the Japanese sample also shows the 職務経歴書): for the app opened ready for a
+   * form (js/app.js, ?layout=) and the site's link-preview images (tools/og-image.mjs). */
+  const LAYOUT_SAMPLES = { default: 'en', 'jp-rirekisho': 'ja', 'jp-shokumu': 'ja', 'de-lebenslauf': 'de', 'kr-standard': 'ko', 'us-federal': 'us' };
+  /** That sample, set to print in `layout` (null for a layout without one). */
+  function sampleFor(layout) {
+    if (!Object.prototype.hasOwnProperty.call(LAYOUT_SAMPLES, layout)) return null;
+    const m = normalize(SAMPLES[LAYOUT_SAMPLES[layout]]);
+    if (layout !== 'default') m.meta.polyglotcv.layout = layout;
+    return m;
+  }
+  PCV.model = { SECTION_ORDER, ARRAYS, LAYOUT_SAMPLES, defaults, entryPath, phoneWarnings, empty, normalize, imported, forExport, isFullDate, needsScheme, settings, direction, displayName, locationText, sample: (k) => normalize(SAMPLES[k || 'en']), sampleFor };
 })();

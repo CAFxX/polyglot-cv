@@ -2698,6 +2698,103 @@ G('storage', async () => {
   }
 });
 
+G('layout-link', async () => {
+  // ?layout=<id> (the website's form pages link to the app with it): read once and removed from the address; nothing
+  // stored → the app starts in that layout (its sample; the welcome's Start makes a blank CV in it); a stored CV is never
+  // changed by the link: a notice offers the layout (switch this CV / new CV / dismiss); unknown ids are ignored.
+  // Over http (stored CVs across loads) and from file://.
+  const http = await import('node:http'), { statSync } = await import('node:fs');
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+  const base = process.env.PCV_PAGE ? dirname(process.env.PCV_PAGE) : root, page0 = process.env.PCV_PAGE ? basename(process.env.PCV_PAGE) : 'index.html';
+  const srv = http.createServer((q, r) => { const f = join(base, decodeURIComponent(q.url.split('?')[0])); if (!f.startsWith(base) || !existsSync(f) || !statSync(f).isFile()) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': types[extname(f)] || 'application/octet-stream' }); r.end(readFileSync(f)); });
+  await new Promise((res) => srv.listen(0, '127.0.0.1', res));
+  const HTTP = `http://127.0.0.1:${srv.address().port}/${page0}`, FILE = 'file://' + (process.env.PCV_PAGE || join(root, 'index.html'));
+  const welcomed = () => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } };
+  const open = async (ctx, url) => { const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push('layout-link pageerror: ' + e.message)); await serveFonts(p); await p.goto(url); await p.waitForFunction(() => window.PCV && window.PCV.app); return p; };
+  const state = (p) => p.evaluate(() => { const a = window.PCV.app, cv = (a.doc.meta.polyglotcv.cvs || []).find((c) => c.id === a.activeCv);
+    return { search: location.search, hash: location.hash, name: a.master.basics.name, cvs: (a.doc.meta.polyglotcv.cvs || []).map((c) => c.settings.layout), layout: cv ? cv.settings.layout : 'master', locale: a.doc.meta.polyglotcv.locale, notice: !!document.querySelector('#layout-offer'), stored: localStorage.getItem('polyglotcv:v2') }; });
+  try {
+    // 1. nothing stored: each form starts in its layout, with its sample; the parameter leaves the address
+    for (const [id, name] of [['jp-rirekisho', '佐藤 花子'], ['jp-shokumu', '佐藤 花子'], ['de-lebenslauf', null], ['kr-standard', null], ['us-federal', null], ['default', null]]) {
+      const ctx = await browser.newContext(); await ctx.addInitScript(welcomed);
+      const p = await open(ctx, HTTP + '?layout=' + id + '#top');
+      const s = await state(p);
+      const want = await p.evaluate((id) => { const m = window.PCV.model.sampleFor(id); return { name: m.basics.name, layout: id === 'default' ? 'master' : id }; }, id);
+      check(s.search === '' && s.hash === '#top' && s.layout === want.layout && s.name === want.name && (!name || s.name === name) && !s.notice,
+        `?layout=${id}, nothing stored: opens in ${want.layout === 'master' ? 'the default layout (master CV)' : id} with its sample (${s.name}); the parameter is removed, the rest of the address kept (${s.search}${s.hash})`);
+      if (id === 'jp-rirekisho') {
+        await p.reload(); await p.waitForFunction(() => window.PCV && window.PCV.app);
+        check((await state(p)).layout === 'master', 'a reload does not apply it again (nothing was saved, no parameter)');
+      }
+      await ctx.close();
+    }
+    // 2. first visit (welcome): Start makes a blank CV in that layout and the form's language
+    {
+      const ctx = await browser.newContext();
+      const p = await open(ctx, HTTP + '?layout=jp-shokumu');
+      const shown = await p.locator('#welcome').isVisible();
+      while (await p.locator('#welcome-next').isVisible()) await p.click('#welcome-next');
+      await p.click('#welcome [data-final][value="blank"]');
+      // (the dialog's close event comes a task later)
+      await p.waitForFunction(() => !document.querySelector('#welcome').open && window.PCV.app.activeCv && localStorage.getItem('polyglotcv:v2'), null, { timeout: 10000 }).catch(() => {});
+      const s = await state(p);
+      check(shown && s.layout === 'jp-shokumu' && s.cvs.length === 1 && s.name === '' && s.locale === 'ja-JP' && !!s.stored, `first visit with ?layout=jp-shokumu: the welcome's Start makes a blank CV in that layout (${s.layout}, ${s.locale}, ${s.cvs.length} CV, saved: ${!!s.stored}; welcome shown: ${shown})`);
+      await ctx.close();
+    }
+    // 3. a stored CV: never changed by the link; the notice offers the layout
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(welcomed);
+      let p = await open(ctx, HTTP);
+      await p.fill('#f-basics-name', 'Stored Person');
+      await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(600);
+      await p.goto('about:blank');
+      const before = await (await open(ctx, HTTP)).evaluate(() => localStorage.getItem('polyglotcv:v2'));
+      p = await open(ctx, HTTP + '?layout=de-lebenslauf&x=1');
+      await p.waitForTimeout(700);
+      let s = await state(p);
+      check(s.notice && s.search === '?x=1' && s.name === 'Stored Person' && s.layout === 'master' && s.cvs.length === 0 && s.stored === before,
+        `stored CV + ?layout=de-lebenslauf: a notice offers it; nothing changes (master CV kept, nothing saved over it), the parameter is removed (${s.search})`);
+      const txt = await p.locator('#layout-offer').innerText();
+      check(/Lebenslauf/.test(txt) && await p.locator('#layout-offer [data-act="new"]').count() === 1 && await p.locator('#layout-offer [data-act="switch"]').count() === 0, 'master CV open: the notice offers a new CV in that layout, or Dismiss');
+      await p.click('#layout-offer [data-act="dismiss"]');
+      s = await state(p);
+      check(!s.notice && s.cvs.length === 0 && s.name === 'Stored Person', 'Dismiss: the notice goes, nothing changes');
+      p = await open(ctx, HTTP + '?layout=kr-standard');
+      await p.click('#layout-offer [data-act="new"]');
+      s = await state(p);
+      check(!s.notice && s.layout === 'kr-standard' && s.cvs.length === 1 && s.name === 'Stored Person', 'New CV: a CV in that layout is made from the master and shown');
+      p = await open(ctx, HTTP + '?layout=us-federal');
+      s = await state(p);
+      check(s.notice && s.layout === 'kr-standard' && JSON.stringify(s.cvs) === '["kr-standard"]', 'a CV open: the notice names it and changes nothing yet');
+      await p.click('#layout-offer [data-act="switch"]');
+      s = await state(p);
+      check(!s.notice && s.layout === 'us-federal' && JSON.stringify(s.cvs) === '["us-federal"]' && s.name === 'Stored Person', 'Switch: that CV (only) now uses the layout');
+      p = await open(ctx, HTTP + '?layout=us-federal');
+      check(!(await state(p)).notice, 'a link to the layout already shown: no notice');
+      p = await open(ctx, HTTP + '?layout=nope');
+      s = await state(p);
+      check(!s.notice && s.search === '' && s.layout === 'us-federal', 'an unknown layout id is ignored (and removed from the address)');
+      await ctx.close();
+    }
+    // 4. unknown id, nothing stored: the usual first sample
+    {
+      const ctx = await browser.newContext(); await ctx.addInitScript(welcomed);
+      const p = await open(ctx, HTTP + '?layout=constructor');
+      const s = await state(p);
+      check(s.search === '' && s.layout === 'master' && s.name === await p.evaluate(() => window.PCV.model.sample('en').basics.name), '?layout=constructor (not a layout): ignored');
+      await ctx.close();
+    }
+    // 5. from file://
+    {
+      const ctx = await browser.newContext(); await ctx.addInitScript(welcomed);
+      const p = await open(ctx, FILE + '?layout=kr-standard');
+      const s = await state(p);
+      check(s.layout === 'kr-standard' && s.search === '', `from file://: ?layout=kr-standard opens in that layout and leaves the address (${s.search || 'removed'})`);
+      await ctx.close();
+    }
+  } finally { srv.close(); }
+});
+
 G('pwa', async () => {
   // Installable app (manifest, service worker, offline) — served over HTTP, as deployed
   {
@@ -2992,7 +3089,7 @@ const validatedEnough = (n, fail) => {
 // ones first and to balance --shard).
 const EST = { 'ui': 192, 'markdown': 105, 'pdf-extract': 74, 'share': 69, 'docx-1': 68, 'docx-3': 63, 'import-misc': 62, 'storage': 60,
   'docx-4': 54, 'docx-2': 40, 'samples': 37, 'pdf-text': 37, 'tel': 36, 'layouts': 31, 'a11y': 29, 'samples-ui': 23,
-  'phones': 13, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 };
+  'phones': 13, 'layout-link': 15, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 };
 const TASK_EST = { parity: 93, unit: 16 };
 // A --jobs task running longer than this is stopped and fails: 3× the longest seen on the CI runner (ui, 339 s).
 const TASK_TIMEOUT = +process.env.E2E_TASK_TIMEOUT || 3 * 340;

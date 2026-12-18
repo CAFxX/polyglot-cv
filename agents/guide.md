@@ -33,6 +33,12 @@ storage (the app then says to reload), so suggest a backup there.
    to open it in the app (Import, or drag it onto the page). It becomes the master (or, when asked, one more CV).
    Every format is generated from that one file.
 
+To send a person to the app ready for one form, link to it with `?layout=<id>` (`jp-rirekisho`, `jp-shokumu`,
+`de-lebenslauf`, `kr-standard`, `us-federal`, `default`; there is no Europass layout: use `default` and the Europass XML
+export). The app reads the parameter once and removes it from the address. With nothing saved in the browser it starts
+in that layout with its fictitious sample; a saved CV is never changed by the link: a notice offers the layout (switch the
+open CV to it, or make a new CV in it). Unknown ids are ignored.
+
 ## Rules that protect the person
 - Never split or reorder a name. Set `givenName` / `familyName` only when the person told you which is which; the
   full `name` is always kept exactly as they write it. Mononyms are fine.

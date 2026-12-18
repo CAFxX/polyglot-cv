@@ -1,5 +1,5 @@
 {
-  "$comment": "The words the site says about itself, in one language (this file: English). tools/site-pages.mjs reads it: tools/build-agent-files.mjs writes the pitch into index.html (title, description, JSON-LD), manifest.webmanifest, llms.txt and README.md (CI checks they are up to date), and tools/build-site.mjs builds every deployed page's head (canonical, hreflang, Open Graph, Twitter, JSON-LD) and the static pages (privacy/, ats-friendly-resume/, proof/) from it. In page texts, **bold**, `code` and [links](/path/) are the only markup; {pdftotext}, {pdftotextCommand}, {docx2txt} and {chromium} are filled in from assets/proof/manifest.json (the tools that made the /proof/ page's text). More languages: add site-strings/<lang>.json with the same keys; its pages are served under /<lang>/… (English stays at /). Never claim that applicant-tracking systems import the embedded data today.",
+  "$comment": "The words the site says about itself, in one language (this file: English). tools/site-pages.mjs reads it: tools/build-agent-files.mjs writes the pitch into index.html (title, description, JSON-LD), manifest.webmanifest, llms.txt and README.md (CI checks they are up to date), and tools/build-site.mjs builds every deployed page's head (canonical, hreflang, Open Graph, Twitter, JSON-LD) and the static pages (privacy/, ats-friendly-resume/, proof/, and the form pages us-federal-resume/ and europass-cv/; the other languages' catalogs hold the rest of the form pages) from it. A form page has a layout (the app layout its button opens: /?layout=<id>), a cta, an optional ctaNote, an optional faq (question and answer pairs, shown as headings), an ogImageText and ogImageAlt (its own link-preview image, tools/og-image.mjs) and the keywords its writer targeted (not printed). In page texts, **bold**, `code` and [links](/path/) are the only markup; {pdftotext}, {pdftotextCommand}, {docx2txt} and {chromium} are filled in from assets/proof/manifest.json (the tools that made the /proof/ page's text). More languages: add site-strings/<lang>.json with the same keys; its pages are served under /<lang>/… (English stays at /). Never claim that applicant-tracking systems import the embedded data today.",
   "lang": "en",
   "locale": "en_US",
   "dir": "ltr",
@@ -14,7 +14,7 @@
     },
     {
       "title": "Proper national forms",
-      "text": "Japanese 履歴書 and 職務経歴書, the German Lebenslauf, the US federal resume for USAJOBS, the Korean standard résumé, Europass and more, laid out as each country expects."
+      "text": "Japanese 履歴書 and 職務経歴書, the German Lebenslauf, the US federal resume for USAJOBS and the Korean standard résumé, laid out as each country expects; Europass as Europass CV XML."
     },
     {
       "title": "Update once, regenerate every copy",
@@ -42,7 +42,11 @@
     "app": "Open the app",
     "privacy": "Privacy",
     "ats-friendly-resume": "ATS-friendly résumés",
-    "proof": "See what résumé software reads"
+    "proof": "See what résumé software reads",
+    "forms": "Forms",
+    "faq": "Frequently asked questions",
+    "us-federal-resume": "US federal resume",
+    "europass-cv": "Europass CV"
   },
   "pages": {
     "privacy": {
@@ -233,6 +237,199 @@
             "[Why résumé parsers misread CVs, and a short checklist](/ats-friendly-resume/)."
           ]
         }
+      ]
+    },
+    "us-federal-resume": {
+      "title": "Federal Resume Template for USAJOBS (2-Page Format), Free",
+      "heading": "A federal resume for USAJOBS, in the two-page format",
+      "description": "Build a two-page federal resume for USAJOBS: series and grade, hours per week, MM/YYYY dates, supervisor. PDF and Word, free, no account, in your browser.",
+      "intro": "A federal resume is not the one-page resume you'd send a private company, and it isn't the five-page brain dump people used to upload, either. HR specialists have to find specific details for every job before they can rate you, and since September 2025 the whole thing has to fit on two pages. Polyglot CV lays out every one of those details in the order HR reads them, and keeps your private-sector resume in sync from the same master copy.",
+      "layout": "us-federal",
+      "cta": "Build my federal resume",
+      "sections": [
+        {
+          "heading": "What a federal resume is, and when you need one",
+          "paragraphs": [
+            "When you apply for a federal job on USAJOBS, your resume is the main evidence HR uses to decide whether you meet the minimum qualifications and the specialized experience the announcement asks for. If a detail isn't on the resume, HR can't give you credit for it, no matter how well you answered the questionnaire.",
+            "Under OPM's Merit Hiring Plan, resumes for competitive and excepted service announcements under Title 5 are limited to two pages; USAJOBS has enforced that since September 27, 2025, and won't accept a longer resume for those announcements. Some agencies outside Title 5 have their own rules, so always read the \"How to Apply\" and \"Required Documents\" sections of the announcement you're applying to."
+          ]
+        },
+        {
+          "heading": "What to put on it",
+          "paragraphs": [
+            "For every job you want credit for, USAJOBS asks for the employer, your job title, start and end dates (month and year) and the hours you worked per week. Hours matter more than people think: part-time experience is credited in proportion to the hours, so 20 hours a week for a year doesn't count the same as 40. For federal jobs, add the series and grade, like GS-2210-12."
+          ],
+          "list": [
+            "Series and grade next to every federal job title, and your announcement number and the position you're applying for at the top.",
+            "MM/YYYY dates for every job. Gaps and overlaps are easy for HR to spot, so make sure the dates are right.",
+            "Hours per week on every job, including part-time, seasonal and military positions.",
+            "A citizenship statement (for example, \"U.S. Citizen\") and, if you claim it, your veterans' preference (for example, \"5-point (TP)\" or \"10-point (CPS)\"). Your DD-214 and, for 10-point preference, the SF-15 are uploaded separately as their own documents.",
+            "Accomplishments that mirror the language of the announcement's specialized experience, with numbers where you have them. In two pages, every bullet has to earn its place.",
+            "Supervisor name and phone and whether they may be contacted, plus salary, if you choose to include them. Both are optional, and on two pages many people drop them.",
+            "Leave off your Social Security number, date of birth, photo and anything that reveals age, religion or other personal information the job doesn't need."
+          ]
+        },
+        {
+          "heading": "How Polyglot CV builds it",
+          "paragraphs": [
+            "Pick the \"Federal resume (USA)\" layout and fill in what the federal format prints: position and announcement number, citizenship, federal status, veterans' preference, and for each job the series and grade, hours per week, employment type, salary and supervisor, including \"may contact: Yes/No\".",
+            "The page is US Letter, one plain column, 10-point text with 0.6-inch margins. Each job starts with its title and grade, with the dates on the same line; then the agency, office and location, with the hours per week; then salary and supervisor; then a short description and your accomplishments as real bullet points. Jobs, education and certifications are sorted newest first.",
+            "If a job is missing its hours per week, the app tells you right on that field. If the resume runs past two pages, it warns you instead of quietly shrinking the font below 10 points, so you trim the content and keep it readable. You get the same resume as a PDF, as a Word (.docx) document and as Markdown, in the same layout. There's no security clearance field yet; for now, put your clearance in your summary or the federal status line."
+          ]
+        },
+        {
+          "heading": "Why the PDF and Word file read right",
+          "paragraphs": [
+            "Federal resumes are read by HR specialists and, in many systems, by [software that pulls the text out of your file](/ats-friendly-resume/) first. The PDF is a strict, tagged PDF/A file with embedded fonts and the text stored in reading order: your name, contact and eligibility lines, then each job with its title, grade, dates, employer and hours kept together. There are no text boxes, icons or sidebars to scramble. On our [proof page](/proof/#us-federal) you can see exactly what a common text extractor pulls out of a sample federal resume, line by line.",
+            "No file can guarantee how a particular hiring system will handle it, but clean text in the right order is what every parser needs to work with."
+          ]
+        },
+        {
+          "heading": "Your information stays on your computer",
+          "paragraphs": [
+            "Polyglot CV is free and runs in your browser. There's no account to create, and your resume, including your veterans' preference and supervisor contacts, is never uploaded to us; it's stored on your device until you delete it. Veterans' preference is off in each copy until you switch it on, so it only shows up where you want it."
+          ]
+        },
+        {
+          "heading": "One master resume, a tailored copy for every announcement",
+          "paragraphs": [
+            "Federal job hunting means applying again and again: a new announcement, a different series, the next grade up. Keep one master resume with everything you've done, then make a tailored copy for each announcement with the right position, announcement number and the accomplishments that match its specialized experience. When you update a job in the master, every copy can pick up the change, and the same master gives you a regular private-sector resume too."
+          ]
+        }
+      ],
+      "faq": [
+        {
+          "q": "Is the federal resume really limited to two pages now?",
+          "a": "For competitive and excepted service announcements under Title 5, yes: USAJOBS has enforced a two-page limit since September 27, 2025, under OPM's Merit Hiring Plan. Some agencies hire under other authorities with their own rules, so check the announcement."
+        },
+        {
+          "q": "Do I really need hours per week on every job?",
+          "a": "Yes. USAJOBS lists hours per week as required for each job, and HR uses them to credit part-time experience. Leaving them off can cost you credit for that job."
+        },
+        {
+          "q": "Can I upload this instead of using the USAJOBS resume builder?",
+          "a": "Yes. USAJOBS lets you upload your own resume or build one there. Polyglot CV gives you a PDF and a Word file you can upload, and you keep the editable master on your own device."
+        },
+        {
+          "q": "Should I list my supervisor and salary?",
+          "a": "They're optional. Some announcements and HR offices still appreciate them, but with two pages to work with, many applicants leave them off. Polyglot CV prints them only if you fill them in."
+        },
+        {
+          "q": "Where do I prove veterans' preference?",
+          "a": "On the resume you just state it, for example \"5-point (TP)\". The proof, usually your DD-214 (member 4 copy) and the SF-15 for 10-point preference, is uploaded to USAJOBS as separate documents."
+        }
+      ],
+      "ogImageText": "Your federal resume, two pages, every detail HR looks for",
+      "ogImageAlt": "The first page of a federal resume made with fictitious sample data, next to the headline: Your federal resume, two pages, every detail HR looks for",
+      "keywords": [
+        "federal resume",
+        "federal resume template",
+        "USAJOBS resume",
+        "two page federal resume",
+        "federal resume format 2026",
+        "federal resume builder",
+        "USAJOBS resume builder alternative",
+        "federal resume hours per week",
+        "how to write a federal resume",
+        "federal resume veterans preference",
+        "GS resume"
+      ]
+    },
+    "europass-cv": {
+      "title": "Europass CV: clean PDF, Word and Europass XML, one CV",
+      "heading": "Europass CV: write it once, use it across Europe",
+      "description": "Write your CV once: a PDF and Word file with CEFR language levels, plus a Europass XML file. Free, no account, your data stays in your browser.",
+      "intro": "If you apply across the EU, you have met the Europass CV: in a call for applications, on a public-sector job ad, or from a recruiter in another country who simply asked for one. Polyglot CV keeps your career in one place and gives you a clean PDF and Word document with the same structure as a Europass CV, CEFR language levels included, and a Europass XML file with the same content. It is free, needs no account and runs in your browser.",
+      "layout": "default",
+      "cta": "Create my CV with CEFR levels",
+      "ctaNote": "There is no Europass layout: the CV opens in the default layout. For the Europass XML file, choose Export → Data files → Europass CV (XML).",
+      "sections": [
+        {
+          "heading": "What the Europass CV is, and when you need it",
+          "paragraphs": [
+            "Europass is the European Union's free set of tools for presenting skills and qualifications, and the Europass CV is its best-known part. People across Europe know its structure: personal information, work experience, education and training, language skills with a self-assessment, digital and other skills, then any extra sections you need. Since 2020 the official editor on europass.europa.eu offers several designs and 31 languages, instead of the single blue template many of us remember from university.",
+            "Some calls require it outright: some public administrations, EU-funded projects and selection procedures ask for a CV \"in Europass format\" or \"in European format\". Elsewhere it is simply a familiar, neutral layout that a recruiter in Madrid, Milan or Munich can read the same way. Always check the call: if it asks for the official Europass template, it means that template."
+          ]
+        },
+        {
+          "heading": "How to fill it in well",
+          "list": [
+            "Languages: list your mother tongue(s), then rate each other language with the CEFR levels A1 to C2, separately for listening, reading, spoken interaction, spoken production and writing. Be honest: interviews are often partly held in that language. Mention certificates (IELTS, DELE, Goethe, DELF…) as certifications.",
+            "Experience first, most recent at the top, with dates as month and year. Write what you did and achieved, not only the job title; a few short bullet points read better than a dense paragraph.",
+            "Write qualifications as they are called in the country where you earned them, and add the field of study. A national title alone (Laurea magistrale, Grado, Diplom) can mean little abroad.",
+            "Photo, date of birth and nationality are optional. Leave them out unless the call or the custom of the country asks for them.",
+            "Keep it short: two pages are plenty for most people. Long lists of courses belong in an annex, not in the CV.",
+            "Write the CV in the language of the job ad. For a call in English from Brussels, that is English, even if your previous CVs were in Italian or Spanish."
+          ]
+        },
+        {
+          "heading": "How Polyglot CV produces it",
+          "paragraphs": [
+            "You fill in one form: work experience, education, skills, certifications, projects, publications, volunteering and your languages, with a CEFR selector (A1 to C2) for each of the five skills, exactly as in the Europass self-assessment. The PDF and Word document print each level by skill, for example \"Listening C2 · Reading C2 · Spoken interaction C1\".",
+            "The PDF is not a copy of the official Europass design: it is our own clean one-column layout, which follows the same order and conventions. Section headings come out in your CV's language: English, Italian, French, German, Spanish, Portuguese, Dutch, Polish, Swedish and Greek are built in, and you can type your own headings for any other language.",
+            "Alongside the PDF and Word file, Polyglot CV exports your CV as Europass XML: the \"Candidate\" format that the current Europass editor uses since 2020. It can also open a Europass XML file, so you do not have to retype a CV you already have. We have not yet confirmed that europass.europa.eu imports our XML file, so see it as something worth trying, not a promise. If a call insists on the official template, finish that copy in the official editor."
+          ]
+        },
+        {
+          "heading": "A PDF that reads right, for people and for software",
+          "paragraphs": [
+            "Many employers and job portals pass your CV through [software](/ats-friendly-resume/) before a person reads it. That software extracts the plain text from your PDF and then guesses which part is what. Polyglot CV writes a strict PDF/A with the text in a single reading order: your name, your contacts, then every section, with each job's title, employer and dates together. Nothing is hidden in text boxes, icons or skill bars, so the text comes out whole and in order. Our [proof page](/proof/) shows what a standard extractor reads from our PDF, next to a typical two-column design.",
+            "The Word (.docx) and Markdown versions use the same layout, built with plain paragraphs, tab stops and real lists. If you are asked to paste your CV into a web form, the text copies cleanly."
+          ]
+        },
+        {
+          "heading": "Your data stays with you",
+          "paragraphs": [
+            "Polyglot CV runs entirely in your browser. There is no account and no server that receives your CV: it is saved on your device and leaves it only when you export or share a file yourself. After your first visit it even works offline. Optionally, the PDF and Word files also carry your data in open standards (Europass, JSON Resume, HR Open, schema.org, hResume), so Polyglot CV, and any tool that supports them, can read the CV back exactly."
+          ]
+        },
+        {
+          "heading": "One master CV, a version for every call",
+          "paragraphs": [
+            "Applying in several countries means several versions: one in English for an EU call, one in Spanish for Barcelona, one shorter for a start-up. In Polyglot CV you keep one master CV and make a tailored CV for each application, in its own language and layout. When you add a new job or a new certificate, you update the master once and regenerate every version, instead of editing five files and forgetting one."
+          ]
+        }
+      ],
+      "faq": [
+        {
+          "q": "Is this the official Europass CV?",
+          "a": "No. The official editor is on europass.europa.eu and is free. Polyglot CV is an independent tool: its PDF and Word files follow the Europass structure in their own clean design, and it exports the Europass XML format. When a call requires the official Europass template, use the official editor for that copy."
+        },
+        {
+          "q": "Can I import my Polyglot CV into my Europass profile?",
+          "a": "Polyglot CV exports the Europass XML format used by the current Europass editor, but we have not yet confirmed that europass.europa.eu accepts our file. Try it if you like, and check the result before using it."
+        },
+        {
+          "q": "Can I bring in a CV I already made with Europass?",
+          "a": "Polyglot CV opens Europass XML files (the format since 2020; the older pre-2020 XML is not supported). Check the imported data before you export."
+        },
+        {
+          "q": "How do I describe my language skills on a Europass CV?",
+          "a": "Name your mother tongue(s), then give each other language a CEFR level from A1 (beginner) to C2 (mastery) for listening, reading, spoken interaction, spoken production and writing. Mention language certificates separately, with their date."
+        },
+        {
+          "q": "Can I download the CV in Word format?",
+          "a": "Yes. Every CV is available as PDF, Word (.docx) and Markdown, in the same layout, free and without an account."
+        },
+        {
+          "q": "Should I add a photo and my date of birth?",
+          "a": "On a Europass CV they are optional. Many employers in Europe neither expect nor want them, and some calls ask you not to include them. Add them only if the call or the country's custom asks for them."
+        }
+      ],
+      "ogImageText": "Europass-style CV: PDF, Word and Europass XML, one CV",
+      "ogImageAlt": "The first page of a CV in Polyglot CV’s default layout, made with fictitious sample data, next to the headline: Europass-style CV: PDF, Word and Europass XML, one CV",
+      "keywords": [
+        "europass cv",
+        "europass cv template",
+        "europass cv word format",
+        "europass cv pdf",
+        "european cv format",
+        "europass xml",
+        "cefr language levels cv",
+        "language self-assessment grid cv",
+        "cv for eu jobs",
+        "europass cv in english",
+        "europass cv alternative"
       ]
     }
   }
