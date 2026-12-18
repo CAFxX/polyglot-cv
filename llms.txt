@@ -1,6 +1,15 @@
 # Polyglot CV
 
-> A static web app (no backend, no login; data stays in the browser) that turns one resume into JSON Resume, Europass CV XML, HR Open Standards 4.3 JSON, schema.org JSON-LD, hResume HTML and a tagged PDF/A-3a + PDF/UA-1 that embeds them all (and a Word .docx in the same layout and a Markdown file with the same content that embed them too), with national layouts (Japan 履歴書 / 職務経歴書, Korea standard resume, US federal resume, German Lebenslauf). It imports any of these, PDFs, Word documents, Markdown files and ZIPs it made, and LinkedIn data exports.
+> One CV. Every copy reads right — to recruiters and to their software. Write your CV once. Get PDFs that applicant-tracking software reads cleanly, proper national forms and every tailored copy. Free, no account, in your browser.
+
+- **Reads right to software:** Strict PDF/A with the text in one linear reading order, so applicant-tracking systems (ATS) extract it cleanly instead of mangling it.
+- **Proper national forms:** Japanese 履歴書 and 職務経歴書, the German Lebenslauf, the US federal resume for USAJOBS, the Korean standard résumé, Europass and more, laid out as each country expects.
+- **Update once, regenerate every copy:** Keep one master CV; every version tailored to an application is regenerated from it.
+- Free, no account, runs in your browser. Also carries your data in open standards (JSON Resume, Europass, HR Open, schema.org, hResume) so tools can import it exactly.
+
+For people who apply to many places, across countries or into national forms, and for anyone who applies again whenever a good position opens.
+
+Polyglot CV is a static web app (no backend, no login; data stays in the browser) that turns one resume into JSON Resume, Europass CV XML, HR Open Standards 4.3 JSON, schema.org JSON-LD, hResume HTML and a tagged PDF/A-3a + PDF/UA-1 that embeds them all (and a Word .docx in the same layout and a Markdown file with the same content that embed them too), with national layouts (Japan 履歴書 / 職務経歴書, Korea standard resume, US federal resume, German Lebenslauf). It imports any of these, PDFs, Word documents, Markdown files and ZIPs it made, and LinkedIn data exports.
 
 One master CV (everything about the person) plus derived CVs for individual applications (selection, tailored text, translations, layout); every export is one CV, materialised, without the others. The canonical data is JSON Resume 1.0.0 with optional extensions. Never split or reorder a person's name, and never invent optional personal data; see the guide.
 
@@ -14,6 +23,9 @@ One master CV (everything about the person) plus derived CVs for individual appl
 
 ## In-page tools
 - [WebMCP tools](agents/webmcp.md): 15 tools registered by the page when the browser supports WebMCP, including list_cvs, create_cv, switch_cv and tailor_field
+
+## Privacy
+- [Privacy](privacy/): what stays on the device (the CV, always) and what the website measures (cookie-less, aggregate Cloudflare Web Analytics; never CV data)
 
 ## Agent Skill
 - [SKILL.md](skills/polyglot-cv/SKILL.md): Agent Skill for writing and converting resumes with Polyglot CV

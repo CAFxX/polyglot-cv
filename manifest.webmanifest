@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Polyglot CV",
   "short_name": "Polyglot CV",
-  "description": "Write your resume once; export JSON Resume, Europass, HR Open, schema.org, hResume and a PDF/A that embeds them all. Works offline; nothing leaves your device.",
+  "description": "Write your CV once. Get PDFs that applicant-tracking software reads cleanly, proper national forms and every tailored copy. Free, no account, in your browser.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

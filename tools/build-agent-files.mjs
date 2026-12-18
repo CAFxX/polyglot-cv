@@ -2,10 +2,15 @@
 //   js/agent-docs.js                     PCV.AGENT_DOCS (guide, for the WebMCP get_instructions tool) and PCV.SCHEMA
 //   llms-full.txt                        llms.txt followed by every linked document
 //   skills/polyglot-cv/references/*.md   copies of the agent docs; skills/polyglot-cv/assets/ the schema
+// and, first, the pitch from site-strings/en.json in index.html (title, description, JSON-LD), manifest.webmanifest,
+// llms.txt and README.md (tools/site-pages.mjs).
 // Usage: node tools/build-agent-files.mjs
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
+import { syncSources } from './site-pages.mjs';
 const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
+const pitch = syncSources((f, text) => writeFileSync(new URL(f, root), text));
+console.log(pitch.length ? 'pitch written into ' + pitch.join(', ') : 'pitch up to date');
 const docs = ['guide', 'data-model', 'formats', 'webmcp'];
 const schema = JSON.parse(read('schemas/polyglot-cv.schema.json'));
 const guide = docs.map((d) => read(`agents/${d}.md`).trim()).join('\n\n---\n\n');

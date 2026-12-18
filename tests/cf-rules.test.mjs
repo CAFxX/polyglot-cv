@@ -14,10 +14,11 @@ import { loadConfig, buildRules, mergeRules, apply, remove, verify, checkSite, P
 const c = loadConfig();
 const quiet = () => {};
 
-test('config: polyglotcv.atarimae.dev, / → /index.md', () => {
+test('config: polyglotcv.atarimae.dev, / → /index.md, /privacy/ → /privacy/index.md', () => {
   assert.equal(c.host, 'polyglotcv.atarimae.dev');
   assert.equal(c.zone, 'atarimae.dev');
   assert.equal(c.pages['/'], '/index.md');
+  assert.equal(c.pages['/privacy/'], '/privacy/index.md');
 });
 
 test('rules: one rewrite per page, one Vary rule, all ours, expressions exact', () => {
@@ -29,7 +30,7 @@ test('rules: one rewrite per page, one Vary rule, all ours, expressions exact', 
   assert.deepEqual(rw.action_parameters, { uri: { path: { value: '/index.md' } } });
   assert.equal(rw.action, 'rewrite');
   // the original path (raw), so both the HTML and the rewritten Markdown response get it, and nothing else
-  assert.equal(vary.expression, '(http.host eq "polyglotcv.atarimae.dev" and raw.http.request.uri.path in {"/"})');
+  assert.equal(vary.expression, '(http.host eq "polyglotcv.atarimae.dev" and raw.http.request.uri.path in {"/" "/privacy/"})');
   assert.deepEqual(vary.action_parameters, { headers: { Vary: { operation: 'add', value: 'Accept' } } });
   for (const x of [rw, vary]) { assert.ok(x.ref.startsWith(c.refPrefix)); assert.ok(x.enabled); assert.ok(Buffer.byteLength(x.description) < 4096); }
   // no regular expressions (not on the Free plan)

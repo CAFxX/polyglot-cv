@@ -4,6 +4,7 @@
   "host": "polyglotcv.atarimae.dev",
   "refPrefix": "polyglotcv-md-",
   "pages": {
-    "/": "/index.md"
+    "/": "/index.md",
+    "/privacy/": "/privacy/index.md"
   }
 }

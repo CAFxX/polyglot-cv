@@ -700,7 +700,9 @@
     const a = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
     ask({ title: 'About Polyglot CV', cancel: 'Close', body: [
       h('p', null, 'Write your resume once as a master CV, then make a CV for each application — in any layout and language — and export it as a PDF that embeds JSON Resume, Europass XML, HR Open, schema.org JSON-LD and hResume, or as each of those files.'),
-      h('p', null, 'Everything stays in this browser: nothing is uploaded. Back up everything (⋯) to keep a copy or move to another device.'),
+      h('p', null, 'Everything stays in this browser: nothing is uploaded. Back up everything (⋯) to keep a copy or move to another device.',
+        // the privacy page exists on the website (tools/build-site.mjs), not next to a file opened from disk
+        /^https?:$/.test(location.protocol) ? [' ', a('privacy/', 'Privacy')] : null),
       h('p', null, 'For AI agents: ', a('llms.txt', 'llms.txt'), ', the ', a('agents/guide.md', 'agent guide'), ', the in-page ', a('agents/webmcp.md', 'WebMCP tools'), ' and an ', a('skills/polyglot-cv/SKILL.md', 'Agent Skill'), '.'),
       h('p', { class: 'hint' }, PCV.GENERATOR),
     ] });

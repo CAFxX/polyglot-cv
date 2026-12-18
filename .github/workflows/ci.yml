@@ -109,7 +109,7 @@ jobs:
       - name: Generated files are up to date
         run: |
           node tools/build-agent-files.mjs
-          git diff --exit-code -- js/agent-docs.js llms-full.txt skills/
+          git diff --exit-code -- js/agent-docs.js llms-full.txt skills/ index.html manifest.webmanifest llms.txt README.md
 
       - name: Build single-file app
         run: node tools/build-single.mjs
@@ -126,7 +126,8 @@ jobs:
           node tests/e2e.mjs test-out --self-check # (every --shard split covers each group exactly once)
           node tests/e2e.mjs test-out/dist --jobs "$E2E_JOBS" --source test-out/source \
             --task 'unit=env -u PCV_PAGE node tests/unit.mjs' --task 'parity=node tests/parity.mjs test-out' \
-            --task 'negotiation=node tests/cf-rules.test.mjs && node tests/negotiation.mjs dist polyglot-cv.html'
+            --task 'negotiation=node tests/cf-rules.test.mjs && node tests/negotiation.mjs dist polyglot-cv.html' \
+            --task 'site=node tests/site-meta.mjs test-out/site-meta'
 
       - uses: actions/upload-artifact@v5
         with:
@@ -169,7 +170,7 @@ jobs:
           path: .cache/fonts
           key: fonts-${{ hashFiles('js/font-table.js', 'js/pdf.js') }}
           restore-keys: fonts-
-      - name: Build site (single-file app, agent files, font mirror, .well-known)
+      - name: Build site (single-file app, agent files, font mirror, .well-known, privacy page, link previews)
         run: |
           node tools/build-agent-files.mjs
           node tools/build-single.mjs
@@ -200,6 +201,8 @@ jobs:
           }
           check / text/html
           grep -q 'Polyglot CV' /tmp/body
+          grep -q 'property="og:image"' /tmp/body
+          check /privacy/ text/html
           check /llms.txt text/markdown
           check /index.md text/markdown
           check /manifest.webmanifest application/manifest+json

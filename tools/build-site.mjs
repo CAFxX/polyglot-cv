@@ -8,21 +8,32 @@
 //   index.md (one .md per HTML page in the sitemap)   the page described in Markdown for agents; the zone's Transform
 //                                     Rules (tools/cf-rules.json) serve it at the page's own URL for Accept: text/markdown
 //   _headers                          caching and security headers (Cloudflare static assets)
-// Usage: node tools/build-site.mjs <domain>     e.g. node tools/build-site.mjs polyglotcv.atarimae.dev
+//   privacy/ (and every static page of tools/site-pages.mjs, per language)   pages without JavaScript, from site-strings/
+//   og/<lang>-<hash>.png              the link-preview image (assets/og-image-en.png, made by tools/og-image.mjs)
+// Every HTML page of the sitemap gets its canonical URL, hreflang alternates, Open Graph and Twitter tags and, when
+// CFWA_TOKEN is set, the Cloudflare Web Analytics beacon (this build only: never dist/ or the polyglot-cv.html download).
+// Usage: node tools/build-site.mjs <domain> [--out dir] [--no-fonts]     e.g. node tools/build-site.mjs polyglotcv.atarimae.dev
+//   --out dir     write the site there instead of site/;  --no-fonts  skip the font mirror (tests of everything else)
 // Font downloads are cached in .cache/fonts (npm tarballs from registry.npmjs.org, files from raw.githubusercontent.com).
 import { readFileSync, writeFileSync, mkdirSync, cpSync, existsSync, rmSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { strings, langs, pagePath, pageLangs, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, PAGES, OG_IMAGE, DEFAULT_LANG } from './site-pages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const domain = process.argv[2];
+const args = process.argv.slice(2), opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args.splice(i, 2)[1]; };
+const outDir = opt('--out'), noFonts = args.includes('--no-fonts') && !!args.splice(args.indexOf('--no-fonts'), 1);
+const domain = args[0];
 if (!domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) { console.error('usage: node tools/build-site.mjs <domain>'); process.exit(1); }
 // Content Signals (contentsignals.org) published in robots.txt: the owner's policy for what automated systems may do
 // with the site's content. Change the values here only.
 const CONTENT_SIGNAL = 'search=yes, ai-input=yes, ai-train=no';
-const site = join(root, 'site'), cache = join(root, '.cache', 'fonts');
+// Cloudflare Web Analytics (cookie-less, aggregate; see the privacy page): the site's beacon token (public: it is in every
+// page). Empty: no analytics. The environment variable CFWA_TOKEN overrides it (tests build with and without).
+const CFWA_TOKEN = process.env.CFWA_TOKEN ?? 'cb437d73b34a4d5f8b7e562fe1efab3c';
+const site = outDir ? resolve(outDir) : join(root, 'site'), cache = join(root, '.cache', 'fonts');
 rmSync(site, { recursive: true, force: true });
 mkdirSync(site, { recursive: true }); mkdirSync(cache, { recursive: true });
 
@@ -35,11 +46,42 @@ html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta nam
 html = html.replace('<link rel="describedby"', '<link rel="alternate" type="text/markdown" href="/index.md">\n<link rel="describedby"');
 if (!html.includes('type="text/markdown" href="/index.md"')) throw new Error('could not link the Markdown version');
 if (!html.includes('name="pcv-fonts"')) throw new Error('could not mark the build as same-origin fonts');
+/* Link previews and search: the image (content-hashed name, so it can be cached for good), then each page's head */
+const origin = `https://${domain}`;
+const ogBytes = readFileSync(join(root, OG_IMAGE.file));
+const ogPath = `/og/${DEFAULT_LANG}-${createHash('sha256').update(ogBytes).digest('hex').slice(0, 12)}.png`;
+mkdirSync(join(site, 'og'), { recursive: true }); writeFileSync(join(site, ogPath), ogBytes);
+const analytics = CFWA_TOKEN ? analyticsSnippet(CFWA_TOKEN) : '';
+const seo = (s, page) => headTags(s, page, { origin, ogImageUrl: origin + ogPath });
+{
+  const s = strings(DEFAULT_LANG), headEnd = html.indexOf('</head>');
+  if (headEnd < 0 || headEnd > html.indexOf('<body')) throw new Error('index.html: no </head> before <body>');
+  let head = html.slice(0, headEnd);
+  const ld = /<script type="application\/ld\+json">.*?<\/script>/.exec(head);
+  if (!ld || !head.includes(`<meta name="description" content="`)) throw new Error('index.html: no JSON-LD or description in the head (run tools/build-agent-files.mjs)');
+  head = head.replace(ld[0], () => jsonLdScript(s, { origin, ogImageUrl: origin + ogPath }));
+  head = head.replace(/(<meta name="description" content="[^"]*">)/, (m) => m + '\n' + seo(s, 'app'));
+  html = head + (analytics ? analytics + '\n' : '') + html.slice(headEnd);
+}
 writeFileSync(join(site, 'index.html'), html);
 cpSync(join(root, 'dist', 'polyglot-cv.html'), join(site, 'polyglot-cv.html'));
 for (const f of ['llms.txt', 'llms-full.txt', 'agents', 'schemas', 'skills', 'AGENTS.md', 'icons', 'manifest.webmanifest']) cpSync(join(root, f), join(site, f), { recursive: true });
 // Service worker: a new cache per build, so a deployment replaces the offline copy.
 writeFileSync(join(site, 'sw.js'), readFileSync(join(root, 'sw.js'), 'utf8').replace('BUILD_ID', createHash('sha256').update(html).digest('hex').slice(0, 16)));
+
+/* Static pages (no JavaScript), from site-strings/<lang>.json, at /privacy/ (English) and /<lang>/privacy/ */
+const staticUrls = [];
+for (const lang of langs()) {
+  const s = strings(lang);
+  for (const page of Object.keys(PAGES)) {
+    if (page === 'app' || !pageLangs(page).includes(lang)) continue;
+    const u = pagePath(lang, page);
+    mkdirSync(join(site, u), { recursive: true });
+    writeFileSync(join(site, u, 'index.html'), staticPage(s, page, { head: seo(s, page), analytics }));
+    writeFileSync(join(site, u, 'index.md'), staticPageMarkdown(s, page, origin));
+    staticUrls.push(u);
+  }
+}
 
 /* Fonts: the first (primary) source of every regular/bold entry, verified by SRI */
 const table = JSON.parse(readFileSync(join(root, 'js', 'font-table.js'), 'utf8').match(/PCV\.FONT_TABLE = (\{.*\});/s)[1]);
@@ -65,6 +107,7 @@ function tarball(pkgAtVer) {
   tarballs.set(pkgAtVer, file); return file;
 }
 let bytesTotal = 0, n = 0;
+if (noFonts) { wanted.clear(); console.log('fonts: skipped (--no-fonts)'); }
 for (const [src, sri] of wanted) {
   // Same naming as mirrorPath() in js/pdf.js: plain characters only (Cloudflare redirects paths with "@").
   const key = src[0], path = src.slice(2), out = join(site, 'fonts', 'mirror', key, decodeURIComponent(path).replace(/[^A-Za-z0-9._/-]/g, '_'));
@@ -99,14 +142,13 @@ if (r.status) process.exit(r.status);
 cpSync(join(root, '.well-known'), join(site, '.well-known'), { recursive: true });
 
 /* robots.txt and sitemap.xml: the sitemap lists the public documents that were actually emitted into site/ */
-const origin = `https://${domain}`;
 writeFileSync(join(site, 'robots.txt'), `User-agent: *
 Content-Signal: ${CONTENT_SIGNAL}
 Allow: /
 
 Sitemap: ${origin}/sitemap.xml
 `);
-const urls = ['/', '/llms.txt', '/llms-full.txt', '/AGENTS.md'];
+const urls = ['/', ...staticUrls, '/llms.txt', '/llms-full.txt', '/AGENTS.md'];
 for (const f of readdirSync(join(site, 'agents')).sort()) if (f.endsWith('.md')) urls.push('/agents/' + f);
 urls.push('/skills/polyglot-cv/SKILL.md', '/schemas/polyglot-cv.schema.json');
 for (const u of urls) if (u !== '/' && !existsSync(join(site, u))) throw new Error('sitemap: not emitted: ' + u);
@@ -141,6 +183,7 @@ ${abs(rest).trim()}
 const mdPath = (u) => (u.endsWith('/') ? u + 'index' : u.replace(/\.html?$/, '')) + '.md';
 const htmlPages = urls.filter((u) => /(?:\/|\.html?)$/.test(u));
 for (const u of htmlPages) {
+  if (staticUrls.includes(u)) continue; // written with the page
   if (!pageMarkdown[u]) throw new Error('no Markdown version for the sitemap page ' + u + ' (add it to pageMarkdown)');
   writeFileSync(join(site, mdPath(u)), pageMarkdown[u]());
 }
@@ -160,6 +203,12 @@ writeFileSync(join(site, '_headers'), `/*
 /fonts/mirror/*
   Cache-Control: public, max-age=31536000, immutable
   Access-Control-Allow-Origin: *
+
+/og/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/polyglot-cv.html
+  Link: <${origin}/>; rel="canonical"
 
 /sw.js
   Cache-Control: no-cache

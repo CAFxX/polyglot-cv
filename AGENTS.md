@@ -81,4 +81,6 @@ then gives a load an empty area of its own, so such checks over `file://` fail a
 ## Generated files
 `js/fonts.js` (tools/build-fonts.mjs), `js/font-table.js` (tools/build-font-table.mjs), `js/vendor/zopfli.js`
 (tools/build-zopfli.mjs), `js/agent-docs.js` and `schemas/` (tools/build-agent-files.mjs), `dist/`
-(tools/build-single.mjs). Edit the sources, then regenerate.
+(tools/build-single.mjs); the pitch in `index.html` (title, description, JSON-LD), `manifest.webmanifest`, `llms.txt` and
+`README.md` (tools/build-agent-files.mjs from `site-strings/en.json`); `assets/og-image-en.png` (tools/og-image.mjs). Edit the
+sources, then regenerate.

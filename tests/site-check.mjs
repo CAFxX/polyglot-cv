@@ -1,11 +1,15 @@
 // Checks a built site (tools/build-site.mjs) before it is deployed: served over HTTP with every other host blocked,
 // the app must build PDFs in many scripts and every layout without warnings, show its Preview (PDF.js, inlined in
 // the page, in a worker), and must not try to contact any third-party server (fonts come only from its own mirror).
+// Also the pages' metadata, link previews, analytics, privacy page and service worker (tests/site-meta.mjs). The
+// analytics beacon (expected exactly when tools/build-site.mjs has a token) is answered by a stand-in, never fetched.
 // Usage: node tests/site-check.mjs [siteDir]
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { join, resolve, extname } from 'node:path';
+import { checkPages, checkBrowser } from './site-meta.mjs';
+import { BEACON_SRC } from '../tools/site-pages.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const dir = resolve(process.argv[2] || 'site');
@@ -25,7 +29,11 @@ const browser = await chromium.launch();
 const ctx = await browser.newContext();
 await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
 const external = [], errors = [];
-await ctx.route((u) => !u.href.startsWith(origin), (r) => { external.push(r.request().url()); return r.abort(); });
+await ctx.route((u) => !u.href.startsWith(origin), (r) => {
+  const u = r.request().url();
+  if (u === BEACON_SRC) return r.fulfill({ contentType: 'text/javascript', body: '' }); // the deployed site's analytics (checked in site-meta)
+  external.push(u); return r.abort();
+});
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errors.push(e.message));
 // Discovery files: robots.txt, sitemap.xml and the AI catalog exist, parse, and are linked.
@@ -87,6 +95,7 @@ const linked = await page.evaluate(() => { const l = document.querySelector('hea
 disc.push([linked === '/.well-known/ai-catalog.json', 'index.html links <link rel="ai-catalog"> to /.well-known/ai-catalog.json']);
 const alt = await page.evaluate(() => { const l = document.querySelector('head link[rel="alternate"][type="text/markdown"]'); return l && l.getAttribute('href'); });
 disc.push([alt === '/index.md', 'index.html links its Markdown version: <link rel="alternate" type="text/markdown" href="/index.md">']);
+disc.push(...checkPages(dir), ...await checkBrowser(dir, { browser }));
 await browser.close(); server.close();
 
 let failed = !result.sameOriginOnly;

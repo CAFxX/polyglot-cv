@@ -20,7 +20,10 @@ const wantsMarkdown = (req) => /text\/markdown/i.test(req.headers.get('accept') 
 const isMarkdown = (r) => /^text\/markdown/i.test(r.headers.get('content-type') || '');
 self.addEventListener('fetch', (e) => {
   const req = e.request, url = new URL(req.url);
-  if (url.origin !== location.origin) return; // CDNs: the app checks integrity itself
+  // Other origins are never handled or cached: CDNs (the app checks integrity itself) and the website's analytics beacon
+  // (static.cloudflareinsights.com, reporting to cloudflareinsights.com). Cloudflare's own endpoints on this origin
+  // (/cdn-cgi/…, e.g. the beacon's same-origin reporting) are left to the network too.
+  if (url.origin !== location.origin || url.pathname.startsWith('/cdn-cgi/')) return;
   if (req.method === 'POST' && url.pathname.endsWith('/share-target')) { e.respondWith(receiveShare(req)); return; }
   if (req.method !== 'GET') return;
   if (wantsMarkdown(req) && req.mode !== 'navigate') return; // an agent asking for Markdown: straight to the network
