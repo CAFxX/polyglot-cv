@@ -97,14 +97,15 @@
         return ctx.textBox(null, spans, { x0: 0, x1: w, top: 0 }, { lead: 1.4, draw: false }).lines;
       });
     };
-    /** Lines of a table cell. A word of a spaced script wider than its cell (an English title in a narrow column) is set
-     *  a little smaller, down to 75 %, rather than cut in two. Text in scripts written without spaces (Korean breaks
+    /** Lines of a table cell. A word of a spaced script wider than its cell (an English or German title in the narrow
+     *  직급 column: "Administrator", "IT-Projektleiter") is set smaller, down to 6 pt, rather than cut in two (a word cut
+     *  without a hyphen reads as two words to every extractor). Text in scripts written without spaces (Korean breaks
      *  between syllables as the form does; Chinese, Japanese, Thai, Lao, Khmer, Myanmar, Tibetan) is left as it is. */
     const UNSPACED = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
     const cellLay = (text, style, w, form) => {
       let k = 1, ls = lay(text, style, w, 1, form);
       if (!text || UNSPACED.test(text)) return ls;
-      while (ls.some((l) => l.cut) && k > 0.76) { k -= 0.05; ls = lay(text, style, w, k, form); }
+      while (ls.some((l) => l.cut) && style.size * (k - 0.05) >= 6 - 1e-9) { k -= 0.05; ls = lay(text, style, w, k, form); }
       return ls.some((l) => l.cut) ? lay(text, style, w, 1, form) : ls;
     };
     /** cells: [{ w (HWP units), text, label (bold, shaded, centred), head (centred), align, small, tel (a phone number in the

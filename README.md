@@ -3,7 +3,7 @@
 <!-- pitch: generated from site-strings/en.json by tools/build-agent-files.mjs; edit it there -->
 > One CV. Every copy reads right — to recruiters and to their software. Write your CV once. Get PDFs that applicant-tracking software reads cleanly, proper national forms and every tailored copy. Free, no account, in your browser.
 
-- **Reads right to software:** Strict PDF/A with the text stored in one linear reading order, so applicant-tracking systems (ATS) extract it cleanly instead of mangling it. (One exception: tools that guess the order from the page read the Korean form's career grid column by column.)
+- **Reads right to software:** Strict PDF/A with the text stored in one linear reading order, so applicant-tracking systems (ATS) extract it cleanly instead of mangling it.
 - **Proper national forms:** Japanese 履歴書 and 職務経歴書, the German Lebenslauf, the US federal resume for USAJOBS, the Korean standard résumé, Europass and more, laid out as each country expects.
 - **Update once, regenerate every copy:** Keep one master CV; every version tailored to an application is regenerated from it.
 - Free, no account, runs in your browser. Also carries your data in open standards (JSON Resume, Europass, HR Open, schema.org, hResume), so Polyglot CV — and any tool that supports them — can read it back exactly.

@@ -10,7 +10,7 @@
   "proofPoints": [
     {
       "title": "Reads right to software",
-      "text": "Strict PDF/A with the text stored in one linear reading order, so applicant-tracking systems (ATS) extract it cleanly instead of mangling it. (One exception: tools that guess the order from the page read the Korean form's career grid column by column.)"
+      "text": "Strict PDF/A with the text stored in one linear reading order, so applicant-tracking systems (ATS) extract it cleanly instead of mangling it."
     },
     {
       "title": "Proper national forms",
