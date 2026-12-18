@@ -1,12 +1,18 @@
 {
-  "$comment": "Markdown for agents on the zone's Transform Rules, applied by tools/cf-rules.mjs in the deploy job (wrangler cannot deploy zone rules). host: the only hostname the rules match (the zone is shared with other sites). pages: each HTML page of the sitemap and its Markdown version written by tools/build-site.mjs. refPrefix: marks the rules this repository owns; every other rule in the zone's phases is left as it is.",
+  "$comment": "Markdown for agents on the zone's Transform Rules, applied by tools/cf-rules.mjs in the deploy job (wrangler cannot deploy zone rules): one URL rewrite rule (a dynamic rewrite, <page> -> <page>index.md) and one Vary: Accept rule, both matched by host and by this exact list of pages. host: the only hostname the rules match (the zone is shared with other sites). pages: every HTML page of the sitemap (each ending in /; its Markdown version is <page>index.md, written by tools/build-site.mjs); print the list from a built site with node tools/cf-rules.mjs pages site (tests/site-meta.mjs and the deploy job fail when it differs). refPrefix: marks the rules this repository owns; every other rule in the zone's phases is left as it is.",
   "zone": "atarimae.dev",
   "host": "polyglotcv.atarimae.dev",
   "refPrefix": "polyglotcv-md-",
-  "pages": {
-    "/": "/index.md",
-    "/privacy/": "/privacy/index.md",
-    "/ats-friendly-resume/": "/ats-friendly-resume/index.md",
-    "/proof/": "/proof/index.md"
-  }
+  "pages": [
+    "/",
+    "/privacy/",
+    "/ats-friendly-resume/",
+    "/proof/",
+    "/us-federal-resume/",
+    "/europass-cv/",
+    "/de/lebenslauf/",
+    "/ja/rirekisho/",
+    "/ja/shokumu-keirekisho/",
+    "/ko/iryeokseo/"
+  ]
 }

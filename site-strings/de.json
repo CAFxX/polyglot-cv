@@ -1,0 +1,108 @@
+{
+  "$comment": "The site's German pages (/de/…), read by tools/site-pages.mjs; same structure as site-strings/en.json (see its $comment). The page texts were written by native German writers for that audience, not translated: change them only with a native reviewer. A page here exists in this language only (hreflang: itself and x-default). layout: the app layout its button opens (/?layout=<id>); ogImageText: the headline of its link-preview image (tools/og-image.mjs); keywords: the search phrases its writer targeted (not printed).",
+  "lang": "de",
+  "locale": "de_DE",
+  "dir": "ltr",
+  "name": "Polyglot CV",
+  "nav": {
+    "forms": "Formulare",
+    "faq": "Häufige Fragen",
+    "lebenslauf": "Lebenslauf"
+  },
+  "pages": {
+    "lebenslauf": {
+      "title": "Tabellarischer Lebenslauf als PDF & Word – kostenlos",
+      "heading": "Tabellarischer Lebenslauf – einmal schreiben, für jede Bewerbung richtig",
+      "description": "Tabellarischen Lebenslauf kostenlos erstellen: sauberes PDF/A und Word, das Personaler und Bewerbungsportale richtig lesen. Ohne Anmeldung, im Browser.",
+      "intro": "Ob Online-Bewerbungsportal oder E-Mail an die Personalabteilung: Ihr Lebenslauf wird heute meist zuerst von Software gelesen und dann von einem Menschen. Mit Polyglot CV erstellen Sie den klassischen tabellarischen Lebenslauf so, wie man ihn in Deutschland erwartet – und zwar als PDF und Word-Datei, die beide richtig lesen. Kostenlos, ohne Konto, direkt in Ihrem Browser.",
+      "layout": "de-lebenslauf",
+      "cta": "Lebenslauf jetzt erstellen",
+      "sections": [
+        {
+          "heading": "Was ein tabellarischer Lebenslauf ist",
+          "paragraphs": [
+            "Der tabellarische Lebenslauf ist in Deutschland der Standard für fast jede Bewerbung: Links stehen die Zeiträume, rechts die Stationen – Berufserfahrung, Ausbildung, Weiterbildungen, Kenntnisse. Ein amtliches Formular gibt es nicht, aber die Konventionen sind klar: DIN A4, übersichtlich gegliedert, Datumsangaben im Format MM/JJJJ, die aktuellste Station zuerst.",
+            "Zusammen mit dem Anschreiben und den Zeugnissen bildet er Ihre Bewerbungsunterlagen. Viele Personaler schauen zuerst hierauf, deshalb sollte er auf einen Blick zeigen, was Sie wann gemacht haben."
+          ]
+        },
+        {
+          "heading": "So füllen Sie ihn gut aus",
+          "list": [
+            "Umgekehrt chronologisch: Die aktuelle Stelle steht oben. Laufende Stationen kennzeichnen Sie mit „seit MM/JJJJ“.",
+            "Lücken erklären statt verstecken: Elternzeit, Pflege von Angehörigen, Weiterbildung oder Arbeitssuche dürfen als eigene Zeile im Lebenslauf stehen.",
+            "Kurz und konkret: zu jeder Stelle zwei bis vier Stichpunkte mit Ergebnissen, nicht die komplette Stellenbeschreibung.",
+            "Ein bis zwei Seiten reichen in der Regel. Wer viel Berufserfahrung hat, kürzt die frühen Stationen.",
+            "Sprachen mit Niveau angeben, am besten nach dem Gemeinsamen Europäischen Referenzrahmen (GER, A1 bis C2). Auch EDV-Kenntnisse und der Führerschein gehören unter „Kenntnisse“, wenn sie für die Stelle zählen.",
+            "Freiwillige Angaben bewusst wählen: Geburtsdatum, Staatsangehörigkeit und Foto sind in Deutschland keine Pflicht. Seit dem Allgemeinen Gleichbehandlungsgesetz (AGG) dürfen Arbeitgeber sie nicht verlangen – viele Bewerberinnen und Bewerber lassen sie deshalb weg. Familienstand, Religion oder Angaben zu den Eltern haben im Lebenslauf heute nichts mehr verloren.",
+            "Ort, Datum und Unterschrift am Ende sind üblich, aber kein Muss. Bei Online-Bewerbungen genügt der getippte Name; aktualisieren Sie das Datum vor jedem Versand."
+          ]
+        },
+        {
+          "heading": "So erstellt Polyglot CV Ihren Lebenslauf",
+          "paragraphs": [
+            "Wählen Sie das Layout „Lebenslauf (Germany)“, und Polyglot CV setzt Ihre Angaben auf A4: oben „Lebenslauf“ und die persönlichen Daten als Tabelle, darunter Berufserfahrung, Ausbildung, Weiterbildungen und Zertifikate, Kenntnisse, Projekte, Ehrenamt und weitere Abschnitte – jeweils mit einer festen Datumsspalte links und neueste Einträge zuerst. Ein Foto ist optional und erscheint, wenn Sie eines hinzufügen, oben rechts.",
+            "Am Ende steht auf Wunsch die Zeile „Ort, Datum“ mit einer Linie für die Unterschrift. Den Ort tragen Sie selbst ein; er wird nie aus Ihrer Anschrift übernommen. Hat Ihr Lebenslauf mehr als zwei Seiten, weist Polyglot CV Sie darauf hin.",
+            "Sie erhalten dasselbe Layout als PDF, als Word-Datei (.docx) zum Weiterbearbeiten und als Markdown. Die Beschriftungen des Lebenslaufs sind auf Deutsch; die Bedienoberfläche des Editors ist derzeit auf Englisch."
+          ]
+        },
+        {
+          "heading": "Lesbar für Personaler und für Bewerbungsportale",
+          "paragraphs": [
+            "Bewerbermanagementsysteme (ATS) und Bewerbungsportale ziehen zuerst den reinen Text aus Ihrer Datei und versuchen dann zu erkennen, was Name, Station, Zeitraum und Kenntnisse sind. Bei vielen Vorlagen mit Textfeldern, Seitenleisten oder Grafiken kommt dabei Durcheinander heraus – und Sie tippen am Ende alles noch einmal ins Formular.",
+            "Polyglot CV schreibt den Text in genau der Reihenfolge, in der man ihn liest: erst das Datum, dann die Stelle, das Unternehmen und die Stichpunkte. Das PDF ist ein striktes PDF/A mit eingebetteten Schriften und sauber zugeordneten Zeichen, Kopf- und Fußzeilen wie Seitenzahlen landen nicht im Text. Die Word-Datei kommt ohne Textfelder aus und nutzt einfache Absätze, Tabulatoren und echte Aufzählungen. Wie der herausgelesene Text konkret aussieht, zeigen wir auf [unserer Seite mit den Belegen](/proof/#de-lebenslauf).",
+            "Zusätzlich enthalten die Dateien Ihre Daten in offenen Standards wie JSON Resume, Europass und HR Open. So kann Polyglot CV – und jedes Programm, das diese Standards unterstützt – Ihren Lebenslauf später exakt wieder einlesen. Dass Bewerbungsportale diese Daten heute schon übernehmen, versprechen wir nicht."
+          ]
+        },
+        {
+          "heading": "Ohne Konto, Ihre Daten bleiben bei Ihnen",
+          "paragraphs": [
+            "Polyglot CV läuft vollständig in Ihrem Browser. Es gibt keine Anmeldung und keinen Server, der Ihren Lebenslauf bekommt; gespeichert wird nur lokal auf Ihrem Gerät. Ihr Lebenslauf verlässt das Gerät erst, wenn Sie selbst eine Datei herunterladen oder teilen. Nach dem ersten Besuch funktioniert die App auch offline."
+          ]
+        },
+        {
+          "heading": "Ein Lebenslauf, angepasst für jede Bewerbung",
+          "paragraphs": [
+            "Wer sich auf mehrere Stellen bewirbt, braucht selten zweimal denselben Lebenslauf. In Polyglot CV pflegen Sie einen Master-Lebenslauf und leiten daraus angepasste Versionen ab – etwa mit anderer Gewichtung der Projekte oder ohne Foto. Ändern Sie später etwas im Master, etwa eine neue Stelle oder ein neues Zertifikat, erzeugen Sie alle Versionen neu, statt jede Datei einzeln nachzupflegen. Und wenn Sie sich auch im Ausland bewerben, exportieren Sie dieselben Daten zum Beispiel im Standard-Layout für internationale Bewerbungen oder als Europass-XML."
+          ]
+        }
+      ],
+      "faq": [
+        {
+          "q": "Muss ein Foto in den Lebenslauf?",
+          "a": "Nein. In Deutschland ist ein Bewerbungsfoto freiwillig; nach dem AGG darf es nicht verlangt werden. Wenn Sie eines verwenden möchten, setzt Polyglot CV es oben rechts ein – sonst bleibt der Platz einfach frei."
+        },
+        {
+          "q": "Muss ich den Lebenslauf unterschreiben?",
+          "a": "Üblich ist es, Pflicht nicht. Polyglot CV setzt am Ende auf Wunsch „Ort, Datum“ und eine Unterschriftslinie; Sie können die Zeile auch ausschalten. Eine eingescannte Unterschrift fügt Polyglot CV nicht ein."
+        },
+        {
+          "q": "Kann ich den Lebenslauf als Word-Datei bearbeiten?",
+          "a": "Ja. Sie bekommen neben dem PDF eine .docx-Datei im gleichen Layout, die sich in Word oder LibreOffice weiterbearbeiten lässt."
+        },
+        {
+          "q": "Erstellt Polyglot CV auch das Anschreiben?",
+          "a": "Nein, Polyglot CV kümmert sich um den Lebenslauf. Das Anschreiben schreiben Sie wie gewohnt separat."
+        },
+        {
+          "q": "Was kostet das?",
+          "a": "Nichts. Polyglot CV ist kostenlos, ohne Konto und ohne Abo."
+        }
+      ],
+      "ogImageText": "Tabellarischer Lebenslauf – richtig gelesen von Mensch und Software",
+      "ogImageAlt": "Erste Seite eines tabellarischen Lebenslaufs mit erfundenen Beispieldaten, daneben die Überschrift „Tabellarischer Lebenslauf – richtig gelesen von Mensch und Software“",
+      "keywords": [
+        "tabellarischer Lebenslauf",
+        "Lebenslauf erstellen",
+        "Lebenslauf erstellen kostenlos",
+        "Lebenslauf erstellen ohne Anmeldung",
+        "Lebenslauf Vorlage Word",
+        "Lebenslauf PDF",
+        "Lebenslauf ATS",
+        "Lebenslauf Bewerbungsportal",
+        "Lebenslauf mit oder ohne Foto",
+        "Lebenslauf Unterschrift Ort Datum",
+        "Lebenslauf Muster"
+      ]
+    }
+  }
+}
