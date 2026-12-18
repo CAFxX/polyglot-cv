@@ -32,12 +32,14 @@
 
     /* ---------- Boxed rows in the HWP style ---------- */
     const UNSPACED = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
-    /** A word of a spaced script wider than its cell is set smaller (down to 6 pt), as in the PDF, rather than cut in two
-     *  (a line may break after a hyphen, as in "IT-" / "Projektleiter"). */
+    /** As the PDF: lines break where Unicode allows (after a hyphen too: "IT-" / "Projektleiter"); a word of a spaced
+     *  script still wider than its cell is set a little smaller, down to 8 pt or 80 % of the cell's size, whichever is
+     *  larger; past that the word processor breaks it. */
     const cellStyle = (text, style, w) => {
       if (!text || UNSPACED.test(text)) return style;
       const widest = Math.max(...String(text).split(/\s+|(?<=-)/).map((t) => d.measure([Object.assign({ text: t }, style)])));
-      let k = 1; while (widest * k > w && style.size * (k - 0.05) >= 6 - 1e-9) k -= 0.05;
+      const floor = Math.max(8, style.size * 0.8) / style.size;
+      let k = 1; while (widest * k > w && k - 0.05 >= floor - 1e-9) k -= 0.05;
       return k < 1 && widest * k <= w ? Object.assign({}, style, { size: style.size * k }) : style;
     };
     /** cells: [{ w (HWP units), text, label (bold, shaded, centred), head (centred), align, small, top, tel (a phone number in the

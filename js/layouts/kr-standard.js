@@ -97,15 +97,18 @@
         return ctx.textBox(null, spans, { x0: 0, x1: w, top: 0 }, { lead: 1.4, draw: false }).lines;
       });
     };
-    /** Lines of a table cell. A word of a spaced script wider than its cell (an English or German title in the narrow
-     *  직급 column: "Administrator", "IT-Projektleiter") is set smaller, down to 6 pt, rather than cut in two (a word cut
-     *  without a hyphen reads as two words to every extractor). Text in scripts written without spaces (Korean breaks
-     *  between syllables as the form does; Chinese, Japanese, Thai, Lao, Khmer, Myanmar, Tibetan) is left as it is. */
+    /** Lines of a table cell, as readable as the cell allows: lines break where Unicode allows (UAX #14: between words,
+     *  after a hyphen as in "IT-" / "Projektleiter", between Korean syllables as the form does); a word of a spaced script
+     *  still wider than its cell (an English or German title in the narrow 직급 column) is set a little smaller, down to
+     *  8 pt or 80 % of the cell's size, whichever is larger; only a word wider than that is cut in two, at its full size.
+     *  Text in scripts written without spaces (Chinese, Japanese, Thai, Lao, Khmer, Myanmar, Tibetan, Korean) is left as
+     *  it is. */
     const UNSPACED = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
     const cellLay = (text, style, w, form) => {
       let k = 1, ls = lay(text, style, w, 1, form);
       if (!text || UNSPACED.test(text)) return ls;
-      while (ls.some((l) => l.cut) && style.size * (k - 0.05) >= 6 - 1e-9) { k -= 0.05; ls = lay(text, style, w, k, form); }
+      const floor = Math.max(8, style.size * 0.8) / style.size;
+      while (ls.some((l) => l.cut) && k - 0.05 >= floor - 1e-9) { k -= 0.05; ls = lay(text, style, w, k, form); }
       return ls.some((l) => l.cut) ? lay(text, style, w, 1, form) : ls;
     };
     /** cells: [{ w (HWP units), text, label (bold, shaded, centred), head (centred), align, small, tel (a phone number in the
