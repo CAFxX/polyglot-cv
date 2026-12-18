@@ -22,7 +22,7 @@
     }
   ],
   "supporting": "Free, no account, runs in your browser.",
-  "forward": "Also carries your data in open standards (JSON Resume, Europass, HR Open, schema.org, hResume) so tools can import it exactly.",
+  "forward": "Also carries your data in open standards (JSON Resume, Europass, HR Open, schema.org, hResume), so Polyglot CV — and any tool that supports them — can read it back exactly.",
   "audience": "For people who apply to many places, across countries or into national forms, and for anyone who applies again whenever a good position opens.",
   "featureList": [
     "PDF/A-3a + PDF/UA-1 with text that extracts cleanly in reading order",
@@ -33,7 +33,7 @@
     "Europass CV XML",
     "Word (.docx) and Markdown in the same layouts",
     "One master CV with tailored versions per application",
-    "JSON Resume, HR Open Standards 4.3, schema.org JSON-LD and hResume embedded in every PDF",
+    "JSON Resume, HR Open Standards 4.3, schema.org JSON-LD and hResume embedded in the PDF (optional)",
     "Imports LinkedIn data exports",
     "Works offline; no account"
   ],
@@ -52,13 +52,15 @@
           "heading": "Your CV stays on your device",
           "paragraphs": [
             "Polyglot CV runs entirely in your browser. Everything you type or import is processed on your device; there is no account and no server that receives it.",
-            "Your CV is stored in your browser's local storage on this device, until you delete it or clear the site's data. It leaves your device only when you export, download or share a file yourself."
+            "Your CV is stored in your browser's local storage on this device, until you delete it or clear the site's data. It leaves your device only when you export, download or share a file yourself.",
+            "The installed app also uses your browser's Cache Storage: for its own files and fonts (so it works offline), and for a file you share into it from another app, which is held there only until it is imported and then deleted.",
+            "If you give a photo as a web address instead of a file, your browser fetches it from that address when the CV is built."
           ]
         },
         {
           "heading": "Analytics on this website",
           "paragraphs": [
-            "The website (not the downloadable single-file app) uses Cloudflare Web Analytics to count visits. It sets no cookies. It collects aggregate page views, referring sites, countries and page-load performance; it does not collect personal data and never receives anything from your CV.",
+            "The website (not the downloadable single-file app) uses Cloudflare Web Analytics to count visits. It sets no cookies, uses no identifiers and stores no IP addresses; it reports aggregate page views, referring sites, countries and page-load performance, and never receives anything from your CV. (Like any web server, Cloudflare processes your IP address and browser user agent to deliver each request.)",
             "The app's fonts are served from this same website, not from a third-party font service."
           ]
         },

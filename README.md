@@ -6,7 +6,7 @@
 - **Reads right to software:** Strict PDF/A with the text in one linear reading order, so applicant-tracking systems (ATS) extract it cleanly instead of mangling it.
 - **Proper national forms:** Japanese 履歴書 and 職務経歴書, the German Lebenslauf, the US federal resume for USAJOBS, the Korean standard résumé, Europass and more, laid out as each country expects.
 - **Update once, regenerate every copy:** Keep one master CV; every version tailored to an application is regenerated from it.
-- Free, no account, runs in your browser. Also carries your data in open standards (JSON Resume, Europass, HR Open, schema.org, hResume) so tools can import it exactly.
+- Free, no account, runs in your browser. Also carries your data in open standards (JSON Resume, Europass, HR Open, schema.org, hResume), so Polyglot CV — and any tool that supports them — can read it back exactly.
 
 For people who apply to many places, across countries or into national forms, and for anyone who applies again whenever a good position opens.
 <!-- /pitch -->
