@@ -46,7 +46,11 @@
     "forms": "Forms",
     "faq": "Frequently asked questions",
     "us-federal-resume": "US federal resume",
-    "europass-cv": "Europass CV"
+    "europass-cv": "Europass CV",
+    "rirekisho": "Rirekisho (Japan)",
+    "shokumu-keirekisho": "Shokumu keirekisho (Japan)",
+    "lebenslauf": "Lebenslauf (Germany)",
+    "iryeokseo": "Korean standard résumé"
   },
   "pages": {
     "privacy": {
@@ -357,7 +361,7 @@
             "Languages: list your mother tongue(s), then rate each other language with the CEFR levels A1 to C2, separately for listening, reading, spoken interaction, spoken production and writing. Be honest: interviews are often partly held in that language. Mention certificates (IELTS, DELE, Goethe, DELF…) as certifications.",
             "Experience first, most recent at the top, with dates as month and year. Write what you did and achieved, not only the job title; a few short bullet points read better than a dense paragraph.",
             "Write qualifications as they are called in the country where you earned them, and add the field of study. A national title alone (Laurea magistrale, Grado, Diplom) can mean little abroad.",
-            "Photo, date of birth and nationality are optional. Leave them out unless the call or the custom of the country asks for them.",
+            "Photo, date of birth and nationality are optional. Leave them out unless the call or the custom of the country asks for them. Polyglot CV's layout prints a photo if you add one, but not your date of birth or nationality: those go only into the Europass XML file, so if a call asks for them on the CV itself, write them into your profile summary.",
             "Keep it short: two pages are plenty for most people. Long lists of courses belong in an annex, not in the CV.",
             "Write the CV in the language of the job ad. For a call in English from Brussels, that is English, even if your previous CVs were in Italian or Spanish."
           ]
@@ -380,7 +384,7 @@
         {
           "heading": "Your data stays with you",
           "paragraphs": [
-            "Polyglot CV runs entirely in your browser. There is no account and no server that receives your CV: it is saved on your device and leaves it only when you export or share a file yourself. After your first visit it even works offline. Optionally, the PDF and Word files also carry your data in open standards (Europass, JSON Resume, HR Open, schema.org, hResume), so Polyglot CV, and any tool that supports them, can read the CV back exactly."
+            "Polyglot CV runs entirely in your browser. There is no account and no server that receives your CV: it is saved on your device and leaves it only when you export or share a file yourself. After your first visit it even works offline. Optionally, the PDF and Word files also carry your data in open standards (Europass, JSON Resume, HR Open, schema.org, hResume), so Polyglot CV, and any tool that supports them, can read the CV back exactly. Hiring systems and job portals do not import that embedded data today."
           ]
         },
         {
@@ -413,7 +417,7 @@
         },
         {
           "q": "Should I add a photo and my date of birth?",
-          "a": "On a Europass CV they are optional. Many employers in Europe neither expect nor want them, and some calls ask you not to include them. Add them only if the call or the country's custom asks for them."
+          "a": "On a Europass CV they are optional. Many employers in Europe neither expect nor want them, and some calls ask you not to include them. Add them only if the call or the country's custom asks for them. Polyglot CV prints a photo if you add one; it does not print your date of birth or nationality (they go only into the Europass XML file), so when a call asks for them on the CV, write them into your profile summary."
         }
       ],
       "ogImageText": "Europass-style CV: PDF, Word and Europass XML, one CV",

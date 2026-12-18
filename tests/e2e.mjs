@@ -2702,7 +2702,7 @@ G('layout-link', async () => {
   // ?layout=<id> (the website's form pages link to the app with it): read once and removed from the address; nothing
   // stored → the app starts in that layout (its sample; the welcome's Start makes a blank CV in it); a stored CV is never
   // changed by the link: a notice offers the layout (switch this CV / new CV / dismiss); unknown ids are ignored.
-  // Over http (stored CVs across loads) and from file://.
+  // Over http (stored CVs across loads), with another tab open, offline from the service worker's cache, and from file://.
   const http = await import('node:http'), { statSync } = await import('node:fs');
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
   const base = process.env.PCV_PAGE ? dirname(process.env.PCV_PAGE) : root, page0 = process.env.PCV_PAGE ? basename(process.env.PCV_PAGE) : 'index.html';
@@ -2784,7 +2784,46 @@ G('layout-link', async () => {
       check(s.search === '' && s.layout === 'master' && s.name === await p.evaluate(() => window.PCV.model.sample('en').basics.name), '?layout=constructor (not a layout): ignored');
       await ctx.close();
     }
-    // 5. from file://
+    // 5. another tab open: the link's notice in the new tab; its choice reaches the other tab like any save (no conflict)
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(welcomed);
+      const a = await open(ctx, HTTP);
+      await a.fill('#f-basics-name', 'Two Tabs'); await a.waitForTimeout(700);
+      const b = await open(ctx, HTTP + '?layout=kr-standard');
+      let sb = await state(b);
+      const sa0 = await state(a);
+      check(sb.notice && sb.name === 'Two Tabs' && sb.cvs.length === 0 && sa0.cvs.length === 0 && !sa0.notice, 'another tab open: the new tab shows the notice; neither tab changes anything');
+      await b.click('#layout-offer [data-act="new"]');
+      const took = await a.waitForFunction(() => (window.PCV.app.doc.meta.polyglotcv.cvs || []).length === 1, null, { timeout: 5000 }).then(() => true, () => false);
+      const sa = await state(a);
+      check(took && JSON.stringify(sa.cvs) === '["kr-standard"]' && sa.name === 'Two Tabs' && sa.layout === 'master' && !await a.locator('#storage-conflict').count(),
+        'New CV in the link tab: the other tab (nothing unsaved) shows it without a conflict, and keeps its own view');
+      await ctx.close();
+    }
+    // 6. offline, from the app cached by the service worker: same behaviour
+    {
+      const types2 = { ...types, '.png': 'image/png' };
+      const sw = http.createServer((q, r) => { let x = decodeURIComponent(new URL(q.url, 'http://x').pathname); if (x.endsWith('/')) x += page0; const f = join(base, x); if (!f.startsWith(base) || !existsSync(f) || !statSync(f).isFile()) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': types2[extname(f)] || 'application/octet-stream' }); r.end(readFileSync(f)); });
+      await new Promise((res) => sw.listen(0, '127.0.0.1', res));
+      const ROOT = `http://127.0.0.1:${sw.address().port}/`;
+      try {
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(welcomed);
+        let p = await open(ctx, ROOT);
+        await p.evaluate(() => navigator.serviceWorker.ready);
+        await p.reload(); await p.waitForFunction(() => window.PCV && window.PCV.app);
+        const controlled = await p.evaluate(() => !!navigator.serviceWorker.controller);
+        await ctx.setOffline(true);
+        await p.goto(ROOT + '?layout=de-lebenslauf'); await p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 15000 });
+        let s = await state(p);
+        check(controlled && s.layout === 'de-lebenslauf' && s.search === '' && !s.notice, `offline (cached app), nothing stored: ?layout=de-lebenslauf opens in that layout and leaves the address`);
+        await p.fill('#f-basics-name', 'Offline Person'); await p.waitForTimeout(700);
+        p = await open(ctx, ROOT + '?layout=us-federal');
+        s = await state(p);
+        check(s.notice && s.layout === 'de-lebenslauf' && s.name === 'Offline Person' && s.search === '', 'offline, a CV stored: the notice offers the layout; nothing changes');
+        await ctx.close();
+      } finally { sw.close(); }
+    }
+    // 7. from file://
     {
       const ctx = await browser.newContext(); await ctx.addInitScript(welcomed);
       const p = await open(ctx, FILE + '?layout=kr-standard');
@@ -3101,7 +3140,9 @@ const TASK_TIMEOUT = +process.env.E2E_TASK_TIMEOUT || 3 * 340;
 //   phones   the Preview's PDF.js (script files in the source, inlined and run from a blob: URL in the single file) and
 //            the stylesheets (linked files or inlined) on phone screens;
 //   a11y     the stylesheets as applied: dark mode, contrast, focus, right-to-left, forced colours.
-const BUILD = ['storage', 'pwa', 'phones', 'a11y'];
+//   layout-link  ?layout= links: over http, offline from the service worker's cache (which pre-caches the build's files),
+//            and from file://.
+const BUILD = ['storage', 'pwa', 'phones', 'a11y', 'layout-link'];
 const names = [...GROUPS.keys()];
 const est = (n) => EST[n] || TASK_EST[n] || 30;
 /** The i-th (1-based) of n disjoint parts of the groups, balanced by EST (longest first, each to the lightest part). */
