@@ -11,14 +11,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig, buildRules, mergeRules, apply, remove, verify, checkSite, PHASES } from '../tools/cf-rules.mjs';
 
-const c = loadConfig();
+const cfg = loadConfig();
+// The flow tests below use one page (/); the real configuration (more pages) is checked on its own first.
+const c = { ...cfg, pages: { '/': '/index.md' } };
 const quiet = () => {};
 
 test('config: polyglotcv.atarimae.dev, / → /index.md, /privacy/ → /privacy/index.md', () => {
-  assert.equal(c.host, 'polyglotcv.atarimae.dev');
-  assert.equal(c.zone, 'atarimae.dev');
-  assert.equal(c.pages['/'], '/index.md');
-  assert.equal(c.pages['/privacy/'], '/privacy/index.md');
+  assert.equal(cfg.host, 'polyglotcv.atarimae.dev');
+  assert.equal(cfg.zone, 'atarimae.dev');
+  assert.deepEqual(cfg.pages, { '/': '/index.md', '/privacy/': '/privacy/index.md' });
+  const r = buildRules(cfg);
+  assert.equal(r[PHASES.rewrite].length, 2);
+  assert.equal(r[PHASES.headers][0].expression, '(http.host eq "polyglotcv.atarimae.dev" and raw.http.request.uri.path in {"/" "/privacy/"})');
 });
 
 test('rules: one rewrite per page, one Vary rule, all ours, expressions exact', () => {
@@ -30,7 +34,7 @@ test('rules: one rewrite per page, one Vary rule, all ours, expressions exact', 
   assert.deepEqual(rw.action_parameters, { uri: { path: { value: '/index.md' } } });
   assert.equal(rw.action, 'rewrite');
   // the original path (raw), so both the HTML and the rewritten Markdown response get it, and nothing else
-  assert.equal(vary.expression, '(http.host eq "polyglotcv.atarimae.dev" and raw.http.request.uri.path in {"/" "/privacy/"})');
+  assert.equal(vary.expression, '(http.host eq "polyglotcv.atarimae.dev" and raw.http.request.uri.path in {"/"})');
   assert.deepEqual(vary.action_parameters, { headers: { Vary: { operation: 'add', value: 'Accept' } } });
   for (const x of [rw, vary]) { assert.ok(x.ref.startsWith(c.refPrefix)); assert.ok(x.enabled); assert.ok(Buffer.byteLength(x.description) < 4096); }
   // no regular expressions (not on the Free plan)
