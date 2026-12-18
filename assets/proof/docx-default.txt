@@ -12,7 +12,7 @@ Comfortable leading multidisciplinary teams, mentoring juniors, and explaining e
 
 EXPERIENCE
 
-	Lead Structural Engineer	Mar 2020 – Present
+Lead Structural Engineer   Mar 2020 – Present
 
 Example Bridgeworks Ltd  ·  Bristol, United Kingdom
 
@@ -24,11 +24,11 @@ Introduced parametric design workflow, reducing iteration time by 60%
 
 Mentor to six graduate engineers
 
-	Career break — family care	Sept 2018 – Feb 2020
+Career break — family care   Sept 2018 – Feb 2020
 
 Full-time carer for a family member. Completed a part-time course in timber engineering.
 
-	Structural Engineer	Jul 2012 – Aug 2018
+Structural Engineer   Jul 2012 – Aug 2018
 
 Công ty Tư vấn Xây dựng Ví Dụ  ·  Ho Chi Minh City, Viet Nam
 
@@ -38,7 +38,7 @@ Delivered seismic assessments for 12 schools
 
 EDUCATION
 
-	MSc, Structural Engineering	2010 – 2012
+MSc, Structural Engineering   2010 – 2012
 
 Example University of Technology
 
@@ -46,41 +46,41 @@ Grade: Cum laude
 
 Courses: Bridge Design, Timber Structures
 
-	BEng, Civil Engineering	2005 – 2010
+BEng, Civil Engineering   2005 – 2010
 
 Ví Dụ Polytechnic University
 
 SKILLS
 
-	Structural analysis   Expert
+Structural analysis   Expert
 
 FEM  ·  SCIA Engineer  ·  Eurocodes
 
-	Computational design
+Computational design
 
 Grasshopper  ·  Python
 
 LANGUAGES
 
-	Vietnamese   Native
+Vietnamese   Native
 
-	English   Proficient
+English   Proficient
 
 Listening C2  ·  Reading C2  ·  Spoken interaction C1  ·  Spoken production C1  ·  Writing C1
 
-	Dutch   Independent
+Dutch   Independent
 
 Listening B2  ·  Reading B2  ·  Spoken interaction B1  ·  Spoken production B1  ·  Writing B1
 
 CERTIFICATIONS
 
-	Chartered Bridge Engineer	12 May 2016
+Chartered Bridge Engineer   12 May 2016
 
 Example Institution of Bridge Engineers
 
 PUBLICATIONS
 
-	Timber–concrete composite decks for short-span bridges	2022
+Timber–concrete composite decks for short-span bridges   2022
 
 Example Journal of Bridge Structures
 
@@ -88,7 +88,7 @@ journal.example.org/2022/timber-concrete-decks
 
 VOLUNTEERING
 
-	Maintainer	2021 – Present
+Maintainer   2021 – Present
 
 Open bridge-inspection dataset
 

@@ -1,6 +1,7 @@
 /* Federal resume (USA, USAJOBS / OPM). US Letter, one plain column (USAJOBS strips styling), 10 pt body text and 0.6 in margins,
- * never smaller. Each job gives title (with series/grade), employer and location, MM/YYYY dates and hours per week, then
- * optional salary and supervisor, then duties and accomplishments. Never printed: photo, birth date or age, gender, pronouns,
+ * never smaller. Each job gives its title (with series/grade) and, after it on its line, its MM/YYYY dates and hours per
+ * week; then employer and location, optional salary and supervisor, then duties and accomplishments. The dates follow the
+ * title, not set apart at the right edge (extractors that guess the reading order read such a column out of place). Never printed: photo, birth date or age, gender, pronouns,
  * nationalities (only a citizenship statement you write), and there is no SSN field. OPM limits federal resumes to two
  * pages (from 27 September 2025): a longer result gets a warning, and the text is not shrunk to fit. */
 (function () {
@@ -30,16 +31,25 @@
     const textRows = (text, style, box = { x0, x1 }, lead, type = 'P', attrs) => (text ? tag.rows(tag.node(type, attrs), lay(text, style, box.x1 - box.x0, lead).map((l) => ({ h: l.height, draw: (pg, top) => ctx.drawLines(pg, [l], top, box, auto(l)) }))) : []);
     const mmyyyy = (d) => { const p = U.parseDate(d); return !p ? String(d || '') : p.m ? `${String(p.m).padStart(2, '0')}/${p.y}` : String(p.y); };
     const range = (a, e) => (a || e ? `${a ? mmyyyy(a) : ''} – ${e ? mmyyyy(e) : T_.present}` : '');
-    /** A line with text at the start and other text at the end (dates, hours). */
-    /** (the text at the start first, then the one at the end: the order a reader and a parser take them in) */
-    const split = (left, right, lstyle, rstyle = META, ltype = 'P', rattrs) => {
-      const rl = right ? lay(right, rstyle, W * 0.45)[0] : null;
-      const ll = left ? lay(left, lstyle, W - (rl ? rl.width + 14 : 0)) : [];
-      const h = Math.max(ll.reduce((a, l) => a + l.height, 0), rl ? rl.height : 0);
-      return { h, keepNext: true, draw: (pg, top) => {
-        if (ll.length) tag.el(ltype, null, () => ctx.drawLines(pg, ll, top, { x0, x1: x1 - (rl ? rl.width + 14 : 0) }, ll[0] ? auto(ll[0]) : 'start'));
-        if (rl) tag.el('P', rattrs, () => ctx.drawLines(pg, [rl], top, { x0, x1 }, 'end'));
-      } };
+    const keep = (rows) => rows.map((r) => Object.assign(r, { keepNext: true }));
+    /** An entry's title (H3) and its dates (and hours: a P), the dates following the title on its last line, three spaces
+     *  after it, or on the next line when they do not fit there; on the side the title starts from. In the column's flow,
+     *  never apart at the right edge: an extractor that guesses the reading order from where text sits (pdftotext's
+     *  default mode) reads a column of dates there out of place (after the entry's text, or at the end of the page). */
+    const GAP = T.layout([Object.assign({ text: '0   0' }, META)], 1e4, {}).lines[0].width - T.layout([Object.assign({ text: '00' }, META)], 1e4, {}).lines[0].width;
+    const titled = (title, dates, attrs) => {
+      const tl = title ? lay(title, BOLD, W) : [], dl = dates ? lay(dates, META, W)[0] : null, last = tl[tl.length - 1];
+      if (!last) return dl ? keep(textRows(dates, META, undefined, undefined, 'P', attrs)) : [];
+      const align = auto(last), atEnd = align === 'end';
+      const rows = keep(tag.rows(tag.node('H3'), tl.map((l) => ({ h: l.height, draw: (pg, top) => ctx.drawLines(pg, [l], top, { x0, x1 }, auto(l)) }))));
+      if (!dl) return rows;
+      if (last.width + GAP + dl.width > W) return [...rows, ...keep(tag.rows(tag.node('P', attrs), [{ h: dl.height, draw: (pg, top) => ctx.drawLines(pg, [dl], top, { x0, x1 }, align) }]))];
+      const r = rows[rows.length - 1], box = atEnd ? { x0, x1: x1 - last.width - GAP } : { x0: x0 + last.width + GAP, x1 };
+      rows[rows.length - 1] = Object.assign({}, r, { draw: (pg, top, first) => {
+        r.draw(pg, top, first);
+        tag.el('P', attrs, () => ctx.drawLines(pg, [Object.assign({}, dl, { height: last.height, size: last.size })], top, box, align));
+      } });
+      return rows;
     };
     const space = (h) => ({ h, draw() {} });
     /** Text, then a list: parted as paragraphs are (PARA). */
@@ -86,13 +96,13 @@
     const newest = (list, k1, k2) => (list || []).slice().sort((a, c) => cmp(c[k2] || '9999', a[k2] || '9999') || cmp(c[k1], a[k1]));
     if (b.summary) section('summary', [textRows(b.summary, BODY)]);
     section('work', newest(m.work, 'startDate', 'endDate').map((w) => {
-      const title = [w.position || w.name, w.payGrade].filter(Boolean).join(', ');
+      const head = [w.position || w.name, w.payGrade].filter(Boolean).join(', ');
       const org = [w.position ? w.name : '', w.department, w.location].filter(Boolean).join(' — ');
       const hours = w.hoursPerWeek != null && w.hoursPerWeek !== '' ? `${w.hoursPerWeek} ${T_.hours}` : '';
       const sup = w.supervisor || {};
       const meta = [w.employmentType, w.salary && `${T_.salary}: ${w.salary}`,
         (sup.name || sup.phone) && `${T_.supervisor}: ${[sup.name, sup.phone].filter(Boolean).join(', ')}${sup.mayContact != null && sup.mayContact !== '' ? `; ${T_.mayContact}: ${sup.mayContact === true || sup.mayContact === 'yes' ? T_.yes : T_.no}` : ''}`].filter(Boolean).join('  |  ');
-      return [split(title, range(w.startDate, w.endDate), BOLD, META, 'H3'), ...(org || hours ? [split(org, hours, BODY, META, 'P', EN)] : []), ...textRows(meta, U.telStyle(BODY, sup.phone)).map((r) => Object.assign(r, { keepNext: true })),
+      return [...titled(head, [range(w.startDate, w.endDate), hours].filter(Boolean).join('  |  '), EN), ...keep(textRows(org, BODY)), ...keep(textRows(meta, U.telStyle(BODY, sup.phone))),
         ...(w.summary || (w.highlights || []).length ? body(...thenList(textRows(w.summary, BODY), bullets(w.highlights))) : [space(2)])]; // (a job is always a Div)
     }));
 
@@ -104,9 +114,9 @@
       const where = [deg === e.institution ? '' : e.institution, e.location].filter(Boolean).join(' — ');
       const date = e.endDate ? (e.status === 'expected' ? `${T_.expected} ` : '') + mmyyyy(e.endDate) : '';
       const extra = [e.score && `${T_.gpa}: ${e.score}`, e.credits && `${T_.credits}: ${e.credits}`, (e.status === 'withdrawn' || e.status === 'coursework') && e.startDate ? range(e.startDate, e.endDate) : ''].filter(Boolean).join('  |  ');
-      return [split(deg, date, BOLD, META, 'H3'), ...textRows(where, BODY), ...textRows(extra, BODY), ...(e.courses || []).length ? textRows(e.courses.join(', '), BODY) : []];
+      return [...titled(deg, date), ...textRows(where, BODY), ...textRows(extra, BODY), ...(e.courses || []).length ? textRows(e.courses.join(', '), BODY) : []];
     }));
-    section('certificates', newest(m.certificates, 'date', 'date').map((c) => [split(c.name || '', c.date ? mmyyyy(c.date) : '', BOLD, META, 'H3'), ...textRows([c.issuer, c.number && `${T_.number} ${c.number}`].filter(Boolean).join('  |  '), BODY)]));
+    section('certificates', newest(m.certificates, 'date', 'date').map((c) => [...titled(c.name || '', c.date ? mmyyyy(c.date) : ''), ...textRows([c.issuer, c.number && `${T_.number} ${c.number}`].filter(Boolean).join('  |  '), BODY)]));
     section('languages', [(m.languages || []).length ? textRows(m.languages.map((l) => {
       const dims = PCV.codes.CEFR_DIMS.filter(([k]) => l.cefr && l.cefr[k]).map(([k]) => l.cefr[k]);
       return [l.language || l.code, l.native ? T_.native : l.fluency, dims.length ? 'CEFR ' + [...new Set(dims)].join('/') : ''].filter(Boolean).join(' — ');
@@ -114,10 +124,10 @@
     // skills with a level or keywords one per line; consecutive names alone in one wrapping line
     section('skills', [(m.skills || []).length ? textRows(U.skillRuns(m.skills).flatMap((r) => (r.plain ? [r.items.map((k) => k.name).join(' · ')]
       : r.items.map((k) => [k.name, k.level].filter(Boolean).join(' (') + (k.level ? ')' : '') + ((k.keywords || []).length ? ': ' + k.keywords.join(', ') : '')))).join('\n'), BODY) : []]);
-    section('awards', newest(m.awards, 'date', 'date').map((a) => [split([a.title, a.awarder].filter(Boolean).join(' — '), a.date ? mmyyyy(a.date) : '', BOLD, META, 'H3'), ...body(...textRows(a.summary, BODY))]));
-    section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => [split([v.position, v.organization].filter(Boolean).join(' — '), range(v.startDate, v.endDate), BOLD, META, 'H3'), ...(v.hoursPerWeek ? textRows(`${v.hoursPerWeek} ${T_.hours}`, BODY, undefined, undefined, 'P', EN) : []), ...body(...thenList(textRows(v.summary, BODY), bullets(v.highlights)))]));
+    section('awards', newest(m.awards, 'date', 'date').map((a) => [...titled([a.title, a.awarder].filter(Boolean).join(' — '), a.date ? mmyyyy(a.date) : ''), ...body(...textRows(a.summary, BODY))]));
+    section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => [...titled([v.position, v.organization].filter(Boolean).join(' — '), [range(v.startDate, v.endDate), v.hoursPerWeek ? `${v.hoursPerWeek} ${T_.hours}` : ''].filter(Boolean).join('  |  '), EN), ...body(...thenList(textRows(v.summary, BODY), bullets(v.highlights)))]));
     section('publications', (m.publications || []).map((p) => textRows([p.name, p.publisher, p.releaseDate && mmyyyy(p.releaseDate), p.url && ctx.bare(p.url)].filter(Boolean).join('. '), BODY)));
-    section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => [split(p.name || '', range(p.startDate, p.endDate), BOLD, META, 'H3'), ...body(...thenList(textRows(p.description, BODY), bullets(p.highlights)))]));
+    section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => [...titled(p.name || '', range(p.startDate, p.endDate)), ...body(...thenList(textRows(p.description, BODY), bullets(p.highlights)))]));
     section('references', (m.references || []).map((r) => { const name = textRows(r.name, BOLD, undefined, undefined, 'H3'), text = textRows(r.reference, BODY); return [...name, ...(name.length ? body(...text) : text)]; }));
 
     f.note({ x0, x1 }, st('sans', 6.8, MUTED), 40);

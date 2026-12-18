@@ -41,7 +41,7 @@
           if (r.bullet) { paras.push(d.p(spans, Object.assign({ list: { numId }, ind: { start: DC + 11, hanging: 11 }, line: lead(r.style) }, afterText && r === rows.find((x) => x.bullet) ? { before: PARA } : {}))); return; }
           // the date column keeps its place (left-to-right paragraph) where it holds something
           paras.push(d.p(first ? [Object.assign({ text: left || '', lang: o.label ? DE : undefined }, DATE), { tab: true }, ...spans] : spans,
-            Object.assign({ ind: first ? { start: DC, hanging: DC } : { start: DC }, tabs: first ? [{ type: 'start', pos: DC }] : null, line: lead(r.style), keepNext: first && rows.length + lines.length > 2, heading: first && r.heading ? 3 : 0 }, first ? { bidi: false } : {})));
+            Object.assign({ ind: first ? { start: DC, hanging: DC } : { start: DC }, tabs: first ? [{ type: 'start', pos: DC }] : null, line: lead(r.style), keepNext: first && rows.length + lines.length > 2, heading: first && r.heading ? 3 : 0 }, first ? { bidi: false } : {}, r.heading && j === lines.length - 1 && i < rows.length - 1 ? { after: 2 } : {}))); // (2 pt under a title: the PDF's TITLE_PAD)
         });
       });
       return paras;

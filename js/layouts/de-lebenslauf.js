@@ -44,11 +44,18 @@
         tag.into(lbody, () => ctx.drawLines(pg, [l], top, r ? { x0: cbox.x0, x1: cbox.x1 - 11 } : { x0: cbox.x0 + 11, x1: cbox.x1 }, auto(l)));
       }) }));
     }));
+    /** An entry's title, and TITLE_PAD under it (dropped when nothing follows): with no room between them, a tall font's
+     *  boxes (CJK fonts reach 1.16 em above and 0.29 em below the baseline) overlap the line below, and an extractor that
+     *  guesses the reading order from the page (pdftotext) no longer sees that line under the title: it reads it after
+     *  the next entries. */
+    const TITLE_PAD = 2;
+    const titleRows = (t) => { const r = rowsOf(t, BOLD, cbox, undefined, 'H3'); return r.length ? [...r, { h: TITLE_PAD, pad: true, keepNext: true, draw() {} }] : r; };
     /** Text, then a list: parted as paragraphs are (PARA). */
     const thenList = (text, list) => [...text, ...(text.length && list.length ? [{ h: PARA, keepNext: true, draw() {} }] : []), ...list];
     /** One table row: date (or label) in the left column beside the first rows of the content. As a table row (o.row:
      *  TR with a TH for the label, TD for the content) or an entry (Div: P date, then the content). */
     const entry = (left, rows, o = {}) => {
+      if (rows.length && rows[rows.length - 1].pad) rows = rows.slice(0, -1);
       if (!rows.length) rows = [{ h: 14, draw() {} }];
       const dl = left ? lay(left, DATE, DC - 8, 1.38) : [];
       const dh = dl.reduce((a, l) => a + l.height, 0), first = rows[0];
@@ -106,12 +113,12 @@
     if (b.summary) section('summary', [rowsOf(b.summary, BODY)]);
 
     section('work', newest(m.work, 'startDate', 'endDate').map((w) => entry(range(w.startDate, w.endDate), [
-      ...rowsOf(w.position || w.name || '', BOLD, cbox, undefined, 'H3'), ...rowsOf([w.position ? w.name : '', w.department, w.location].filter(Boolean).join(', '), SUB),
+      ...titleRows(w.position || w.name || ''), ...rowsOf([w.position ? w.name : '', w.department, w.location].filter(Boolean).join(', '), SUB),
       ...thenList(rowsOf(w.summary, BODY), bullets(w.highlights))])));
     section('education', newest(m.education, 'startDate', 'endDate').map((e) => {
       const st2 = e.status === 'expected' ? ` (${T_.expected})` : e.status === 'withdrawn' || e.status === 'coursework' ? ` (${T_.withdrawn})` : e.status === 'enrolled' ? ` (${T_.enrolled})` : '';
       const title = ([e.studyType, e.area].filter(Boolean).join(' ') || e.institution || (e.summary ? '' : (e.courses || []).length ? T_.courses : '')) + st2; // courses alone: "Kurse"
-      return entry(range(e.startDate, e.endDate), [...rowsOf(title, BOLD, cbox, undefined, 'H3'), ...rowsOf([title.startsWith(e.institution || '\u0000') ? '' : e.institution, e.location].filter(Boolean).join(', '), SUB),
+      return entry(range(e.startDate, e.endDate), [...titleRows(title), ...rowsOf([title.startsWith(e.institution || '\u0000') ? '' : e.institution, e.location].filter(Boolean).join(', '), SUB),
         ...rowsOf([e.score && `${T_.grade}: ${e.score}`, (e.courses || []).join(', ')].filter(Boolean).join(' · '), BODY), ...rowsOf(e.summary, BODY)]);
     }));
     section('certificates', newest(m.certificates, 'date', 'date').map((c) => entry(c.date ? mmjjjj(c.date) : '', [...rowsOf(c.name || '', BODY), ...rowsOf([c.issuer, c.number].filter(Boolean).join(', '), SUB)])));
@@ -123,8 +130,8 @@
     section('skills', [langs.length ? entry(T_.languages, rowsOf(langs.join('\n'), BODY)) : null,
       ...U.skillRuns(m.skills).flatMap((r) => (r.plain ? [entry('', rowsOf(r.items.map((k) => k.name).join(' · '), BODY))] // names alone: one wrapping row
         : r.items.map((k) => entry(k.name || '', rowsOf([k.level, (k.keywords || []).join(', ')].filter(Boolean).join(' – ') || ' ', BODY)))))]);
-    section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => entry(range(p.startDate, p.endDate), [...rowsOf(p.name || '', BOLD, cbox, undefined, 'H3'), ...rowsOf([(p.roles || []).join(', '), p.entity].filter(Boolean).join(', '), SUB), ...thenList(rowsOf(p.description, BODY), bullets(p.highlights))])));
-    section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => entry(range(v.startDate, v.endDate), [...rowsOf(v.position || v.organization || '', BOLD, cbox, undefined, 'H3'), ...rowsOf(v.position ? v.organization : '', SUB), ...thenList(rowsOf(v.summary, BODY), bullets(v.highlights))])));
+    section('projects', newest(m.projects, 'startDate', 'endDate').map((p) => entry(range(p.startDate, p.endDate), [...titleRows(p.name || ''), ...rowsOf([(p.roles || []).join(', '), p.entity].filter(Boolean).join(', '), SUB), ...thenList(rowsOf(p.description, BODY), bullets(p.highlights))])));
+    section('volunteer', newest(m.volunteer, 'startDate', 'endDate').map((v) => entry(range(v.startDate, v.endDate), [...titleRows(v.position || v.organization || ''), ...rowsOf(v.position ? v.organization : '', SUB), ...thenList(rowsOf(v.summary, BODY), bullets(v.highlights))])));
     section('awards', newest(m.awards, 'date', 'date').map((a) => entry(a.date ? mmjjjj(a.date) : '', [...rowsOf(a.title || '', BODY), ...rowsOf(a.awarder, SUB)])));
     section('publications', newest(m.publications, 'releaseDate', 'releaseDate').map((p) => entry(p.releaseDate ? mmjjjj(p.releaseDate) : '', [...rowsOf(p.name || '', BODY), ...rowsOf([p.publisher, p.url && ctx.bare(p.url)].filter(Boolean).join(', '), SUB)])));
     section('interests', [(m.interests || []).length ? rowsOf(m.interests.map((i) => [i.name, (i.keywords || []).join(', ')].filter(Boolean).join(': ')).join(' · '), BODY) : null]);

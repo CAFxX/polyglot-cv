@@ -28,15 +28,15 @@ export function expectations(m, layoutId) {
     const caps = (t) => (/^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{Zs}\p{S}]*$/u.test(t) ? t.toLocaleUpperCase(locale) : t); // as printed
     out = { labels: v(b.label, order.map((k) => L[k] || k)).map(caps), head: v(name, b.label, b.email, b.phone), sections: [
       b.summary && !hidden.has('summary') ? { key: 'summary', entries: [{ values: paras(b.summary) }] } : null,
-      sec('work', m.work, (w) => ({ values: v(w.position, w.name, w.location, paras(w.summary || w.description), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
-      sec('volunteer', m.volunteer, (w) => ({ values: v(w.position, w.organization, w.location, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
-      sec('education', m.education, (e) => ({ values: v(e.studyType, e.area, e.institution, e.score, e.courses, paras(e.summary)), dates: v(range(e.startDate, e.endDate)) })),
-      sec('projects', m.projects, (p) => ({ values: v(p.name, p.roles, p.entity, paras(p.description), p.highlights, p.keywords), dates: v(range(p.startDate, p.endDate)) })),
+      sec('work', m.work, (w) => ({ head: v(w.position, w.name), body: v(paras(w.summary || w.description), w.highlights), values: v(w.position, w.name, w.location, paras(w.summary || w.description), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('volunteer', m.volunteer, (w) => ({ head: v(w.position, w.organization), body: v(paras(w.summary), w.highlights), values: v(w.position, w.organization, w.location, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('education', m.education, (e) => ({ head: v(e.studyType, e.area, e.institution), body: v(paras(e.summary)), values: v(e.studyType, e.area, e.institution, e.score, e.courses, paras(e.summary)), dates: v(range(e.startDate, e.endDate)) })),
+      sec('projects', m.projects, (p) => ({ head: v(p.name), body: v(paras(p.description), p.highlights), values: v(p.name, p.roles, p.entity, paras(p.description), p.highlights, p.keywords), dates: v(range(p.startDate, p.endDate)) })),
       sec('skills', m.skills, (k) => ({ values: v(k.name, k.level, k.keywords) })),
       sec('languages', m.languages, (l) => ({ values: v(l.language || l.code, l.native ? L.native : l.fluency) })),
-      sec('certificates', m.certificates, (c) => ({ values: v(c.name, c.issuer), dates: v(date(c.date)) })),
-      sec('awards', m.awards, (a) => ({ values: v(a.title, a.awarder, paras(a.summary)), dates: v(date(a.date)) })),
-      sec('publications', m.publications, (p) => ({ values: v(p.name, p.publisher, paras(p.summary)), dates: v(date(p.releaseDate)) })),
+      sec('certificates', m.certificates, (c) => ({ head: v(c.name, c.issuer), values: v(c.name, c.issuer), dates: v(date(c.date)) })),
+      sec('awards', m.awards, (a) => ({ head: v(a.title, a.awarder), body: v(paras(a.summary)), values: v(a.title, a.awarder, paras(a.summary)), dates: v(date(a.date)) })),
+      sec('publications', m.publications, (p) => ({ head: v(p.name, p.publisher), values: v(p.name, p.publisher, paras(p.summary)), dates: v(date(p.releaseDate)) })),
       sec('interests', m.interests, (i) => ({ values: v(i.name, i.keywords) })),
       sec('references', m.references, (r) => ({ values: v(paras(r.reference), r.name) })),
     ] };
@@ -45,15 +45,15 @@ export function expectations(m, layoutId) {
     const range = (a, e) => (a || e ? `${a ? mm(a) : ''} – ${e ? mm(e) : 'Present'}` : '');
     out = { head: v(name, b.phone, b.email), sections: [
       b.summary ? { key: 'summary', entries: [{ values: paras(b.summary) }] } : null,
-      sec('work', m.work, (w) => ({ values: v(w.position, w.payGrade, w.name, w.department, w.location, w.employmentType, w.salary, (w.supervisor || {}).name, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
-      sec('education', m.education, (e) => ({ values: v(e.studyType, e.area, e.institution, e.location, e.score, e.credits, e.courses), dates: v(e.endDate && mm(e.endDate)) })),
-      sec('certificates', m.certificates, (c) => ({ values: v(c.name, c.issuer, c.number), dates: v(c.date && mm(c.date)) })),
+      sec('work', m.work, (w) => ({ head: v(w.position, w.payGrade, w.name, w.hoursPerWeek != null && w.hoursPerWeek !== '' ? `${w.hoursPerWeek} hours per week` : ''), body: v(paras(w.summary), w.highlights), values: v(w.position, w.payGrade, w.name, w.department, w.location, w.employmentType, w.hoursPerWeek != null && w.hoursPerWeek !== '' ? `${w.hoursPerWeek} hours per week` : '', w.salary, (w.supervisor || {}).name, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('education', m.education, (e) => ({ head: v(e.studyType, e.area, e.institution), values: v(e.studyType, e.area, e.institution, e.location, e.score, e.credits, e.courses), dates: v(e.endDate && mm(e.endDate)) })),
+      sec('certificates', m.certificates, (c) => ({ head: v(c.name, c.issuer), values: v(c.name, c.issuer, c.number), dates: v(c.date && mm(c.date)) })),
       sec('languages', m.languages, (l) => ({ values: v(l.language || l.code) })),
       sec('skills', m.skills, (k) => ({ values: v(k.name, k.level, k.keywords) })),
-      sec('awards', m.awards, (a) => ({ values: v(a.title, a.awarder, paras(a.summary)), dates: v(a.date && mm(a.date)) })),
-      sec('volunteer', m.volunteer, (w) => ({ values: v(w.position, w.organization, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('awards', m.awards, (a) => ({ head: v(a.title, a.awarder), body: v(paras(a.summary)), values: v(a.title, a.awarder, paras(a.summary)), dates: v(a.date && mm(a.date)) })),
+      sec('volunteer', m.volunteer, (w) => ({ head: v(w.position, w.organization), body: v(paras(w.summary), w.highlights), values: v(w.position, w.organization, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
       sec('publications', m.publications, (p) => ({ values: v(p.name, p.publisher) })),
-      sec('projects', m.projects, (p) => ({ values: v(p.name, paras(p.description), p.highlights), dates: v(range(p.startDate, p.endDate)) })),
+      sec('projects', m.projects, (p) => ({ head: v(p.name), body: v(paras(p.description), p.highlights), values: v(p.name, paras(p.description), p.highlights), dates: v(range(p.startDate, p.endDate)) })),
       sec('references', m.references, (r) => ({ values: v(r.name, paras(r.reference)) })),
     ] };
   } else if (layoutId === 'de-lebenslauf') {
@@ -61,14 +61,14 @@ export function expectations(m, layoutId) {
     const range = (a, e) => (!a && !e ? '' : a && !e ? `seit ${mm(a)}` : !a ? mm(e) : mm(a) === mm(e) ? mm(a) : `${mm(a)} – ${mm(e)}`);
     out = { head: v(name, b.phone, b.email), sections: [
       b.summary ? { key: 'summary', entries: [{ values: paras(b.summary) }] } : null,
-      sec('work', m.work, (w) => ({ values: v(w.position, w.name, w.department, w.location, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
-      sec('education', m.education, (e) => ({ values: v(e.studyType, e.area, e.institution, e.location, e.score, e.courses, paras(e.summary)), dates: v(range(e.startDate, e.endDate)) })),
-      sec('certificates', m.certificates, (c) => ({ values: v(c.name, c.issuer, c.number), dates: v(c.date && mm(c.date)) })),
+      sec('work', m.work, (w) => ({ head: v(w.position, w.name), body: v(paras(w.summary), w.highlights), values: v(w.position, w.name, w.department, w.location, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('education', m.education, (e) => ({ head: v(e.studyType, e.area, e.institution), body: v(paras(e.summary)), values: v(e.studyType, e.area, e.institution, e.location, e.score, e.courses, paras(e.summary)), dates: v(range(e.startDate, e.endDate)) })),
+      sec('certificates', m.certificates, (c) => ({ head: v(c.name, c.issuer), values: v(c.name, c.issuer, c.number), dates: v(c.date && mm(c.date)) })),
       sec('skills', m.skills, (k) => ({ values: v(k.name, k.level, k.keywords) })),
       sec('languages', m.languages, (l) => ({ values: v(l.language || l.code) })),
-      sec('projects', m.projects, (p) => ({ values: v(p.name, p.roles, p.entity, paras(p.description), p.highlights), dates: v(range(p.startDate, p.endDate)) })),
-      sec('volunteer', m.volunteer, (w) => ({ values: v(w.position, w.organization, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
-      sec('awards', m.awards, (a) => ({ values: v(a.title, a.awarder), dates: v(a.date && mm(a.date)) })),
+      sec('projects', m.projects, (p) => ({ head: v(p.name), body: v(paras(p.description), p.highlights), values: v(p.name, p.roles, p.entity, paras(p.description), p.highlights), dates: v(range(p.startDate, p.endDate)) })),
+      sec('volunteer', m.volunteer, (w) => ({ head: v(w.position, w.organization), body: v(paras(w.summary), w.highlights), values: v(w.position, w.organization, paras(w.summary), w.highlights), dates: v(range(w.startDate, w.endDate)) })),
+      sec('awards', m.awards, (a) => ({ head: v(a.title, a.awarder), values: v(a.title, a.awarder), dates: v(a.date && mm(a.date)) })),
       sec('publications', m.publications, (p) => ({ values: v(p.name, p.publisher) })),
       sec('interests', m.interests, (i) => ({ values: v(i.name, i.keywords) })),
       sec('references', m.references, (r) => ({ values: v(r.name, paras(r.reference)) })),
@@ -79,10 +79,10 @@ export function expectations(m, layoutId) {
     out = { labels: ['職務経歴書'], head: v(name, b.phone, b.email), sections: [
       app.position ? { key: 'position', entries: [{ values: v(app.position) }] } : null,
       b.summary ? { key: 'summary', entries: [{ values: paras(b.summary) }] } : null,
-      sec('work', m.work, (w) => ({ values: v(w.name, w.employmentType, w.description, w.department, w.position, paras(w.summary), w.highlights, w.endDate && w.endNote, w.location), dates: v(range(w.startDate, w.endDate)) })),
+      sec('work', m.work, (w) => ({ head: v(w.name), body: v(paras(w.summary), w.highlights), values: v(w.name, w.employmentType, w.description, w.department, w.position, paras(w.summary), w.highlights, w.endDate && w.endNote, w.location), dates: v(range(w.startDate, w.endDate)) })),
       sec('skills', m.skills, (k) => ({ values: v(k.name, k.level, k.keywords) })),
       sec('languages', m.languages, (l) => ({ values: v(l.language || l.code) })),
-      sec('certificates', m.certificates, (c) => ({ values: v(c.name), dates: v(c.date && JP.dateText(c.date, cal, false)) })),
+      sec('certificates', m.certificates, (c) => ({ head: v(c.name), values: v(c.name), dates: v(c.date && JP.dateText(c.date, cal, false)) })),
       sec('projects', m.projects, (p) => ({ values: v(p.name, paras(p.description)) })),
       sec('awards', m.awards, (a) => ({ values: v(a.title, a.awarder) })),
       app.selfPR ? { key: 'selfPR', entries: [{ values: paras(app.selfPR) }] } : null,
@@ -93,9 +93,9 @@ export function expectations(m, layoutId) {
     // letter-spaced words of the form (氏名 is one word: its letters stand apart, the text has no space)
     out = { labels: ['履歴書', '氏名'], head: v(b.nameReading, name), sections: [
       { key: 'contact', entries: [{ values: v(b.location && b.location.address, b.phone, b.email) }] },
-      sec('education', m.education, (e) => ({ values: v([e.institution, e.area, e.studyType].filter(Boolean).join(' ')), dates: v(ym(e.startDate)) })),
-      sec('work', m.work, (w) => ({ values: v(w.name, [w.department, w.position].filter(Boolean).join(' ')), dates: v(ym(w.startDate)) })),
-      sec('certificates', m.certificates, (c) => ({ values: v(c.name), dates: v(ym(c.date)) })),
+      sec('education', m.education, (e) => ({ head: v([e.institution, e.area, e.studyType].filter(Boolean).join(' ')), values: v([e.institution, e.area, e.studyType].filter(Boolean).join(' ')), dates: v(ym(e.startDate)) })),
+      sec('work', m.work, (w) => ({ head: v(w.name), values: v(w.name, [w.department, w.position].filter(Boolean).join(' ')), dates: v(ym(w.startDate)) })),
+      sec('certificates', m.certificates, (c) => ({ head: v(c.name), values: v(c.name), dates: v(ym(c.date)) })),
       app.motivation || app.selfPR ? { key: 'motivation', entries: [{ values: paras([app.motivation, app.selfPR].filter(Boolean).join('\n\n')) }] } : null,
       app.requests ? { key: 'requests', entries: [{ values: paras(app.requests) }] } : null,
     ] };
@@ -106,8 +106,8 @@ export function expectations(m, layoutId) {
     // letter-spaced words of the form's detail tables (근무처, 제목, 내용: one word each)
     const labels = [(m.work || []).length && '근무처', (m.publications || []).length && '제목', (m.awards || []).length && '내용'].filter(Boolean);
     out = { labels, head: v(name, b.altName, b.phone, b.email), sections: [
-      sec('work', m.work, (w) => ({ values: v(w.name, w.summary || w.department, w.position), dates: v(span(w.startDate, w.endDate)) })),
-      sec('certificates', m.certificates, (c) => ({ values: v(c.name, c.number, c.issuer), dates: v(dot(c.date)) })),
+      sec('work', m.work, (w) => ({ head: v(w.name, w.position), values: v(w.name, w.summary || w.department, w.position), dates: v(span(w.startDate, w.endDate)) })),
+      sec('certificates', m.certificates, (c) => ({ head: v(c.name), values: v(c.name, c.number, c.issuer), dates: v(dot(c.date)) })),
     ] };
   } else throw new Error('no expectations for layout ' + layoutId);
   out.sections = out.sections.filter(Boolean).map((x) => Object.assign(x, { entries: x.entries.filter((e) => (e.values || []).length || (e.dates || []).length) }));
@@ -169,6 +169,49 @@ export function checkText(text, exp, o = {}) {
       if (a === b) continue;
       if (b.anchor > a.from && b.anchor < a.to) problems.push(`${a.sec} ${a.i + 1} and ${b.sec} ${b.i + 1} are interleaved`);
     }
+  }
+  return [...new Set(problems)];
+}
+
+/** Entries read in order, each in one piece, for any extractor's text — also one that guesses the reading order from
+ *  where text sits on the page, as pdftotext does by default and many résumé parsers start from. For each entry of a
+ *  section with a `head` (title, organisation, hours … as printed: the expectations above) and dates, and its `body` (text
+ *  and bullets): the entries come one after another — nothing of an entry's head, dates or body after the start of the
+ *  next entry — and its head and dates come before its body, so the dates are read with the title they belong to (on its
+ *  line, or next to it), not after the text or at the end of the section. Each value is taken at its occurrence nearest the
+ *  entry's anchor (its rarest, then longest, value); an entry with a value missing is left to checkText. o.rtl: dates
+ *  checked word by word (see checkText). → problems */
+export function checkEntries(text, exp, o = {}) {
+  const problems = [], sq = squash(text);
+  const all = (needle) => { const out = []; for (let i = sq.indexOf(needle); i >= 0; i = sq.indexOf(needle, i + 1)) out.push(i); return out; };
+  const short = (t) => (String(t).length > 40 ? String(t).slice(0, 40) + '…' : String(t));
+  for (const sec of exp.sections) {
+    const entries = [];
+    sec.entries.forEach((e, i) => {
+      if (!e.head) return;
+      const dates = o.rtl ? (e.dates || []).flatMap((d) => d.split(/\s+/)).filter((d) => !/^[–-]$/.test(d)) : e.dates || [];
+      const vals = [...e.head.map((x) => ({ x, what: 'head' })), ...dates.map((x) => ({ x, what: 'dates' })), ...(e.body || []).map((x) => ({ x, what: 'body' }))]
+        .map((v) => Object.assign(v, { n: squash(v.x) })).filter((v) => v.n).map((v) => Object.assign(v, { at: all(v.n) }));
+      if (!vals.length || vals.some((v) => !v.at.length)) return;
+      entries.push({ i, vals, anchor: vals.slice().sort((a, b) => a.at.length - b.at.length || b.n.length - a.n.length)[0].at[0] });
+    });
+    // values found once first; then each other value at its occurrence nearest its entry's anchor that is not inside a
+    // value already placed (a school's name inside the next school's longer name)
+    const taken = [];
+    for (const e of entries) for (const v of e.vals) if (v.at.length === 1) { v.from = v.at[0]; taken.push([v.from, v.from + v.n.length]); }
+    for (const e of entries) for (const v of e.vals) if (v.at.length > 1) {
+      const free = v.at.filter((q) => !taken.some(([a, b]) => q < b && q + v.n.length > a));
+      v.from = (free.length ? free : v.at).reduce((best, q) => (Math.abs(q - e.anchor) < Math.abs(best - e.anchor) ? q : best));
+    }
+    entries.forEach((e) => (e.from = Math.min(...e.vals.map((v) => v.from))));
+    entries.sort((a, b) => a.from - b.from);
+    const name = (e) => `${sec.key} ${e.i + 1}`, what = { head: 'title or organisation', dates: 'dates', body: 'text' };
+    entries.forEach((e, k) => {
+      const next = entries[k + 1];
+      if (next) for (const v of e.vals) if (v.from >= next.from) problems.push(`${name(e)}: its ${what[v.what]} “${short(v.x)}” after the start of ${name(next)}`);
+      const body = e.vals.filter((v) => v.what === 'body'), first = body.length ? Math.min(...body.map((v) => v.from)) : Infinity;
+      for (const v of e.vals) if (v.what !== 'body' && v.from > first) problems.push(`${name(e)}: its ${what[v.what]} “${short(v.x)}” after its text or bullets`);
+    });
   }
   return [...new Set(problems)];
 }

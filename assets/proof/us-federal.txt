@@ -9,50 +9,32 @@ IT specialist with 12 years of experience in information security, cloud migrati
 agencies.
 
 Work Experience
-IT Specialist (INFOSEC), GS-2210-12
+IT Specialist (INFOSEC), GS-2210-12 06/2020 – Present | 40 hours per week
 U.S. Department of Example — Office of the CIO — Washington, DC
 Salary: $117,962 per year | Supervisor: Alex Chen, (202) 555-0100; may contact: Yes
 Lead security engineer for the agency's cloud authorization program.
-
-06/2020 – Present
-40 hours per week
-
 • Led FedRAMP Moderate authorization for 14 cloud services, cutting the average time to an ATO from 11 to 6 months.
 • Wrote the agency's continuous-monitoring playbook, adopted by 3 bureaus.
 • Received a Special Act Award (09/2023) for the cloud authorization program.
-Systems Administrator
+Systems Administrator 02/2016 – 05/2020 | 40 hours per week
 Example County Department of Information Technology — Annapolis, MD
 • Migrated 220 servers to a hybrid cloud with no unplanned downtime.
 • Automated patching, raising compliance from 71% to 98%.
-
-02/2016 – 05/2020
-40 hours per week
-
-Computer Lab Assistant
+Computer Lab Assistant 09/2012 – 01/2016 | 20 hours per week
 Example Learning Center — Silver Spring, MD
 Part-time | Supervisor: Dana Lee; may contact: No
 • Supported 300 students a week on Windows and macOS.
 
-09/2012 – 01/2016
-20 hours per week
-
 Education
-Bachelor of Science, Cybersecurity Management and Policy
+Bachelor of Science, Cybersecurity Management and Policy 12/2015
 Example State University — Adelphi, MD
 GPA: 3.8/4.0 | Credits: 120 semester hours
 
-12/2015
-
 Certifications and Licenses
-Example Cloud Solutions Architect – Associate
+Example Cloud Solutions Architect – Associate 08/2022
 Example Cloud Institute
-
-08/2022
-
-Certified Example Security Professional (CESP)
+Certified Example Security Professional (CESP) 03/2019
 Example Security Certification Council | No. 123456
-
-03/2019
 
 Languages
 English — Native

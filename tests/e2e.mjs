@@ -421,12 +421,13 @@ G('pdf-extract', async () => {
   // What any text extractor gets, tags ignored (pdftotext with and without -raw, PDF.js, pdfminer.six): every sample in
   // every layout. No running element or form instruction (page numbers, running headers and footers, a table header drawn
   // again, the 履歴書's photo box instructions: artifacts, drawn as outlines, so they are no text at all; PDF.js finds no
-  // text inside Artifact marked content), no letters spaced apart (a letter-spaced word reads whole), letter-spaced labels verbatim. Optional
+  // text inside Artifact marked content), no letters spaced apart (a letter-spaced word reads whole), letter-spaced labels
+  // verbatim; every entry whole and in order, its title, organisation and dates read before its text (see below). Optional
   // readers: PDFTOTEXT_ALT (another pdftotext build, e.g. the CI runner's 26.x next to a local 24.x), PDFMINER_PYTHON (a
   // Python with pdfminer.six; default python3, skipped when it has none).
   console.log('\n== PDF text without running elements, form instructions or spaced-out letters (every sample × layout, every extractor)');
   {
-    const { expectations, running, artifactText, checkClean, streamText, rtlLogical } = await import('./pdf-text.mjs');
+    const { expectations, running, artifactText, checkClean, checkEntries, streamText, rtlLogical } = await import('./pdf-text.mjs');
     mkdirSync(join(out, 'extract'), { recursive: true });
     const py = process.env.PDFMINER_PYTHON || 'python3';
     const MINER = 'import sys\nfrom pdfminer.high_level import extract_text\nsys.stdout.write(extract_text(sys.argv[1]))';
@@ -460,6 +461,14 @@ G('pdf-extract', async () => {
         writeFileSync(f + '.' + how.replace(/\W+/g, '_') + '.txt', text);
         const problems = checkClean(text, r.exp, r.run, { labels });
         check(!problems.length, `${name}: ${how}: no running elements or form instructions, no letters spaced apart` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
+        // Entries in order, each whole, its head (title, organisation, dates, hours) before its text (tests/pdf-text.mjs
+        // checkEntries): what the /proof/ page shows, pdftotext's default mode (it guesses the reading order from where text
+        // sits), as well as -raw and PDF.js. Not pdfminer.six (its grouping reads a date column apart from its entries,
+        // the Lebenslauf's and the shokumu keireki-sho's), and not the Korean form in a guessing reader: its grid is read
+        // column by column (all companies, then all positions); a form's grid is not ours to change.
+        if (how === 'pdfminer.six' || (lay === 'kr-standard' && /^pdftotext/.test(how) && !/-raw$/.test(how))) continue;
+        const order = checkEntries(text, r.exp, { rtl: r.rtl });
+        check(!order.length, `${name}: ${how}: every entry whole and in order, its title, organisation and dates before its text` + (order.length ? ' — ' + order.slice(0, 6).join(' | ') : ''));
       }
     }
     // The person's own text keeps its spaces, even when it looks like a wide-set word of the form (근 무 처 is set as
@@ -553,7 +562,8 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
   //  - its Custom XML parts are exactly the files the PDF attaches, and importing it restores the CV exactly;
   //  - what dumb extractors read (python-docx in document order and its plain Document.paragraphs, docx2txt, mammoth's raw
   //    text, pandoc -t plain, LibreOffice's text export; each where installed) holds every value the layout prints, whole, in
-  //    order, with real spaces (tests/pdf-text.mjs checkText), and no running header or footer repeats the document's text;
+  //    order, with real spaces (tests/pdf-text.mjs checkText), every entry whole with its title and dates before its text
+  //    (checkEntries), and no running header or footer repeats the document's text;
   //  - nothing a dumb extractor misses or reads twice: no text boxes, frames, alternate content, complex fields, hidden text,
   //    floating objects, no-break spaces; links are hyperlinks with their text;
   //  - LibreOffice (SOFFICE, or soffice on the PATH) opens it and makes a PDF of the PDF's page count, using only the
@@ -562,7 +572,7 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
   console.log('\n== Word documents (DOCX): validity, embedded data, text as extractors read it, LibreOffice');
   {
     const { spawnSync } = await import('node:child_process');
-    const { expectations, checkText } = await import('./pdf-text.mjs');
+    const { expectations, checkText, checkEntries } = await import('./pdf-text.mjs');
     const req = createRequire(import.meta.url);
     let mammoth = null; try { mammoth = req('mammoth'); } catch (e) { console.log('  (mammoth not installed: its reading is skipped)'); }
     const has = (cmd, args = ['--version']) => { const r = spawnSync(cmd, args, { encoding: 'utf8' }); return !r.error && r.status === 0; };
@@ -665,7 +675,7 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
       if (soffice) { rmSync(join(dir, name + '.txt'), { force: true }); lo(f, 'txt:Text (encoded):UTF8', dir); readings.push(['LibreOffice text export', existsSync(join(dir, name + '.txt')) ? readFileSync(join(dir, name + '.txt'), 'utf8').replace(/^\ufeff/, '') : '']); }
       for (const [how, text] of readings) {
         writeFileSync(join(dir, `${name}.${how.replace(/\W+/g, '-')}.txt`), text);
-        const problems = checkText(text, r.exp, {});
+        const problems = [...checkText(text, r.exp, {}), ...checkEntries(text, r.exp, {})];
         const n = r.exp.head.length + r.exp.sections.reduce((a, s) => a + s.entries.reduce((b, e) => b + e.values.length + (e.dates || []).length, 0), 0);
         check(text.length > 0 && !problems.length, `${name}: ${how}: all ${n} values whole, in order, with real spaces` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
       }

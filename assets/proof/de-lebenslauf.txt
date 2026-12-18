@@ -71,9 +71,3 @@ SAP S/4HANA, SQL, Python
 Führerschein
 
 Klasse B
-
-Ehrenamt
-seit 2015
-
-Ehrenamtlicher Fahrer
-Lebensmittelhilfe Beispielstadt e. V.

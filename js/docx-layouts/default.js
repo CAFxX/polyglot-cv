@@ -1,7 +1,8 @@
 /* Default layout as a Word document (mirrors js/layouts/default.js): the same page, margins, faces, sizes and colours;
  * a section's heading is a Heading 2 paragraph in the heading column, its content indented to the content column (no
- * table, no frame: every text extractor reads it in order); an entry's dates sit at the end of its title line on a
- * right tab.
+ * table, no frame: every text extractor reads it in order); an entry's dates follow its title on its line (as a
+ * skill's level does), in the flow: never apart at the far edge, where readers that guess the order from the page misplace
+ * them.
  * Mirrors for right-to-left text (bidi paragraphs: indents and tabs start at the right). */
 (function () {
   'use strict';
@@ -76,7 +77,6 @@
     const subline = (...parts) => { const p = parts.filter(Boolean); return p.length ? P(p.join('  ·  '), SUB) : null; };
     const list = (items) => (items || []).map((h) => ({ bullet: true, spans: P(h, BODY) }));
     const inline = (names) => names.filter(Boolean).flatMap((n, i) => [...(i ? [Object.assign({ text: '  ·  ' }, st('serif', 9.4, accent))] : []), Object.assign({ text: n }, st('serif', 9.4, INK))]);
-    const TABS = [{ type: 'end', pos: FULL }];
 
     const order = s.order.filter((k) => !(s.hidden || []).includes(k));
     for (const key of order) {
@@ -127,11 +127,11 @@
       ruleBefore = 6.5; rule = { width: 0.4, color: RULE, space: 8 };
       entries.forEach((e, ei) => {
         const paras = [];
-        const dateSpans = e.dates ? [{ tab: true }, Object.assign({ text: e.dates }, META)] : [];
+        const dateSpans = e.dates ? [Object.assign({ text: (e.title || []).some((x) => x.text) ? '   ' + e.dates : e.dates }, META)] : [];
         if ((e.title && e.title.some((x) => x.text)) || e.dates) {
           const titleSpans = (e.title || []).filter((x) => x.text);
           const size = Math.max(...titleSpans.map((x) => x.size), 9);
-          paras.push({ spans: [...titleSpans, ...dateSpans], o: { heading: e.plainHead ? 0 : 3, ind: { start: CI }, tabs: TABS, keepNext: true, keepLines: true, line: lead(size) } });
+          paras.push({ spans: [...titleSpans, ...dateSpans], o: { heading: e.plainHead ? 0 : 3, ind: { start: CI }, keepNext: true, keepLines: true, line: lead(size) } });
         }
         if (e.sub) paras.push({ spans: e.sub, o: { ind: { start: CI }, keepNext: !!e.body.length, line: lead(9.4) } });
         let bodyFirst = true, prev = null;

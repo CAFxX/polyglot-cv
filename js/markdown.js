@@ -247,7 +247,8 @@
     section('work', (d) => newest(m.work, 'startDate', 'endDate').forEach((w) => {
       const sup = w.supervisor || {};
       d.h(3, join([w.position || w.name, w.payGrade], ', '));
-      d.p(join([range(w.startDate, w.endDate), join([w.position ? w.name : '', w.department, w.location], ' — '), w.hoursPerWeek != null && w.hoursPerWeek !== '' ? `${w.hoursPerWeek} ${T_.hours}` : '']));
+      d.p(join([range(w.startDate, w.endDate), w.hoursPerWeek != null && w.hoursPerWeek !== '' ? `${w.hoursPerWeek} ${T_.hours}` : '']));
+      d.p(join([w.position ? w.name : '', w.department, w.location], ' — '));
       d.p(join([w.employmentType, w.salary && `${T_.salary}: ${w.salary}`, (sup.name || sup.phone) && `${T_.supervisor}: ${[sup.name, sup.phone].filter(Boolean).join(', ')}${sup.mayContact != null && sup.mayContact !== '' ? `; ${T_.mayContact}: ${sup.mayContact === true || sup.mayContact === 'yes' ? T_.yes : T_.no}` : ''}`]), { tel: [sup.phone] });
       d.lines(w.summary).list(w.highlights);
     }));

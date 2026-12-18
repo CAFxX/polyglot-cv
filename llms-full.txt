@@ -177,8 +177,8 @@ application text and settings, without what it does not print) are both valid JS
   `<pcv:file xmlns:pcv="urn:polyglotcv:file" name="resume.json" mime="application/json" standard="JSON Resume 1.0.0" relationship="Source" generator="Polyglot CV x.y.z"><![CDATA[…]]></pcv:file>`
   (a `]]>` inside is split across two CDATA sections). The data is byte for byte what the PDF attaches. `docProps/custom.xml`
   lists each part (`PolyglotCV.File.n`). Word and LibreOffice keep Custom XML parts when they save the document.
-- Text in the DOCX is plain WordprocessingML in reading order: headings are Heading 1–3 paragraphs, an entry's dates sit
-  on a right tab of its title line, lists are real Word lists, national forms are simple tables; no text boxes, frames,
+- Text in the DOCX is plain WordprocessingML in reading order: headings are Heading 1–3 paragraphs, an entry's dates follow
+  its title (on its line, or the next), never apart at the page's edge, lists are real Word lists, national forms are simple tables; no text boxes, frames,
   floating objects (the photo is inline), complex fields or hidden text; the footer holds only the page number.
 - Layouts (`meta.polyglotcv.layout`, for the PDF and the DOCX): `default`, `jp-rirekisho` (MHLW 2021 履歴書 form), `jp-shokumu`
   (職務経歴書), `kr-standard` (표준이력서, blind hiring), `us-federal` (USAJOBS, 2-page limit), `de-lebenslauf`.

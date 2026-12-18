@@ -100,6 +100,7 @@
       return out;
     };
     const BULLET_IND = 10;
+    const DATE_GAP = T.layout(P('0   0', META), 1e4, { dir }).lines[0].width - T.layout(P('00', META), 1e4, { dir }).lines[0].width; // between a title and its dates on one line: three spaces, as before a skill's level (and in the Word document)
     const SEP_GAP = 7;
     const layoutBody = (blocks) => blocks.map((bl) => (bl.sep ? { sep: true, lay: { lines: [] } } : { bullet: bl.bullet, lay: T.layout(bl.spans, CW - (bl.bullet ? BULLET_IND : 0), { dir }) }));
     const drawBody = (body) => {
@@ -154,18 +155,22 @@
     const bodyHeight = (bl) => bl.reduce((h, b2, bi) => h + (b2.sep ? SEP_GAP : (bi && !(b2.bullet && bl[bi - 1].bullet) ? PARA_GAP : 0) + b2.lay.lines.reduce((a2, l) => a2 + l.height, 0)), 0);
     const prepare = ({ title, dates, sub, body, head = 'H3' }) => {
       const gapAfter = ENTRY_GAP;
-      const dl = dates ? T.layout(P(dates, META), CW * 0.45, { dir }).lines[0] : null;
-      const tl = title && title.length ? T.layout(title, CW - (dl ? dl.width + 12 : 0), { dir }).lines : [];
+      // the dates follow the title on its last line (DATE_GAP after it), or start a line of their own under it when they
+      // do not fit there: in the column's flow, never apart at the far edge (an extractor that guesses the reading order
+      // from where text sits reads a lone block at the edge out of place: after the entry's text, or at the page's end)
+      const dl = dates ? T.layout(P(dates, META), CW, { dir }).lines[0] : null;
+      const tl = title && title.length ? T.layout(title, CW, { dir }).lines : [];
+      const tlast = tl[tl.length - 1], dIn = !!(dl && tlast && tlast.width + DATE_GAP + dl.width <= CW);
       const sl = sub && sub.length ? T.layout(sub, CW, { dir }).lines : [];
       const bl = layoutBody(body || []);
-      const headH = tl.reduce((a2, l) => a2 + l.height, 0) + sl.reduce((a2, l) => a2 + l.height, 0) + (!tl.length && dl ? dl.height : 0);
+      const headH = tl.reduce((a2, l) => a2 + l.height, 0) + sl.reduce((a2, l) => a2 + l.height, 0) + (dl && !dIn ? dl.height : 0);
       const firstBody = bl.length ? bl[0].lay.lines.slice(0, bl[0].lay.lines.length <= 3 ? 3 : 2).reduce((a2, l) => a2 + l.height, 0) : 0; // (see drawBody)
       const bodyFirst = (bl.find((x) => x.lay.lines.length) || { lay: { lines: [] } }).lay.lines[0];
       const first = tl[0] || dl || sl[0] || bodyFirst; // the entry's first line (its capitals line up with the heading's)
-      return { dl, tl, sl, bl, headH, firstBody, gapAfter, head, first, bodyFirst, height: headH + (bl.length ? (headH ? HEAD_GAP : 0) + bodyHeight(bl) : 0) };
+      return { dl, dIn, tlast, tl, sl, bl, headH, firstBody, gapAfter, head, first, bodyFirst, height: headH + (bl.length ? (headH ? HEAD_GAP : 0) + bodyHeight(bl) : 0) };
     };
     let prevGap = null; // the gap after the entry drawn last in this section
-    const drawEntry = ({ dl, tl, sl, bl, headH, firstBody, gapAfter, height, head, first, bodyFirst }) => {
+    const drawEntry = ({ dl, dIn, tlast, tl, sl, bl, headH, firstBody, gapAfter, height, head, first, bodyFirst }) => {
       const headingH = pendingHeading ? pendingHeading.height : 0;
       // (the first entry of a section: y is the heading's line top, set from the rule above)
       if (!pendingHeading && prevGap != null && first) inkGap(prevGap, first);
@@ -179,9 +184,13 @@
       // the title first, then its dates (drawn at the end of its first line), so the text reads title, dates, organisation, body
       const draw = () => {
         if (tl.length) {
-          tag.el(head, null, () => tl.forEach((l) => { T.drawLine(page, l, y, content, 'start', dir); y -= l.height; }));
-          if (dl) tag.el('P', null, () => T.drawLine(page, Object.assign({}, dl, { height: tl[0].height, size: tl[0].size }), top, content, 'end', dir));
-        } else if (dl) { tag.el('P', null, () => T.drawLine(page, dl, y, content, 'end', dir)); y -= dl.height; }
+          let lastTop = y;
+          tag.el(head, null, () => tl.forEach((l) => { lastTop = y; T.drawLine(page, l, y, content, 'start', dir); y -= l.height; }));
+          if (dIn) {
+            const w = tlast.width + DATE_GAP, box = dir === 'rtl' ? { x0: content.x0, x1: content.x1 - w } : { x0: content.x0 + w, x1: content.x1 };
+            tag.el('P', null, () => T.drawLine(page, Object.assign({}, dl, { height: tlast.height, size: tlast.size }), lastTop, box, 'start', dir));
+          } else if (dl) { tag.el('P', null, () => T.drawLine(page, dl, y, content, 'start', dir)); y -= dl.height; }
+        } else if (dl) { tag.el('P', null, () => T.drawLine(page, dl, y, content, 'start', dir)); y -= dl.height; }
         if (sl.length) tag.el('P', null, () => sl.forEach((l) => { T.drawLine(page, l, y, content, 'start', dir); y -= l.height; }));
         if (bl.length) { if (tl.length || dl || sl.length) inkGap(HEAD_GAP, bodyFirst || first); drawBody(bl); }
       };
