@@ -100,23 +100,39 @@
     /** Lines of a table cell, as readable as the cell allows: lines break where Unicode allows (UAX #14: between words,
      *  after a hyphen as in "IT-" / "Projektleiter", between Korean syllables as the form does); a word of a spaced script
      *  still wider than its cell (an English or German title in the narrow 직급 column) is set a little smaller, down to
-     *  75 %, then hyphenated (a visible hyphen, between syllables where it can: "Admi-nistra-tor"). Text in scripts
+     *  75 %, then hyphenated (a visible hyphen, where the hyphenation patterns of the CV's language allow). Text in scripts
      *  written without spaces (Chinese, Japanese, Thai, Lao, Khmer, Myanmar, Tibetan, Korean) is left as it is.
      *  → lines, with .hyphenated when a word was hyphenated (that cell's text is then read from a reading line, see row). */
     const UNSPACED = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
     const VOWEL = /[aeiouyäöüàâéèêëîïôûùáíóúåæø]/i;
-    /** A word too wide for `w`: pieces that fit with a hyphen, each break as late as it fits and, among the last three
-     *  places that fit, between a vowel and a consonant that starts a syllable (V-CV) when there is one. */
+    /** A word too wide for `w`, broken into lines that fit: first after its own hyphens ("IT-" / "Projektleiter"), then a
+     *  piece still too wide at the last place the hyphenation patterns of the CV's language allow that fits with a
+     *  hyphen (js/hyphenate.js: "Pro-jekt-lei-ter", "ad-min-is-tra-tor"); for a language without patterns, or where no
+     *  allowed place fits, between a vowel and the consonant that starts the next syllable (V-CV) near the end of what
+     *  fits, else where it fits. → the word with a hyphen at each break it adds. */
     const hyphenate = (word, style, w) => {
-      const width = (t) => (layOne(t, style, 1e4)[0] || { width: 0 }).width, ch = Array.from(word), out = [];
-      let i = 0;
-      while (i < ch.length) {
-        if (width(ch.slice(i).join('')) <= w) { out.push(ch.slice(i).join('')); break; }
-        let j = i + 1; while (j < ch.length - 1 && width(ch.slice(i, j + 1).join('') + '-') <= w) j++;
-        let cut = j; for (let k = j; k > Math.max(i + 1, j - 3); k--) if (VOWEL.test(ch[k - 1]) && !VOWEL.test(ch[k]) && k + 1 < ch.length && VOWEL.test(ch[k + 1])) { cut = k; break; }
-        if (cut - i < 2 || ch.length - cut < 2) cut = Math.max(i + 1, j);
-        out.push(ch.slice(i, cut).join('') + '-'); i = cut;
+      const width = (t) => (layOne(t, style, 1e4)[0] || { width: 0 }).width, out = [];
+      const segs = String(word).split(/(?<=-)(?=\p{L})/u);
+      let line = '';
+      const push = () => { if (line) out.push(line); line = ''; };
+      for (const seg of segs) {
+        if (width(line + seg) <= w) { line += seg; continue; }
+        push();
+        let rest = Array.from(seg);
+        while (width(rest.join('')) > w && rest.length > 1) {
+          const core = rest.join('').replace(/-$/, ''), pts = PCV.hyphenation ? PCV.hyphenation.points(core, ctx.hyphenTag) : null;
+          let cut = 0;
+          if (pts) for (const p of pts) if (width(rest.slice(0, p).join('') + '-') <= w) cut = p;
+          if (!cut) { // (no patterns, or no allowed place fits)
+            let j = 1; while (j < rest.length - 1 && width(rest.slice(0, j + 1).join('') + '-') <= w) j++;
+            cut = j;
+            for (let k = j; k > Math.max(1, j - 3); k--) if (VOWEL.test(rest[k - 1]) && !VOWEL.test(rest[k]) && k + 1 < rest.length && VOWEL.test(rest[k + 1])) { cut = k; break; }
+          }
+          out.push(rest.slice(0, cut).join('') + '-'); rest = rest.slice(cut);
+        }
+        line = rest.join('');
       }
+      push();
       return out.join('');
     };
     const cellLay = (text, style, w, form) => {
@@ -389,5 +405,5 @@
     return w;
   }
 
-  PCV.layouts['kr-standard'] = { id: 'kr-standard', label: '이력서 (Korea, standard)', description: 'Korean standard application form (표준 응시원서[이력서 포함], 2025) and 자기소개서: never prints photo, birth date or gender.', lang: 'ko', fontLocale: () => 'ko-KR', texts, warnings, render, T_, ANSWERS }; // (for js/docx-layouts)
+  PCV.layouts['kr-standard'] = { id: 'kr-standard', label: '이력서 (Korea, standard)', description: 'Korean standard application form (표준 응시원서[이력서 포함], 2025) and 자기소개서: never prints photo, birth date or gender.', lang: 'ko', fontLocale: () => 'ko-KR', hyphenate: true, texts, warnings, render, T_, ANSWERS }; // (for js/docx-layouts)
 })();

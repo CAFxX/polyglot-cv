@@ -1120,6 +1120,8 @@
         return f;
       },
     };
+    // a layout that hyphenates (layout.hyphenate): the patterns of the CV's language, loaded first (js/hyphenate.js)
+    ctx.hyphenTag = layout.hyphenate && PCV.hyphenation ? await PCV.hyphenation.load(locale) : null;
     await layout.render(ctx);
     const pages = ctx.pages, nameText = M.displayName(b);
     tg.finalize(doc, pages);

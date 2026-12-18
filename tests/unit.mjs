@@ -2625,6 +2625,13 @@ test('phoneWarnings: a phone field that is not one number gets a note on the fie
   assert(/one phone number/.test(M.phoneWarnings(m)[0].message), M.phoneWarnings(m)[0].message);
 });
 
+test('hyphenation: words break where their language\'s patterns allow (loaded on first use, from the app\'s own files)', async () => {
+  const H = PCV.hyphenation, show = (w, t) => { const p = H.points(w, t); return Array.from(w).map((c, i) => (p.includes(i) ? '-' : '') + c).join(''); };
+  eq(await H.load('de-DE'), 'de'); eq(await H.load('en-US'), 'en-us'); eq(await H.load('en-GB'), 'en-gb'); eq(await H.load('ko'), null);
+  eq(show('Projektleiter', 'de'), 'Pro-jekt-lei-ter'); eq(show('Lebensmittelhilfe', 'de'), 'Le-bens-mit-tel-hil-fe');
+  eq(show('Administrator', 'en-us'), 'Ad-min-is-tra-tor'); eq(show('associate', 'en-us'), 'as-so-ciate', 'an exception word');
+  eq(H.points('Projektleiter', 'ko'), null, 'no patterns: null (the caller falls back to its own rule)');
+});
 test('linkSpans: a style carrying links cuts its text where each link text stands whole', () => {
   const U = PCV.util;
   const st = { face: 'sans', size: 9 };

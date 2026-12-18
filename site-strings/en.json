@@ -109,7 +109,7 @@
             "**Running headers and page numbers that are not text.** They are drawn as outlines and marked as artifacts, so they never interrupt the content.",
             "**Plain list markers.** Bullets are ordinary characters (– or •), tagged as list labels.",
             "**A plain, robust Word document.** The .docx uses paragraphs, tab stops, simple tables and real lists: no text boxes, frames or floating objects, so its document order is its reading order.",
-            "**National forms too.** The Japanese 履歴書, the German Lebenslauf, the US federal resume and the other layouts follow the same rules. The Korean standard résumé keeps the government form's grid; its career and certificate tables also carry their text as one invisible line per row (each cell whole and in order, and the cells' content for screen readers), so tools that guess the order from where text sits on the page read them row by row too."
+            "**National forms too.** The Japanese 履歴書, the German Lebenslauf, the US federal resume and the other layouts follow the same rules. The Korean standard résumé keeps the government form's grid; in its career and certificate tables the visible text is drawn as shapes, and each row carries its text as one invisible line (each cell whole and in order, and the cells' content for screen readers), so every extractor, including those that guess the order from where text sits on the page, reads whole rows in order. The trade-offs: selecting those cells with the mouse selects nothing, a search highlights a thin strip at the row's top, and some screening tools may flag invisible text, even though it matches the visible text exactly."
           ]
         },
         {

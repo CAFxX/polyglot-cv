@@ -2,7 +2,7 @@
 // a single self-contained file that works offline from file:// (extra-script fonts still come from the CDN; PDF.js for
 // the Preview is inlined as inert text, run on first use).
 // Usage: node tools/build-single.mjs
-import { readFileSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, cpSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,6 +18,8 @@ html = html.replace(/<script src="([^"]+)"><\/script>/g, (_, src) =>
 
 // PDF.js (the Preview) is inlined as text that does not run at load: js/preview.js runs it (blob: URL) on first use.
 const inert = ['pdf.min.js', 'pdf.worker.min.js'].map((f) => `<script type="text/plain" id="pcv-pdfjs-${f.replace(/\W/g, '-')}">${read('js/vendor/pdfjs/' + f).replace(/<\/script/gi, '<\\/script')}</script>`);
+// Hyphenation patterns (js/hyphenate.js loads a language's on first use) inlined the same way
+for (const f of readdirSync(join(root, 'js/vendor/hyphenation')).filter((x) => x.endsWith('.js')).sort()) inert.push(`<script type="text/plain" id="pcv-hyph-${f.replace(/\.js$/, '')}">${read('js/vendor/hyphenation/' + f).replace(/<\/script/gi, '<\\/script')}</script>`);
 const end = html.lastIndexOf('</body>'); // the document's own (inlined scripts may contain the text too)
 if (end < 0) throw new Error('no </body>');
 html = html.slice(0, end) + inert.join('\n') + '\n' + html.slice(end);
