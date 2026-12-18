@@ -217,6 +217,8 @@
   }
 
   /* ---------------- Text classes ---------------- */
+  /** A line ending in a letter of a script written without spaces (a break inside a word there is ordinary). */
+  const RE_UNSPACED_END = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}ー]$/u;
   const RE_BIDI_MARK = /[\u200E\u200F\u061C]/u;
   const RE_RTL = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}\p{Script=Adlam}]/u;
   const RE_DIGIT = /\p{Nd}/u, RE_LETTER = /[\p{L}\p{Mc}]/u, RE_NSM = /[\p{Mn}\p{Me}‌‍︀-️]/u;
@@ -463,6 +465,10 @@
         }
       };
       if (this.tagger) this.tagger.line(draw); else draw();
+      if (line.cut && this.cuts) { // a word of a spaced script cut at this line's end (no hyphen): reported by build
+        const t = line.runs.slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((r) => r.text).join('').trim();
+        if (!RE_UNSPACED_END.test(t)) this.cuts.push(t);
+      }
       this.inkBottom = Math.min(this.inkBottom, baseline - line.size * 0.22); // lowest descender drawn (for layouts)
       return baseline;
     }
@@ -959,6 +965,7 @@
     const T = new Typesetter(doc, faces, fallbacks, fontLocale);
     if (opts._artifactText) T.artifactText = true; // (tests: artifacts as text, to compare the outlines with)
     const tg = T.tagger = new Tagger();
+    T.cuts = [];
     /* Languages: the document's is the CV's (or "und", undetermined, when none is set: PDF/UA asks that the language of
      * all text be determinable, and RFC 5646 reserves "und" for exactly this case). Text in another language gets its own
      * Lang: built-in headings that fall back to English, and the fixed texts of a national form (layout.lang). */
@@ -1063,8 +1070,11 @@
         };
         const avail = box.bottom == null ? Infinity : box.top - box.bottom;
         const over = (r) => r.height > avail + 0.01 || (o.maxLines && r.lines.length > o.maxLines);
+        // fitting also sets smaller, down to minScale, text whose line would cut a word of a spaced script in two (an
+        // e-mail address in a narrow box): a word cut without a hyphen reads as two words to every extractor
+        const cut = (r) => r.lines.some((l) => l.cut && !RE_UNSPACED_END.test(l.runs.map((x) => x.text).join('').trim()));
         let k = 1, res = lay(1);
-        if (o.fit) while (over(res) && k > minScale + 1e-6) { k = Math.max(minScale, k - 0.05); res = lay(k); }
+        if (o.fit) while ((over(res) || cut(res)) && k > minScale + 1e-6) { k = Math.max(minScale, k - 0.05); res = lay(k); }
         let n = 0, h = 0;
         for (const l of res.lines) { if (n && (h + l.height > avail + 0.01 || (o.maxLines && n >= o.maxLines))) break; h += l.height; n++; }
         const auto = !o.align || o.align === 'auto', alignOf = (l) => (auto ? ctx.alignFor(l, pageDir) : o.align);
@@ -1148,7 +1158,7 @@
     // warnings: { message, path? } (see PCV.model.entryPath); the engine's own are about no single field
     const typesetWarnings = warnings.map((w) => (typeof w === 'string' ? { message: w } : w));
     const checks = layout.warnings ? layout.warnings(model) : [];
-    return { bytes, warnings: typesetWarnings.concat(checks), typesetWarnings, pages: pages.length };
+    return { bytes, warnings: typesetWarnings.concat(checks), typesetWarnings, pages: pages.length, cuts: T.cuts.slice() }; // cuts: lines that end in a word cut in two (too wide for its line)
   }
 
   /* ---------------- Maximum standard compression ----------------
