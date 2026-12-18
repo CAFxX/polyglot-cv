@@ -462,13 +462,16 @@ G('pdf-extract', async () => {
         const problems = checkClean(text, r.exp, r.run, { labels });
         check(!problems.length, `${name}: ${how}: no running elements or form instructions, no letters spaced apart` + (problems.length ? ' — ' + problems.slice(0, 6).join(' | ') : ''));
         // Entries in order, each whole, its head (title, organisation, dates, hours) before its text (tests/pdf-text.mjs
-        // checkEntries): what the /proof/ page shows, pdftotext's default mode (it guesses the reading order from where text
-        // sits), as well as -raw and PDF.js. Not pdfminer.six (its grouping reads a date column apart from its entries,
-        // the Lebenslauf's and the shokumu keireki-sho's), and not the Korean form in a guessing reader: its grid is read
-        // column by column (all companies, then all positions); a form's grid is not ours to change.
-        if (how === 'pdfminer.six' || (lay === 'kr-standard' && /^pdftotext/.test(how) && !/-raw$/.test(how))) continue;
+        // checkEntries; an entry it cannot find fails too): what the /proof/ page shows, pdftotext's default mode (it
+        // guesses the reading order from where text sits), as well as -raw and PDF.js. Not checked (EXEMPT): pdfminer.six
+        // (its grouping reads a date column apart from its entries: the Lebenslauf's, the 職務経歴書's); pdftotext -raw of a
+        // right-to-left document (visual order); and in pdftotext's default mode the Korean form, whose grid it reads column
+        // by column (all companies, then all positions: a government form's grid is not ours to change), and an Arabic CV
+        // on the 職務経歴書 (its right-aligned text and the 期間 column read side by side).
+        const guess = /^pdftotext/.test(how) && !/-raw$/.test(how);
+        if (how === 'pdfminer.six' || (r.rtl && /-raw$/.test(how)) || (guess && (lay === 'kr-standard' || (r.rtl && lay === 'jp-shokumu')))) continue;
         const order = checkEntries(text, r.exp, { rtl: r.rtl });
-        check(!order.length, `${name}: ${how}: every entry whole and in order, its title, organisation and dates before its text` + (order.length ? ' — ' + order.slice(0, 6).join(' | ') : ''));
+        check(!order.length && order.checked === order.expected && (order.expected > 0 || !r.exp.sections.some((x) => x.entries.some((e) => e.head))), `${name}: ${how}: all ${order.checked} of ${order.expected} entries whole and in order, their title, organisation and dates before their text` + (order.length ? ' — ' + order.slice(0, 6).join(' | ') : ''));
       }
     }
     // The person's own text keeps its spaces, even when it looks like a wide-set word of the form (근 무 처 is set as
@@ -712,6 +715,27 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
           const decl = (l) => l.map(([n, x]) => [n, x.replace(/^<\?xml[^>]*\?>\s*/, '')]); // (LibreOffice rewrites the XML declaration)
           check(ids(decl(again)) === ids(decl(r.fromDocx)) && again.length === 5, `${name}: a LibreOffice re-save keeps the five Custom XML parts, content unchanged (${again.length})`);
         }
+      }
+    }
+    // An entry's dates follow its title on its line, or start the next line: never cut between two lines, whatever the
+    // title's length (LibreOffice's own line breaking; English and Arabic titles one word longer each, in the default
+    // layout and the federal resume). Each entry's dates have years of their own, so a line holding every word of them
+    // is theirs (in Arabic their numbers: pdftotext reads LibreOffice's Arabic words apart).
+    if (part === 0 && soffice) {
+      const dd = join(dir, 'dates'); mkdirSync(dd, { recursive: true });
+      const WORDS = { en: 'Senior principal structural engineering consultant for movable bridge design and long span timber composite decks in coastal regions with ageing harbour infrastructure', ar: 'مهندس أول في تطوير البرمجيات وأنظمة الدفع الإلكتروني متعددة اللغات للشركات الكبيرة في المنطقة العربية ودعم الكتابة من اليمين إلى اليسار في المنتجات' };
+      for (const sample of ['en', 'ar']) for (const lay of ['default', 'us-federal']) {
+        const r = await page.evaluate(async ({ sample, lay, words, ex }) => {
+          const { PCV } = window, m = PCV.model.sample(sample), w = words.split(' ');
+          m.work = w.map((_, i) => ({ name: m.work[0].name, position: w.slice(0, i + 1).join(' '), hoursPerWeek: 40, startDate: `${1900 + 3 * i}-0${1 + (i % 9)}`, endDate: `${1901 + 3 * i}-1${i % 3}` }));
+          const x = PCV.model.normalize(m), exp = new Function('return (' + ex + ')')()(x, lay);
+          return { bytes: Array.from((await PCV.docx.build(x, { layout: lay })).bytes), dates: exp.sections.find((s) => s.key === 'work').entries.map((e) => e.dates[0]) };
+        }, { sample, lay, words: WORDS[sample], ex: expectations.toString() });
+        const name = `dates-${sample}-${lay}`, f = join(dd, name + '.docx');
+        writeFileSync(f, Buffer.from(r.bytes)); rmSync(join(dd, name + '.pdf'), { force: true }); lo(f, 'pdf', dd);
+        const lines = (spawnSync('pdftotext', ['-enc', 'UTF-8', join(dd, name + '.pdf'), '-'], { encoding: 'utf8' }).stdout || '').normalize('NFKC').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').split('\n').map((l) => new Set(l.split(/\s+/)));
+        const cut = r.dates.filter((dt) => !lines.some((l) => dt.normalize('NFKC').split(/\s+/).filter((t) => !/^[–-]$/.test(t) && (sample !== 'ar' || /\p{N}/u.test(t))).every((t) => l.has(t))));
+        check(lines.length > 10 && !cut.length, `${name}: LibreOffice keeps each of ${r.dates.length} entries' dates on one line, after titles of 1 to ${r.dates.length} words` + (cut.length ? ' — cut: ' + cut.slice(0, 4).join(' | ') : ''));
       }
     }
     if (soffice) console.log(`  LibreOffice (${(spawnSync(soffice, ['--version'], { encoding: 'utf8' }).stdout || '').trim()}): ${plusOne.length} document(s) with another page count than the PDF${plusOne.length ? ': ' + plusOne.join(', ') : ''}; DOCX checks took ${Math.round((Date.now() - t0) / 1000)} s`);

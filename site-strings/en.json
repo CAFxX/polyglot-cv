@@ -10,7 +10,7 @@
   "proofPoints": [
     {
       "title": "Reads right to software",
-      "text": "Strict PDF/A with the text in one linear reading order, so applicant-tracking systems (ATS) extract it cleanly instead of mangling it."
+      "text": "Strict PDF/A with the text stored in one linear reading order, so applicant-tracking systems (ATS) extract it cleanly instead of mangling it. (One exception: tools that guess the order from the page read the Korean form's career grid column by column.)"
     },
     {
       "title": "Proper national forms",
@@ -25,7 +25,7 @@
   "forward": "Also carries your data in open standards (JSON Resume, Europass, HR Open, schema.org, hResume), so Polyglot CV — and any tool that supports them — can read it back exactly.",
   "audience": "For people who apply to many places, across countries or into national forms, and for anyone who applies again whenever a good position opens.",
   "featureList": [
-    "PDF/A-3a + PDF/UA-1 with text that extracts cleanly in reading order",
+    "PDF/A-3a + PDF/UA-1 with text stored in reading order, so it extracts cleanly",
     "Japanese 履歴書 and 職務経歴書",
     "German Lebenslauf",
     "US federal resume (USAJOBS)",
@@ -103,13 +103,13 @@
         {
           "heading": "How Polyglot CV avoids each",
           "list": [
-            "**One reading order.** Every layout writes its text in the order a person reads it: the name, the contact details, then each section, and each entry with its title, organisation and dates together. Our tests extract the text of every layout the way a plain parser does (in the order it is stored, ignoring tags) and fail if a value is missing, cut, or mixed into another entry.",
+            "**One reading order.** Every layout writes its text in the order a person reads it: the name, the contact details, then each section, and each entry with its title, organisation and dates together. Our tests extract the text of every layout the way a plain parser does (in the order it is stored, ignoring tags) and fail if a value is missing, cut, or mixed into another entry. They also read every layout as tools that guess the order from where text sits on the page do (pdftotext's default mode), and fail if an entry's dates or text stray from its title — every layout but the Korean standard résumé (see below).",
             "**No text boxes, no text in pictures.** Everything that carries information is real text. Rules, shading and other decoration are marked as artifacts, which tools that read the tags skip.",
             "**Tagged PDF/A-3a and PDF/UA-1.** Fonts are embedded and every glyph is mapped to its character (ToUnicode), with no ligature or private-use code points in the text. A structure tree (headings, paragraphs, lists, tables) serves tools and screen readers that use it. Every PDF our tests make is checked with veraPDF.",
             "**Running headers and page numbers that are not text.** They are drawn as outlines and marked as artifacts, so they never interrupt the content.",
             "**Plain list markers.** Bullets are ordinary characters (– or •), tagged as list labels.",
             "**A plain, robust Word document.** The .docx uses paragraphs, tab stops, simple tables and real lists: no text boxes, frames or floating objects, so its document order is its reading order.",
-            "**National forms too.** The Japanese 履歴書, the German Lebenslauf, the US federal resume and the other layouts follow the same rules."
+            "**National forms too.** The Japanese 履歴書, the German Lebenslauf, the US federal resume and the other layouts follow the same rules. One exception for tools that guess the order from the page: the Korean standard résumé keeps the government form's grid, and pdftotext's default mode reads its career table column by column. In stored order, in the tags and in the Word document it reads row by row."
           ]
         },
         {

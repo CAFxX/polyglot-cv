@@ -78,6 +78,14 @@
     const list = (items) => (items || []).map((h) => ({ bullet: true, spans: P(h, BODY) }));
     const inline = (names) => names.filter(Boolean).flatMap((n, i) => [...(i ? [Object.assign({ text: '  ·  ' }, st('serif', 9.4, accent))] : []), Object.assign({ text: n }, st('serif', 9.4, INK))]);
 
+    /** Whether the dates fit after the title on its last line (as the PDF sets it), with room to spare for a word
+     *  processor's own metrics and line breaking: when they do not, they start the next line (a line break), so they
+     *  are never cut between two lines. */
+    const afterTitle = (title, dates, width) => {
+      const lines = d.breakLines(title.map((x) => x.text).join(''), title[0], width);
+      return d.measure([Object.assign({}, title[0], { text: lines[lines.length - 1] || '' })]) + d.measure([dates]) <= width * 0.92 - 6;
+    };
+
     const order = s.order.filter((k) => !(s.hidden || []).includes(k));
     for (const key of order) {
       const items = key === 'summary' ? (b.summary ? [b.summary] : []) : m[key] || [];
@@ -127,7 +135,8 @@
       ruleBefore = 6.5; rule = { width: 0.4, color: RULE, space: 8 };
       entries.forEach((e, ei) => {
         const paras = [];
-        const dateSpans = e.dates ? [Object.assign({ text: (e.title || []).some((x) => x.text) ? '   ' + e.dates : e.dates }, META)] : [];
+        const dateSpans = !e.dates ? [] : !(e.title || []).some((x) => x.text) ? [Object.assign({ text: e.dates }, META)]
+          : afterTitle(e.title.filter((x) => x.text), Object.assign({ text: '   ' + e.dates }, META), CW) ? [Object.assign({ text: '   ' + e.dates }, META)] : [{ br: true }, Object.assign({ text: e.dates }, META)];
         if ((e.title && e.title.some((x) => x.text)) || e.dates) {
           const titleSpans = (e.title || []).filter((x) => x.text);
           const size = Math.max(...titleSpans.map((x) => x.size), 9);

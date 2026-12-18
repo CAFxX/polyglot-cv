@@ -20,7 +20,16 @@
     const mmyyyy = (dd) => { const p = U.parseDate(dd); return !p ? String(dd || '') : p.m ? `${String(p.m).padStart(2, '0')}/${p.y}` : String(p.y); };
     const range = (a, e) => (a || e ? `${a ? mmyyyy(a) : ''} – ${e ? mmyyyy(e) : T_.present}` : '');
     /** An entry's title (Heading 3) and, after it on its line (three spaces), its dates and hours: as the PDF. */
-    const titled = (t, dates, lang) => (t || dates ? [d.p([...(t ? [Object.assign({ text: t }, BOLD)] : []), ...(dates ? [Object.assign({ text: (t ? '   ' : '') + dates, lang }, META)] : [])], { heading: t ? 3 : 0, keepNext: true, line: line(10) })] : []);
+    const W = PW - 2 * MX;
+    /** (the dates start the next line when they would not fit after the title, with room to spare for a word processor's
+     *  own metrics: never cut between two lines) */
+    const fits = (t, dates) => { const ls = d.breakLines(t, BOLD, W); return d.measure([Object.assign({}, BOLD, { text: ls[ls.length - 1] || '' })]) + d.measure([Object.assign({}, META, { text: '   ' + dates })]) <= W * 0.92 - 6; };
+    const titled = (t, dates, lang) => {
+      if (!t && !dates) return [];
+      const inline = !!(t && dates && fits(t, dates));
+      const spans = [...(t ? [Object.assign({ text: t }, BOLD)] : []), ...(t && dates && !inline ? [{ br: true }] : []), ...(dates ? [Object.assign({ text: (inline ? '   ' : '') + dates, lang }, META)] : [])];
+      return [d.p(spans, { heading: t ? 3 : 0, keepNext: true, line: line(10) })];
+    };
     const numId = d.bulletList({ char: '•', face: 'sans', size: 10, indent: 12, hanging: 10 });
     /** Text, then a list: parted as paragraphs are (PARA). */
     const thenList = (text, list) => { if (text.length && list.length) list[0] = d.before(list[0], PARA); return [...text, ...list]; };

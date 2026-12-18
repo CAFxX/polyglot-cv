@@ -179,20 +179,27 @@ export function checkText(text, exp, o = {}) {
  *  and bullets): the entries come one after another — nothing of an entry's head, dates or body after the start of the
  *  next entry — and its head and dates come before its body, so the dates are read with the title they belong to (on its
  *  line, or next to it), not after the text or at the end of the section. Each value is taken at its occurrence nearest the
- *  entry's anchor (its rarest, then longest, value); an entry with a value missing is left to checkText. o.rtl: dates
- *  checked word by word (see checkText). → problems */
+ *  entry's anchor (its rarest, then longest, value); an entry with a value not found is a problem (its order
+ *  cannot be checked). o.rtl: dates checked word by word (see checkText). → problems, with .checked: the number of
+ *  entries whose order was checked, of .expected (those with a value to look for) */
 export function checkEntries(text, exp, o = {}) {
   const problems = [], sq = squash(text);
+  let checked = 0, expected = 0;
   const all = (needle) => { const out = []; for (let i = sq.indexOf(needle); i >= 0; i = sq.indexOf(needle, i + 1)) out.push(i); return out; };
   const short = (t) => (String(t).length > 40 ? String(t).slice(0, 40) + '…' : String(t));
   for (const sec of exp.sections) {
     const entries = [];
     sec.entries.forEach((e, i) => {
       if (!e.head) return;
-      const dates = o.rtl ? (e.dates || []).flatMap((d) => d.split(/\s+/)).filter((d) => !/^[–-]$/.test(d)) : e.dates || [];
+      // (right-to-left: also apart at a range's dash or wave dash, which an extractor may move to the other end of its line)
+      const dates = o.rtl ? (e.dates || []).flatMap((d) => d.split(/\s+|[–～~-]/)).filter(Boolean) : e.dates || [];
       const vals = [...e.head.map((x) => ({ x, what: 'head' })), ...dates.map((x) => ({ x, what: 'dates' })), ...(e.body || []).map((x) => ({ x, what: 'body' }))]
         .map((v) => Object.assign(v, { n: squash(v.x) })).filter((v) => v.n).map((v) => Object.assign(v, { at: all(v.n) }));
-      if (!vals.length || vals.some((v) => !v.at.length)) return;
+      if (!vals.length) return;
+      expected++;
+      const lost = vals.filter((v) => !v.at.length);
+      if (lost.length) { problems.push(`${sec.key} ${i + 1}: not found, so its order cannot be checked: ${lost.map((v) => `“${short(v.x)}”`).join(' ')}`); return; }
+      checked++;
       entries.push({ i, vals, anchor: vals.slice().sort((a, b) => a.at.length - b.at.length || b.n.length - a.n.length)[0].at[0] });
     });
     // values found once first; then each other value at its occurrence nearest its entry's anchor that is not inside a
@@ -213,7 +220,7 @@ export function checkEntries(text, exp, o = {}) {
       for (const v of e.vals) if (v.what !== 'body' && v.from > first) problems.push(`${name(e)}: its ${what[v.what]} “${short(v.x)}” after its text or bullets`);
     });
   }
-  return [...new Set(problems)];
+  return Object.assign([...new Set(problems)], { checked, expected });
 }
 
 /** IN THE PAGE (with tagText / streamText): text items → text in reading order. Right-to-left text is drawn in visual
