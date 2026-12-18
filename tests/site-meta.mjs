@@ -13,7 +13,7 @@ import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strings, syncSources, pageText, proofData, staticPaths, pageAt, formPage, layoutHref, cjkFontPath, ogImageFile, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, FORM_PAGES, PAGES } from '../tools/site-pages.mjs';
+import { strings, syncSources, pageText, proofData, staticPaths, pageAt, formPage, layoutHref, cjkFontPath, ogImageFile, CJK_LANGS, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, FORM_PAGES, PAGES } from '../tools/site-pages.mjs';
 import { loadConfig, checkSite } from '../tools/cf-rules.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -135,12 +135,16 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
   const link = (from, to) => readFileSync(fileOf(dir, from), 'utf8').match(new RegExp(`<main[\\s\\S]*<a href="${to}[#"]`));
   d(link('/ja/rirekisho/', '/ja/shokumu-keirekisho/') && link('/ja/shokumu-keirekisho/', '/ja/rirekisho/'), '/ja/rirekisho/ and /ja/shokumu-keirekisho/ link to each other in their text');
   d(FORM_PAGES.every((id) => link(formPage(id).path, '/proof/')) && ['/us-federal-resume/', '/europass-cv/'].every((u) => link(u, '/ats-friendly-resume/')), 'every form page links to /proof/ in its text; the English ones also to /ats-friendly-resume/');
-  const fonts = { ja: 'jp', ko: 'kr' }, mirror = existsSync(join(dir, 'fonts', 'mirror'));
-  for (const u of all) {
+  const mirror = existsSync(join(dir, 'fonts', 'mirror')), CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+  for (const [lang, , u] of staticPaths()) {
     const html = readFileSync(fileOf(dir, u), 'utf8'), urls = [...html.matchAll(/@font-face\{[^}]*\}/g)].map((m) => (/url\("([^"]+)"\)/.exec(m[0]) || [])[1]);
-    const okUrls = Object.values(fonts).every((k) => urls.includes(cjkFontPath(k))) && urls.every((x) => x && x.startsWith('/fonts/mirror/') && (!mirror || existsSync(join(dir, x))));
-    d(okUrls && !/fonts\.(googleapis|gstatic)\.com|cdn\.jsdelivr|unpkg\.com/.test(html), `${u}: CJK text falls back to the site's own Noto Sans JP / KR (${mirror ? 'present in' : 'paths of'} the font mirror), never a third-party font host`);
+    const third = /fonts\.(googleapis|gstatic)\.com|cdn\.jsdelivr|unpkg\.com/.test(html);
+    if (CJK_LANGS[lang]) {
+      const ok = ['jp', 'kr'].every((k) => urls.includes(cjkFontPath(k))) && urls.every((x) => x && x.startsWith('/fonts/mirror/') && (!mirror || existsSync(join(dir, x))));
+      d(ok && !third, `${u}: CJK text falls back to the site's own Noto Sans JP / KR (${mirror ? 'present in' : 'paths of'} the font mirror), never a third-party font host`);
+    } else d(!urls.length && !third && !CJK.test(foot(html)), `${u}: no web font (and its footer names the forms without CJK characters)`);
   }
+  d(!CJK.test(foot(app)), "the app page's footer names the forms without CJK characters (no CJK font needed)");
   d(readFileSync(join(dir, 'ats-friendly-resume', 'index.html'), 'utf8').includes('<a href="/proof/">'), '/ats-friendly-resume/ links to /proof/ in its text');
   // the proof page shows the committed evidence: every image (with its size, alt text, lazy below the fold) and text
   const proof = proofData(), ph = readFileSync(join(dir, 'proof', 'index.html'), 'utf8'), pm = readFileSync(join(dir, 'proof', 'index.md'), 'utf8');
@@ -183,6 +187,8 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       const ctx = await browser.newContext({ javaScriptEnabled: false });
       await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
       const p = await ctx.newPage();
+      const fontReqs = []; // every font request, by the page that made it
+      p.on('request', (q) => { if (/\/fonts\/|\.(ttf|otf|woff2?)(\?|$)/.test(q.url())) fontReqs.push({ page: new URL(p.url()).pathname, url: q.url() }); });
       await p.goto(origin + '/privacy/');
       const s = strings(DEFAULT_LANG).pages.privacy;
       const r = await p.evaluate(() => ({ h1: document.querySelector('h1') && document.querySelector('h1').innerText, h2: [...document.querySelectorAll('h2')].map((x) => x.innerText), text: document.body.innerText, home: !!document.querySelector('a[href="/"]'), visible: document.querySelector('main').getBoundingClientRect().height }));
@@ -196,14 +202,18 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
         const h2 = sp.sections.map((x) => x.heading).concat(sp.faq && sp.faq.length ? [ls.nav.faq] : []);
         d(q.lang === lang && q.h1 === sp.heading && JSON.stringify(q.h2) === JSON.stringify(h2) && q.home && q.heads[0] === 1 && q.heads.every((h, i) => !i || h <= q.heads[i - 1] + 1), `${u} renders without JavaScript (lang ${q.lang}): one h1, every section's h2 in order${sp.faq ? ', the questions' : ''}, a link to the app`);
         d(q.imgs.every((i) => i.ok && i.alt.length > 20) && q.pres.every((t) => t === 0), `${u}: ${q.imgs.length} images load and have alt text; extracted text is keyboard-scrollable`);
-        // Japanese and Korean text: the reader's CJK fonts, then the site's own Noto Sans JP / KR (Korean first for Korean)
+        // Japanese and Korean pages: the reader's CJK fonts, then the site's own Noto Sans JP / KR (Korean first for
+        // Korean); other pages request no font at all
         const jp = q.font.indexOf('PCV JP'), kr = q.font.indexOf('PCV KR');
-        d(jp > 0 && kr > 0 && (lang === 'ko' ? kr < jp : jp < kr) && q.foot.every(([l, ff]) => l !== 'ko' || ff.indexOf('PCV KR') < ff.indexOf('PCV JP')), `${u}: CJK fonts in the font stack (${lang === 'ko' ? 'Korean' : 'Japanese'} first; Korean first for the Korean link in the footer)`);
+        if (CJK_LANGS[lang]) d(jp > 0 && kr > 0 && (lang === 'ko' ? kr < jp : jp < kr), `${u}: CJK fonts in the font stack (${lang === 'ko' ? 'Korean' : 'Japanese'} first)`);
+        else d(jp < 0 && kr < 0, `${u}: no web font in its font stack`);
         await p.setViewportSize({ width: 360, height: 740 }); await p.reload();
         const w = await p.evaluate(() => document.documentElement.scrollWidth);
         d(w <= 360, `${u}: no sideways scrolling on a 360 px wide phone (${w} px)`);
         await p.setViewportSize({ width: 1280, height: 720 });
       }
+      const latin = staticPaths().filter(([l]) => !CJK_LANGS[l]).map(([, , u]) => u), bad = fontReqs.filter((x) => latin.includes(x.page));
+      d(bad.length === 0, `the pages in other languages than Japanese and Korean (${latin.length}) request no font, CJK or other` + (bad.length ? ': ' + bad.map((x) => x.page + ' → ' + x.url).join(', ') : ''));
       await ctx.close();
     }
     // 2. The beacon: loaded by the page itself (never through or into the service worker); offline still works
@@ -248,6 +258,20 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       d(await p.evaluate(() => document.querySelector('h1') && document.querySelector('h1').innerText).catch(() => null) === strings(DEFAULT_LANG).pages.privacy.heading, 'offline, the privacy page (visited before) still opens');
       await ctx.close();
     }
+    // 3. Fonts, with JavaScript on as visitors have it: the Japanese and Korean pages may fetch the site's own Noto Sans
+    //    JP / KR (when the reader has no CJK font: a headless Chromium on Linux does); every other page fetches no font
+    {
+      const ctx = await browser.newContext();
+      await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
+      const p = await ctx.newPage(), reqs = [];
+      p.on('request', (q) => { if (/\/fonts\/|\.(ttf|otf|woff2?)(\?|$)/.test(q.url())) reqs.push({ page: new URL(p.url()).pathname, url: new URL(q.url()).pathname }); });
+      for (const [, , u] of staticPaths()) { await p.goto(origin + u); await p.evaluate(() => document.fonts.ready); }
+      const latin = staticPaths().filter(([l]) => !CJK_LANGS[l]).map(([, , u]) => u), bad = reqs.filter((x) => latin.includes(x.page));
+      const cjk = reqs.filter((x) => !latin.includes(x.page));
+      d(bad.length === 0 && cjk.every((x) => x.url === cjkFontPath('jp') || x.url === cjkFontPath('kr')),
+        `fonts requested: none by the ${latin.length} pages in other languages; by the Japanese and Korean pages only the site's own Noto Sans JP / KR (${cjk.length} requests here)` + (bad.length ? ' — unexpected: ' + bad.map((x) => x.page + ' → ' + x.url).join(', ') : ''));
+      await ctx.close();
+    }
   } finally {
     if (!given) await browser.close();
     server.close();
@@ -261,6 +285,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const report = (list) => { for (const [ok, msg] of list) { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); } };
   const drift = syncSources(false);
   report([[drift.length === 0, 'index.html, manifest.webmanifest, llms.txt and README.md carry the pitch of site-strings/en.json' + (drift.length ? ' — out of date: ' + drift.join(', ') + ' (run node tools/build-agent-files.mjs)' : '')]]);
+  {
+    const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8'), loop = /^ +for p in ((?:\/\S*\/ ?)+); do$/m.exec(ci);
+    const listed = loop ? loop[1].trim().split(/\s+/) : [], want = staticPaths().map(([, , u]) => u);
+    report([[want.every((u) => listed.includes(u)), 'the live smoke test (ci.yml) checks every static page for 200 and analytics once' + (loop ? '' : ': its loop was not found')]]);
+  }
   const token = expectedToken();
   report([[/^[0-9a-f]{32}$/.test(token), 'tools/build-site.mjs has a Cloudflare Web Analytics token']]);
   for (const [name, t] of [['on', token], ['off', '']]) {

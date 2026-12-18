@@ -153,10 +153,12 @@ function sectionHtml(s, p, x, proof, state) {
   return out.join('\n');
 }
 
-/* CJK text on the static pages (Japanese and Korean pages, and the form names in every footer): the reader's own
- * fonts first (by family, then each face by its full or PostScript name: macOS/iOS, Windows, Android, Noto CJK), the
- * site's own mirror of Noto Sans JP / KR (tools/build-site.mjs, fonts/mirror/) only where none of them is installed;
- * never a third-party font host. Regular weight only (headings are synthesised bold), so at most one file per script. */
+/* CJK text on the Japanese and Korean pages: the reader's own fonts first (by family, then each face by its full or
+ * PostScript name: macOS/iOS, Windows, Android, Noto CJK), the site's own mirror of Noto Sans JP / KR (tools/build-site.mjs,
+ * fonts/mirror/) only where none of them is installed; never a third-party font host. Regular weight only (headings are
+ * synthesised bold), so at most one file per script. Other pages declare no web font (their footers name the forms in
+ * English, and CJK samples on /proof/ use the reader's fonts), so they never download one. */
+export const CJK_LANGS = { ja: 'jp', ko: 'kr' };
 const CJK_FONTS = {
   jp: { face: 'PCV JP', families: ['Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'YuGothic', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans JP'],
     local: ['Hiragino Sans W3', 'HiraginoSans-W3', 'Hiragino Kaku Gothic ProN W3', 'HiraKakuProN-W3', 'Yu Gothic UI Regular', 'YuGothicUI-Regular', 'Yu Gothic Regular', 'YuGothic-Regular', 'Meiryo', 'Noto Sans CJK JP Regular', 'NotoSansCJKjp-Regular', 'Noto Sans JP Regular', 'NotoSansJP-Regular', 'Source Han Sans JP Regular', 'SourceHanSansJP-Regular'],
@@ -172,7 +174,8 @@ export function cjkFontPath(key) {
   return '/fonts/mirror/' + src[0] + '/' + decodeURIComponent(src.slice(2)).replace(/[^A-Za-z0-9._/-]/g, '_');
 }
 const quoteFont = (f) => `"${f}"`;
-function cjkCss() {
+function cjkCss(lang) {
+  if (!CJK_LANGS[lang]) return `:root{--cjk:${[...CJK_FONTS.jp.families, ...CJK_FONTS.kr.families].map(quoteFont).join(',')}}`;
   const faces = Object.entries(CJK_FONTS).map(([k, f]) => `@font-face{font-family:"${f.face}";font-style:normal;font-weight:400;font-display:swap;src:${f.local.map((n) => `local("${n}")`).join(',')},url("${cjkFontPath(k)}") format("truetype");unicode-range:${f.range}}`);
   const stack = (first, second) => [...first.families, first.face, ...second.families, second.face].map(quoteFont).join(',');
   return [...faces,
@@ -181,16 +184,21 @@ function cjkCss() {
 }
 const ui = '"Source Sans 3",-apple-system,"Segoe UI",system-ui,"Noto Sans",var(--cjk),sans-serif';
 
-/** The footers' links: the site's own pages (English), then every form page, each in its own language. */
+/** The footers' links: the site's own pages (English), then every form page. A form page is named in its own language
+ *  on pages of that language, else in the footer's language when its catalog names it, else in English (so a page in
+ *  another script never needs a CJK font for its footer). */
 function footerLinks(s, current) {
   const en = strings(DEFAULT_LANG);
-  const link = (lang, page, label) => {
-    const u = pagePath(lang, page), l = lang === s.lang ? '' : ` lang="${lang}"`;
+  const link = (lang, page, label, labelLang) => {
+    const u = pagePath(lang, page), l = labelLang === s.lang ? '' : ` lang="${labelLang}"`;
     return u === current ? `<span aria-current="page"${l}>${esc(label)}</span>` : `<a href="${u}"${l}${lang === s.lang ? '' : ` hreflang="${lang}"`}>${esc(label)}</a>`;
   };
   return {
-    site: STATIC_PAGES.filter((x) => en.pages[x] && en.nav[x]).map((x) => link(DEFAULT_LANG, x, en.nav[x])),
-    forms: FORM_PAGES.map((x) => { const f = formPage(x); return link(f.lang, x, f.s.nav[x]); }),
+    site: STATIC_PAGES.filter((x) => en.pages[x] && en.nav[x]).map((x) => link(DEFAULT_LANG, x, en.nav[x], DEFAULT_LANG)),
+    forms: FORM_PAGES.map((x) => {
+      const f = formPage(x), [label, ll] = f.lang === s.lang ? [f.s.nav[x], f.lang] : s.nav[x] ? [s.nav[x], s.lang] : [en.nav[x], DEFAULT_LANG];
+      return link(f.lang, x, label, ll);
+    }),
   };
 }
 
@@ -220,7 +228,7 @@ ${head}
 <style>
 :root{color-scheme:light dark;--bg:#f4f2ee;--panel:#fff;--ink:#1d2026;--muted:#666d79;--line:#e1ded8;--accent:#1f5f6b;--accent-2:#e9f1f2;--code:#f7f6f3;--mono:ui-monospace,"SFMono-Regular","JetBrains Mono","DejaVu Sans Mono",Menlo,Consolas,monospace}
 @media (prefers-color-scheme:dark){:root{--bg:#14161a;--panel:#1e2127;--ink:#e8eaed;--muted:#a3aab6;--line:#363b45;--accent:#6cc4d3;--accent-2:#223a40;--code:#181a1f}}
-${cjkCss()}
+${cjkCss(s.lang)}
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.55 ${ui};color:var(--ink);background:var(--bg)}
 :lang(ja),:lang(ko){font-family:${ui};line-break:strict}
