@@ -2183,10 +2183,10 @@ G('ui', async () => {
     check(await page.evaluate(() => window.PCV.app.doc.meta.polyglotcv.locale) === 'en-GB' && /English/.test(await page.locator('#f-meta-locale-name').innerText()), 'the master’s language is set: a canonical code with its name');
     await page.fill('#f-meta-locale', ml); await page.keyboard.press('Tab');
   }
-  // ⋯: Import, Back up everything, Samples, Edit source (JSON), About & agents
+  // ⋯: Import, Back up everything, Samples, Edit source (JSON), Language (of the interface), About & agents
   await page.click('#more-btn');
   const more = await page.locator('#more-menu [role=menuitem] b').allInnerTexts();
-  check(more.join('|') === 'Import…|Back up everything|Samples…|Edit source (JSON)|About & agents', '⋯ menu: ' + more.join(' · '));
+  check(more.join('|') === 'Import…|Back up everything|Samples…|Edit source (JSON)|Language|About & agents', '⋯ menu: ' + more.join(' · '));
   const saved = await cvsNow();
   {
     const db = page.waitForEvent('download', { timeout: SLOW });
@@ -3287,11 +3287,11 @@ G('i18n', async () => {
     for (const x of r.wide) report.wide.set(x, what);
     if (r.scroll > r.vw + 1) report.wide.set(`page ${r.scroll} px wide`, what);
   };
-  const open = async (ctx, query = '') => {
+  const open = async (ctx, query = '', base = URL_) => {
     const p = await ctx.newPage();
     p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
     p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
-    await p.goto(URL_ + query); await p.waitForFunction(() => window.PCV && window.PCV.app);
+    await p.goto(base + query); await p.waitForFunction(() => window.PCV && window.PCV.app);
     await p.evaluate(install);
     return p;
   };
@@ -3426,9 +3426,22 @@ G('i18n', async () => {
         } });
       } });
     };
-    const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
+    // (over http: Chromium's file:// storage now and then gives a load an empty area of its own, see AGENTS.md)
+    const http = await import('node:http');
+    const pageDir = process.env.PCV_PAGE ? dirname(process.env.PCV_PAGE) : root, indexFile = process.env.PCV_PAGE ? basename(process.env.PCV_PAGE) : 'index.html';
+    const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.ttf': 'font/ttf' };
+    const server = http.createServer((req, res) => {
+      let path = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (path.endsWith('/')) path += indexFile;
+      const file = join(pageDir, path);
+      if (!file.startsWith(pageDir) || !existsSync(file)) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' }); res.end(readFileSync(file));
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const HTTP = `http://127.0.0.1:${server.address().port}/`;
+    const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+    await serveFonts(ctx);
     await ctx.addInitScript(fake); await ctx.addInitScript(welcomed);
-    const p = await open(ctx);
+    const p = await open(ctx, '', HTTP);
     const st = () => p.evaluate(() => ({ lang: window.PCV.ui.lang, source: window.PCV.ui.source, html: document.documentElement.lang, btn: document.querySelector('#export-btn').textContent.trim(), stored: localStorage.getItem('polyglotcv:ui-lang'), mark: window.__mark || 0, title: document.querySelector('#switcher-title').textContent }));
     let s = await st();
     check(s.lang === 'en' && s.source === 'browser', `an English browser gets the English interface (${s.lang}, ${s.source})`);
@@ -3451,15 +3464,16 @@ G('i18n', async () => {
     s = await st();
     check(s.lang === 'en' && s.stored === null && s.btn.startsWith('Export'), `Automatic forgets the choice and follows the browser again (${s.lang})`);
     await ctx.close();
-    const de = await browser.newContext({ locale: 'de-AT', viewport: { width: 1280, height: 900 } });
+    const de = await browser.newContext({ locale: 'de-AT', viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+    await serveFonts(de);
     await de.addInitScript(fake); await de.addInitScript(welcomed);
-    const q = await open(de);
+    const q = await open(de, '', HTTP);
     const d2 = await q.evaluate(() => [window.PCV.ui.lang, window.PCV.ui.source, document.documentElement.lang]);
     check(d2[0] === 'de' && d2[1] === 'browser' && d2[2] === 'de', 'a browser set to de-AT gets the German interface, detected: ' + d2.join(' '));
-    const q2 = await open(de, '?ui-lang=en');
+    const q2 = await open(de, '?ui-lang=en', HTTP);
     const d3 = await q2.evaluate(() => [window.PCV.ui.lang, window.PCV.ui.source, localStorage.getItem('polyglotcv:ui-lang')]);
     check(d3[0] === 'en' && d3[1] === 'url' && d3[2] === null, '?ui-lang=en shows English for that load only, nothing stored: ' + d3.join(' '));
-    await de.close();
+    await de.close(); server.close();
   }
   // the screenshots for review
   for (const f of ['en-XA-desktop-cv', 'en-XA-mobile-master', 'ar-XB-desktop-cv', 'ar-XB-mobile-master']) check(existsSync(join(shots, f + '.png')), `screenshot ${f}.png written (${shots})`);
