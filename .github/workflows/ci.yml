@@ -78,7 +78,7 @@ jobs:
           apt_install() { sudo apt-get install -y --no-install-recommends "$@" || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends "$@"; }; }
           apt_tools() { # (from the image's package lists when they suffice, else updated first)
             npx playwright install-deps --dry-run chromium >"$L/chromium-deps.txt" 2>&1 & dry=$!
-            apt_install libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui; echo "[$SECONDS s] tools installed"
+            apt_install libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui fonts-wqy-zenhei; echo "[$SECONDS s] tools installed"
             # (it exits 1 when libraries are missing and lists them; 0 only when none is)
             wait $dry && rc=0 || rc=$?; out="$L/chromium-deps.txt"
             n=$(sed -n 's/^Missing system dependencies (\([0-9][0-9]*\)):$/\1/p' "$out")
