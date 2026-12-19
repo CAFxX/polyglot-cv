@@ -153,12 +153,13 @@
     const body = z && z.length < bytes.length ? 'deflate+base64,' + b64(z) : 'base64,' + b64(bytes);
     return `[polyglot-cv:${f.name}]: urn:polyglot-cv:${f.name} "${f.description.replace(/["\\]/g, '')}; ${f.mime}; ${body}"`;
   }
-  const ABOUT = '[polyglot-cv:about]: urn:polyglot-cv:about "Machine-readable versions of this CV, not shown by Markdown renderers: one definition per file below, labelled polyglot-cv: and the file name. Its title: the file description; its media type; then deflate+base64, and the file as UTF-8, compressed with raw DEFLATE (RFC 1951), in Base64 (base64, alone: not compressed)"';
+  const ABOUT = '[polyglot-cv:about]: urn:polyglot-cv:about "Machine-readable versions of this CV, not shown by Markdown renderers: one definition per file below, labelled polyglot-cv: and the file name. Its title: the file description; its media type; then the marker deflate+base64 and a comma, then the file as UTF-8, compressed with raw DEFLATE (RFC 1951), in Base64 (the marker base64 alone: not compressed)"';
   /** The file in a definition's title ("…; deflate+base64,…" or "…; base64,…"; whitespace and line breaks in the Base64
-   *  ignored) → its text, or null. */
+   *  ignored) → its text, or null. A browser that cannot inflate (no DecompressionStream) throws an Error that says so. */
   async function undefine(title) {
     const m = /;\s*(deflate\+)?base64\s*,([A-Za-z0-9+/=\s]*)$/.exec(title);
     if (!m) return null;
+    if (m[1] && typeof DecompressionStream === 'undefined') throw new Error('This browser cannot read the compressed data in this Markdown file (it has no DecompressionStream). Open the file in a current browser to import it.');
     try {
       let bytes = U.b64ToBytes(m[2].replace(/\s+/g, ''));
       if (m[1]) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
@@ -597,5 +598,5 @@
   const detect = (text, name) => /\.(md|markdown)$/i.test(name || '') || /^ {0,3}`{3,}[\w+-]+[ \t]+[\w.-]+\.\w+[ \t]*$/m.test(text)
     || ((/^\s*#{1,6} \S/m.test(text) || /^ {0,3}\[polyglot-cv:[\w.-]+\.\w+\]:/m.test(text)) && !/^\s*</.test(text));
 
-  PCV.markdown = { build, extract, detect, esc, fence, ready, mime: MIME, layouts: Object.keys(LAYOUTS) };
+  PCV.markdown = { build, extract, detect, esc, fence, ready, compressing: () => !!deflate, mime: MIME, layouts: Object.keys(LAYOUTS) };
 })();

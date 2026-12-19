@@ -534,13 +534,14 @@
   const SHARE_TEXT_MAX = 64 * 1024;
   /** The text of a text package as it would be shared, made now (no file name, no validation). The Markdown file's text
    *  leaves the photo out of its data when only that brings it within SHARE_TEXT_MAX (noPhoto: true). → { text, noPhoto } */
-  let mdMemo = { model: null, embed: null, r: null }; // (the Markdown text for the panel's rows, made once per state)
+  let mdMemo = { model: null, embed: null, z: null, r: null }; // (the Markdown text for the panel's rows, made once per state)
   const shareTextOf = (p) => {
     if (p.id !== 'md') return { text: PCV.formats[p.id].export(current()), noPhoto: false };
-    if (mdMemo.model !== current() || mdMemo.embed !== embedOn()) {
+    // (made again once the data can be compressed: sizes, and so the text share and the photo's place, change with it)
+    if (mdMemo.model !== current() || mdMemo.embed !== embedOn() || mdMemo.z !== PCV.markdown.compressing()) {
       const m = current(), embed = embedOn(), full = PCV.markdown.build(m, { embed }).text;
       const lean = embed && m.basics && m.basics.image && U.enc(full).length > SHARE_TEXT_MAX ? PCV.markdown.build(m, { embed, photo: false }).text : null;
-      mdMemo = { model: m, embed, r: lean ? { text: lean, noPhoto: true } : { text: full, noPhoto: false } };
+      mdMemo = { model: m, embed, z: PCV.markdown.compressing(), r: lean ? { text: lean, noPhoto: true } : { text: full, noPhoto: false } };
     }
     return mdMemo.r;
   };
