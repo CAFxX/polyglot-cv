@@ -577,7 +577,7 @@
     const embed = embedOn(), layout = layoutLabel(layoutOf(PCV.layouts));
     const cv = activeRecord(), title = cv ? cv.title : 'Master CV';
     const inside = embed ? '5 data files inside' : 'no data inside';
-    const detail = { pdf: `${layout} layout, ${inside}`, docx: `${layout} layout, ${inside}`, md: `Plain text, ${embed ? '5 data files at the end' : 'no data inside'}`,
+    const detail = { pdf: `${layout} layout, ${inside}`, docx: `${layout} layout, ${inside}`, md: `Plain text, ${inside}`,
       zip: embed ? 'PDF, Word, Markdown and the 5 data files' : 'PDF, Word and Markdown without data, and the 5 data files on their own' };
     const row = (p) => {
       const mode = shareMode(p), did = 'export-d-' + p.id;
@@ -754,7 +754,7 @@
     if (json) return { model: PCV.formats.jsonresume.import(text, json), source: 'JSON (treated as JSON Resume)' };
     throw new Error(`Unrecognised file${name ? ' “' + name + '”' : ''}. Supported: JSON Resume, Europass XML, HR Open JSON, JSON-LD, hResume HTML, PDF/DOCX/Markdown/ZIP exported by this app.`);
   }
-  /** A Markdown file: the data files it carries in fenced code blocks (ours: lossless from resume.json). Its text is not
+  /** A Markdown file: the data files it carries in HTML comments (fenced code blocks before; ours: lossless from resume.json). Its text is not
    *  read: a CV cannot be told apart from any other text there. */
   async function importMarkdown(text) {
     const files = PCV.markdown.extract(text);

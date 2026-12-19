@@ -2,19 +2,28 @@
  * the Word document of the CV's layout, written for people and for plain text readers first.
  *
  * The CV: headings (# the name or the form's title, ## sections, ### entries), paragraphs, "- " lists and, only for the
- * 履歴書's year | month | text rows and the 이력서's short grids, GFM pipe tables. No raw HTML, no emphasis, no hard
- * wrapping (one paragraph is one line), no photo. Every character of the person's text that Markdown could read as
+ * 履歴書's year | month | text rows and the 이력서's short grids, GFM pipe tables. No raw HTML (the data's comments come
+ * after the CV), no emphasis, no hard wrapping (one paragraph is one line), no photo. Every character of the person's text that Markdown could read as
  * syntax is backslash-escaped (`esc`), so "*", "_", "#", "|", "<", "[", "`", "~", "$" … never change meaning.
  *
- * The machine-readable data (unless the export leaves it out): after the CV, a thematic break, the end note (the PDF's
- * "Machine-readable versions embedded in this …: JSON Resume · Europass · …"), then for each of the five files the PDF
- * attaches (byte for byte the same text, PCV.pdf.attachmentsFor; line breaks as LF) a line naming it and a fenced code
- * block whose info string is "<language> <file name>" (```json resume.json). The fence is one backtick longer than the
- * longest run of backticks in the file (at least three), so nothing inside can close it. The file ends with a link
- * reference definition naming the app version ([//]: # "Polyglot CV x.y.z"): no renderer shows it.
+ * The machine-readable data (unless the export leaves it out) is not shown, as in the PDF (attachments) and the Word
+ * document (Custom XML parts): after the CV, a thematic break and the end note (the PDF's and the DOCX's, "This
+ * document contains machine-readable versions: JSON Resume · Europass · …", the only words a reader sees), then HTML
+ * comments (CommonMark's type 2 HTML block: "<!--" at the start of a line up to the first line holding "-->"). Renderers that pass raw HTML on leave
+ * them out of the page (a browser shows no comment), those that filter it drop them (GitHub, cmark-gfm's safe mode,
+ * remark), pandoc leaves them out of every other format; only a renderer set to escape raw HTML (markdown-it's and
+ * micromark's defaults) shows them as text, as a source view would. One comment says how the files are written, then
+ * one per file the PDF attaches (byte for byte the same text, PCV.pdf.attachmentsFor; line breaks as LF):
+ * "<!-- <file name> (<description>, <media type>)", the file's text on the next lines, "-->" on a line of its own.
+ * Nothing in a file can end its comment early (`hide`): a "\" is written before each ">" or "\" that follows "--" or
+ * "--!", spaces and line breaks between allowed ("-->" → "--\>", "--!>" → "--!\>", "-- >" → "-- \>", "--\" → "--\\");
+ * `unhide` undoes it. JSON and XML otherwise stay as they are, readable in the file. The person's text cannot open or
+ * close a comment: esc() writes every "<" as "\<", and the CV's blocks all end before the break.
+ * The file ends with a link reference definition naming the app version ([//]: # "Polyglot CV x.y.z"): no renderer shows it.
  * No YAML front matter: renderers without front-matter support (CommonMark's own, markdown-it, many viewers) turn it into
  * a rule and a heading above the name; the CV comes first and the data stays clearly apart at the end.
- * Import reads the blocks back (`extract`): resume.json makes the round trip lossless, as for the PDF and DOCX. */
+ * Import reads the files back (`extract`): resume.json makes the round trip lossless, as for the PDF and DOCX. Files from
+ * earlier versions carried them visibly, in fenced code blocks ("```json resume.json"); extract still reads those. */
 (function () {
   'use strict';
   const PCV = window.PCV, U = PCV.util, M = PCV.model;
@@ -122,6 +131,17 @@
     return `${f}${info}\n${text}\n${f}`;
   }
 
+  /** A file's text for an HTML comment: LF line breaks, and a backslash before each ">" or backslash that follows "--" or
+   *  "--!" (spaces and line breaks between allowed), so that no "-->" or "--!>" (which end a comment in HTML; "-->" also
+   *  ends CommonMark's HTML block) and no "-- >" (which makes pandoc's own Markdown reader drop the comment) is left. */
+  const hide = (content) => String(content).replace(/\r\n?/g, '\n').replace(/(?<=--!?\s*)[\\>]/g, '\\$&');
+  /** The file's text back from its comment (hide's inverse). */
+  const unhide = (text) => String(text).replace(/(?<=--!?\s*)\\([\\>])/g, '$1');
+  /** An HTML comment holding a file: its name, description and media type on the first line, its text on the next. */
+  const comment = (f) => `<!-- ${f.name} (${f.description}, ${f.mime})\n${hide(f.data)}\n-->`;
+  /** The comment before the files: what follows and how it is written (no "--" in it). */
+  const INTRO = '<!-- Machine-readable data: each file below is in an HTML comment of its own, which Markdown renderers do not show. First line: its name, description and media type; then its text exactly, except that a backslash is written before each ">" or backslash that follows two hyphens (or two hyphens and "!"; spaces or line breaks between allowed), so that no file can end its comment early. Remove those backslashes to read a file. -->';
+
   /* ---------------- Blocks ---------------- */
   /** Collects blocks (each a string of one or more lines); blank lines between them. */
   class Doc {
@@ -131,7 +151,7 @@
     /** A paragraph of escaped parts (already-escaped Markdown when `raw`). */
     p(text, o = {}) { const t = esc(text, o); if (t) this.blocks.push(t); return this; }
     raw(md) { if (md) this.blocks.push(md); return this; }
-    /** A block written as it is (a fenced code block). */
+    /** A block written as it is (an HTML comment holding a data file). */
     code(md) { this.verbatim.add(this.blocks.length); this.blocks.push(md); return this; }
     /** A bullet list: items are plain text (escaped here) or { md } (already Markdown). */
     list(items) {
@@ -497,8 +517,8 @@
   };
 
   /* ---------------- Build and read ---------------- */
-  /** The end note's words for a Markdown file: the PDF's, naming this file's format. */
-  const noteLabel = (L) => String(L.embedded || '').replace(/\bPDF\b/gi, 'Markdown');
+  /** The end note's words: the PDF's and the Word document's ("This document contains …", in the CV's language). */
+  const noteLabel = (L) => String(L.embedded || '');
   /** model: the CV (plain JSON Resume, materialised); opts: { layout, data (the model whose files are embedded; default
    *  `model`), embed (false: no machine-readable data) } → { text, files: [names embedded] } */
   function build(model, opts = {}) {
@@ -507,28 +527,37 @@
     const id = LAYOUTS[opts.layout || s.layout] ? (opts.layout || s.layout) : 'default';
     const md = new Doc();
     LAYOUTS[id](md, { m, b: m.basics || {}, s: Object.assign({ order: M.defaults().order }, s), L, locale });
-    // The photo (a data URL, often 100 KB) travels in resume.json only, the block import reads: once, not five times
+    // The photo (a data URL, often 100 KB) travels in resume.json only, the file import reads: once, not five times
     const data = opts.data || model, photo = !!(data.basics && data.basics.image);
     const noPhoto = photo ? Object.assign(U.deepCopy(data), { basics: Object.assign(U.deepCopy(data.basics), { image: undefined }) }) : data;
     const without = opts.embed !== false && photo ? PCV.pdf.attachmentsFor(noPhoto) : null;
     const files = opts.embed === false ? [] : PCV.pdf.attachmentsFor(data).map((f, i) => (without && f.id !== 'jsonresume' ? without[i] : f));
     if (files.length) {
       md.raw('* * *');
-      md.p(`${noteLabel(L)}: ${files.map((f) => f.standard).join(' · ')}${photo ? ' (photo kept in resume.json only)' : ''}`);
-      files.forEach((f) => {
-        md.p(`${f.name} (${f.description}, ${f.mime})`);
-        md.code(fence(f.data, `${EXT[f.mime] || 'text'} ${f.name}`));
-      });
+      md.p(`${noteLabel(L)}: ${files.map((f) => f.standard).join(' · ')}`);
+      md.code(INTRO);
+      // (the photo's place is said in the files' comments, not in the end note: the PDF and the DOCX say nothing of it either)
+      files.forEach((f) => md.code(comment(!photo ? f : Object.assign({}, f, { description: f.description + (f.id === 'jsonresume' ? '; the only file with the photo' : '; the photo is in resume.json only') }))));
       md.raw(`[//]: # "${PCV.GENERATOR.replace(/"/g, '')}"`);
     }
     return { text: md.text(), files: files.map((f) => f.name), layout: id };
   }
-  /** The files a Markdown file carries: every fenced code block whose info string names a file ("json resume.json"),
-   *  its text exactly. → [{ name, data }] */
+  /** The files a Markdown file carries: every HTML comment whose first line names a file ("<!-- resume.json (…, …/…)"),
+   *  its text exactly (unhide), and, in files made before the data was hidden, every fenced code block whose info string
+   *  names a file ("```json resume.json"). → [{ name, data }] */
+  const HIDDEN = /^<!-- ([\w.-]+\.\w+) \(.*, [\w.+-]+\/[\w.+-]+\)[ \t]*$/;
   function extract(text) {
     const lines = String(text || '').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').split('\n');
     const out = [];
     for (let i = 0; i < lines.length; i++) {
+      const hid = HIDDEN.exec(lines[i]);
+      if (hid) {
+        const end = lines.indexOf('-->', i + 1);
+        if (end < 0) break; // never closed: not ours
+        out.push({ name: hid[1], data: unhide(lines.slice(i + 1, end).join('\n')) });
+        i = end;
+        continue;
+      }
       const open = /^ {0,3}(`{3,})[ \t]*([\w+-]+)[ \t]+([\w.-]+\.[\w]+)[ \t]*$/.exec(lines[i]);
       if (!open) continue;
       const n = open[1].length, body = [];
@@ -541,7 +570,8 @@
     return out;
   }
   /** Does this text look like a Markdown file (rather than JSON, XML or HTML)? */
-  const detect = (text, name) => /\.(md|markdown)$/i.test(name || '') || /^ {0,3}`{3,}[\w+-]+[ \t]+[\w.-]+\.\w+[ \t]*$/m.test(text) || (/^\s*#{1,6} \S/m.test(text) && !/^\s*</.test(text));
+  const detect = (text, name) => /\.(md|markdown)$/i.test(name || '') || /^ {0,3}`{3,}[\w+-]+[ \t]+[\w.-]+\.\w+[ \t]*$/m.test(text)
+    || ((/^\s*#{1,6} \S/m.test(text) || new RegExp(HIDDEN.source, 'm').test(text)) && !/^\s*</.test(text));
 
-  PCV.markdown = { build, extract, detect, esc, fence, mime: MIME, layouts: Object.keys(LAYOUTS) };
+  PCV.markdown = { build, extract, detect, esc, fence, hide, unhide, mime: MIME, layouts: Object.keys(LAYOUTS) };
 })();

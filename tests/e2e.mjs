@@ -863,24 +863,30 @@ G('optical', async () => {
 });
 
 G('markdown', async () => {
-  // Markdown (js/markdown.js), for every sample in its own layout and the English, Arabic and "Everything" samples in every
-  // layout:
+  // Markdown (js/markdown.js), for every sample in its own layout, the English, Arabic and "Everything" samples in every
+  // layout, and a CV whose text is made to break HTML comments ("-->", "--!>", "-- >", "<!--", a fence and a data comment's
+  // first line):
   //  - UTF-8 with LF line ends; the CV first, then (after a thematic break) the end note and the five files the PDF attaches,
-  //    each in a fenced code block that holds it byte for byte (markdown-it, CommonMark's own rules and pandoc read it back
-  //    exactly); without the data it is the same CV text and nothing else;
-  //  - no raw HTML, only headings, paragraphs, lists, pipe tables, links, the break and the code blocks;
+  //    hidden: each in an HTML comment that holds it byte for byte once hide()'s backslashes are taken out (markdown-it and
+  //    CommonMark's own rules read each comment as one HTML block, ending on its own last line); without the data it is
+  //    the same CV text and nothing else;
+  //  - no raw HTML in the CV, only headings, paragraphs, lists, pipe tables, links and the break;
+  //  - rendered, the page a reader sees (a browser's text of the HTML; pandoc's plain text and Word document) is the CV and
+  //    the end note, nothing of the data: markdown-it, its CommonMark preset, commonmark.js, marked, and pandoc reading
+  //    GFM, CommonMark and its own Markdown;
   //  - the CV's text as a plain text reader, markdown-it and pandoc read it holds every value the layout prints, whole, in
   //    order (tests/pdf-text.mjs checkText);
   //  - importing it restores the CV exactly; without the data, importing says so;
   //  - adversarial text (every character Markdown reads as syntax) prints as written in every renderer.
-  console.log('\n== Markdown: content and order, embedded data, renderers, escaping, re-import');
+  console.log('\n== Markdown: content and order, hidden embedded data, renderers, escaping, re-import');
   {
     const { spawnSync } = await import('node:child_process');
     const { expectations, checkText } = await import('./pdf-text.mjs');
     const req = createRequire(import.meta.url);
-    let MarkdownIt = null; try { MarkdownIt = req('markdown-it'); } catch (e) { console.log('  (markdown-it not installed: its readings are skipped)'); }
+    const tryReq = (n) => { try { return req(n); } catch (e) { console.log(`  (${n} not installed: its readings are skipped)`); return null; } };
+    const MarkdownIt = tryReq('markdown-it'), commonmark = tryReq('commonmark'), markedLib = tryReq('marked');
     const pandoc = !spawnSync('pandoc', ['--version']).error;
-    if (process.env.CI) check(!!MarkdownIt && pandoc, `CI: markdown-it (${!!MarkdownIt}) and pandoc (${pandoc}) are installed`);
+    if (process.env.CI) check(!!MarkdownIt && !!commonmark && !!markedLib && pandoc, `CI: markdown-it (${!!MarkdownIt}), commonmark.js (${!!commonmark}), marked (${!!markedLib}) and pandoc (${pandoc}) are installed`);
     if (!pandoc) console.log('  (pandoc not installed: its readings are skipped)');
     const dir = join(out, 'md'); mkdirSync(dir, { recursive: true });
     const ALLOWED = new Set(['h1', 'h2', 'h3', 'h4', 'p', 'ul', 'li', 'a', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'pre', 'code']);
@@ -888,16 +894,30 @@ G('markdown', async () => {
     /** HTML → its text, a line per block (what a reader of the rendered page gets). */
     const textOf = (html) => unent(html.replace(/<\/(p|h\d|li|th|td|tr|pre)>|<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, ''));
     const tagsOf = (html) => [...new Set([...html.matchAll(/<([a-z][a-z0-9]*)\b/g)].map((x) => x[1]))];
-    const codeOf = (html) => [...html.matchAll(/<pre[^>]*><code[^>]*>([\s\S]*?)<\/code><\/pre>/g)].map((x) => unent(x[1]));
     const mdGfm = MarkdownIt && new MarkdownIt({ html: true }), mdCm = MarkdownIt && new MarkdownIt('commonmark', { html: true });
-    const pandocHtml = (file) => spawnSync('pandoc', ['-f', 'gfm', '-t', 'html', '--no-highlight', file], { encoding: 'utf8' }).stdout || '';
-    const pandocPlain = (file) => spawnSync('pandoc', ['-f', 'gfm', '-t', 'plain', '--wrap=none', file], { encoding: 'utf8' }).stdout || '';
+    const pandocHtml = (file, from = 'gfm') => spawnSync('pandoc', ['-f', from, '-t', 'html', '--no-highlight', file], { encoding: 'utf8', maxBuffer: 1 << 28 }).stdout || '';
+    const pandocPlain = (file, from = 'gfm') => spawnSync('pandoc', ['-f', from, '-t', 'plain', '--wrap=none', file], { encoding: 'utf8', maxBuffer: 1 << 28 }).stdout || '';
+    const pandocDocx = (file, from) => { const o = file + '.' + from + '.docx'; spawnSync('pandoc', ['-f', from, '-o', o, file]); return spawnSync('pandoc', ['-f', 'docx', '-t', 'plain', '--wrap=none', o], { encoding: 'utf8', maxBuffer: 1 << 28 }).stdout || ''; };
+    // what a reader sees of rendered HTML: a browser's text of it (comments are not shown; nothing is fetched or run)
+    const viewer = await page.context().newPage();
+    await viewer.route('**/*', (r) => r.abort());
+    const seen = async (html) => { await viewer.setContent(`<!DOCTYPE html><meta charset="utf-8"><body>${html}</body>`); return viewer.evaluate(() => document.body.innerText); };
+    /** Renderers of a whole file → what a reader gets: [label, (text, file) → visible text]. */
+    const VIEWS = [];
+    if (MarkdownIt) VIEWS.push(['markdown-it', (t) => seen(mdGfm.render(t))], ['markdown-it CommonMark', (t) => seen(mdCm.render(t))]);
+    if (commonmark) VIEWS.push(['commonmark.js', (t) => seen(new commonmark.HtmlRenderer().render(new commonmark.Parser().parse(t)))], ['commonmark.js safe', (t) => seen(new commonmark.HtmlRenderer({ safe: true }).render(new commonmark.Parser().parse(t)))]);
+    if (markedLib) VIEWS.push(['marked', (t) => seen(new markedLib.Marked().parse(t))]);
+    if (pandoc) for (const from of ['gfm', 'commonmark', 'markdown']) VIEWS.push([`pandoc -f ${from}`, (t, f) => seen(pandocHtml(f, from))], [`pandoc -f ${from} -t plain`, (t, f) => pandocPlain(f, from)]);
+    if (pandoc) VIEWS.push(['pandoc -f gfm → docx', (t, f) => pandocDocx(f, 'gfm')], ['pandoc -f markdown → docx', (t, f) => pandocDocx(f, 'markdown')]);
+    const norm = (t) => t.replace(/\s+/g, ' ').trim();
+    const EVIL = ['evil --> end <!-- start --!> x <!--> y <!---> z -- > w --\\> v', '-->', '<!-- resume.json (JSON Resume 1.0.0, application/json)', '```json resume.json', '--!>', '-- >', '<!---->', '\\--\\>'];
     const ALL = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
-    const cases = [...['en', 'ar', 'ja', 'ko', 'de', 'us', 'all'].map((s) => [s, null]), ...['en', 'ar', 'all'].flatMap((s) => ALL.map((l) => [s, l]))]
+    const cases = [...['en', 'ar', 'ja', 'ko', 'de', 'us', 'all'].map((s) => [s, null]), ...['en', 'ar', 'all'].flatMap((s) => ALL.map((l) => [s, l])), ...['default', 'us-federal'].map((l) => ['evil', l])]
       .filter(([s, l], i, a) => a.findIndex(([s2, l2]) => s2 === s && (l2 || null) === (l || null)) === i);
     for (const [sample, lay] of cases) {
-      const r = await page.evaluate(async ({ sample, lay, ex }) => {
-        const { PCV } = window, m = PCV.model.sample(sample), layout = lay || PCV.model.settings(m).layout || 'default';
+      const r = await page.evaluate(async ({ sample, lay, ex, EVIL }) => {
+        const { PCV } = window, m = PCV.model.sample(sample === 'evil' ? 'all' : sample), layout = lay || PCV.model.settings(m).layout || 'default';
+        if (sample === 'evil') { m.basics.summary = EVIL.join('\n'); m.work[0].highlights = EVIL.slice(); m.work[0].summary = EVIL.join('\n\n'); m.basics.label = EVIL[0]; }
         const strip = (o) => { const c = JSON.parse(JSON.stringify(PCV.model.forExport(o))); delete c.meta.lastModified; return JSON.stringify(c); };
         const md = PCV.markdown.build(m, { layout }), plain = PCV.markdown.build(m, { layout, embed: false });
         const imported = await PCV.app.importText(md.text, 'cv.md');
@@ -905,41 +925,53 @@ G('markdown', async () => {
         const fn = new Function('return (' + ex + ')')();
         return { layout, rtl: PCV.model.direction(m) === 'rtl', exp: fn(m, layout), text: md.text, plain: plain.text, att: PCV.pdf.attachmentsFor(m).map((f) => [f.name, f.data]),
           back: PCV.markdown.extract(md.text).map((f) => [f.name, f.data]), same: strip(imported.model) === strip(m), source: imported.source, plainErr, generator: PCV.GENERATOR,
-          note: String(PCV.i18n.labels(m).embedded).replace(/\bPDF\b/gi, 'Markdown') };
-      }, { sample, lay, ex: expectations.toString() });
+          note: String(PCV.i18n.labels(m).embedded) };
+      }, { sample, lay, ex: expectations.toString(), EVIL });
       const name = `${sample}-${lay ? '' : 'own-'}${r.layout}` /* (unique per case: a sample in its own layout and in that layout named apart) */, f = join(dir, name + '.md'), fp = join(dir, name + '-nodata.md');
       writeFileSync(f, r.text); writeFileSync(fp, r.plain);
       const exp = Object.assign({}, r.exp, { labels: [] }); // (headings are not set in capitals here)
       const cv = r.text.slice(0, r.text.indexOf('\n* * *\n'));
+      const endNote = `${r.note}: JSON Resume · Europass · HR Open · schema.org · hResume`;
       // (each export has its own time stamp: the file and the PDF attachments it is compared with are made moments apart)
       const T = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, 'pcv-ID').replace(/\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?/g, 'TIME');
-      check(!/\r/.test(r.text) && r.text.endsWith('\n') && Buffer.from(r.text, 'utf8').toString('utf8') === r.text && r.text.startsWith(r.plain.trimEnd() + '\n\n* * *\n\n') && !/```|\[\/\/\]/.test(r.plain),
+      check(!/\r/.test(r.text) && r.text.endsWith('\n') && Buffer.from(r.text, 'utf8').toString('utf8') === r.text && r.text.startsWith(r.plain.trimEnd() + '\n\n* * *\n\n') && !/^(```|<!--|\[\/\/\]:)/m.test(r.plain),
         `${name}: UTF-8, LF; the CV first, then a thematic break and the data; without the data the same CV and nothing else`);
-      check(T(r.back) === T(r.att) && r.text.includes(`${r.note}: JSON Resume · Europass · HR Open · schema.org · hResume`) && r.text.trimEnd().endsWith(`[//]: # "${r.generator}"`),
+      check(T(r.back) === T(r.att) && r.text.includes(`\n\n${endNote}\n\n<!-- `) && r.text.trimEnd().endsWith(`-->\n\n[//]: # "${r.generator}"`),
         `${name}: the five data files exactly as the PDF attaches them (${r.back.map((x) => x[0]).join(', ')}), the end note, the generator`);
-      if (!lay) check(r.same && /Markdown/.test(r.source), `${name}: importing the Markdown file restores the CV exactly (via ${r.source})`);
+      if (!lay || sample === 'evil') check(r.same && /Markdown/.test(r.source), `${name}: importing the Markdown file restores the CV exactly (via ${r.source})`);
       if (!lay && sample === 'en') check(/no embedded resume data/.test(r.plainErr), 'a Markdown file without the data gets a clear message: ' + r.plainErr);
-      const readings = [['plain text', cv.replace(/^\|.*\|$/gm, (l) => (/^\|(\s*---\s*\|)+$/.test(l) ? '' : l.replace(/^\|\s*|\s*\|$/g, '').replace(/\s+\|\s+/g, ' ')))]]; // (a table row's cells, as a reader takes them)
+      // (the evil CV's text is read rendered only: as plain text its escapes stand between the characters)
+      const readings = sample === 'evil' ? [] : [['plain text', cv.replace(/^\|.*\|$/gm, (l) => (/^\|(\s*---\s*\|)+$/.test(l) ? '' : l.replace(/^\|\s*|\s*\|$/g, '').replace(/\s+\|\s+/g, ' ')))]]; // (a table row's cells, as a reader takes them)
       if (mdGfm) {
+        const unhide = (t) => t.replace(/(?<=--!?\s*)\\([\\>])/g, '$1');
         for (const [label, it] of [['markdown-it', mdGfm], ['CommonMark', mdCm]]) {
-          const toks = it.parse(r.text, {}), html = it.render(r.text), tags = tagsOf(html);
-          const raw = toks.filter((t) => t.type === 'html_block' || (t.children || []).some((c) => c.type === 'html_inline'));
-          const fences = toks.filter((t) => t.type === 'fence').map((t) => [t.info.split(' ')[1], t.content]);
-          check(!raw.length && tags.every((t) => ALLOWED.has(t) || (label === 'CommonMark' && t === 'p')), `${name} (${label}): no raw HTML; only ${tags.join(' ')}`);
-          check(T(fences) === T(r.back.map(([n, d]) => [n, d + '\n'])), `${name} (${label}): every code block holds its file byte for byte`);
+          const toks = it.parse(r.text, {}), cvToks = it.parse(r.plain, {}), html = it.render(r.plain), tags = tagsOf(html);
+          const raw = cvToks.filter((t) => t.type === 'html_block' || (t.children || []).some((c) => c.type === 'html_inline'));
+          check(!raw.length && tags.every((t) => ALLOWED.has(t) || (label === 'CommonMark' && t === 'p')) && !toks.some((t) => t.type === 'fence' || t.type === 'code_block'), `${name} (${label}): no raw HTML in the CV, no code block; only ${tags.join(' ')}`);
+          // the data: six HTML blocks (the explanation, a file each), each one comment, its "-->" the block's end
+          const blocks = toks.filter((t) => t.type === 'html_block').map((t) => t.content);
+          const files = blocks.slice(1).map((b) => { const m = /^<!-- (\S+) \(.*\)\n([\s\S]*)\n-->\n$/.exec(b); return m ? [m[1], unhide(m[2])] : ['?', b.slice(0, 80)]; });
+          check(blocks.length === 6 && blocks.every((b) => b.startsWith('<!--') && b.search(/--!?\s*>/) === b.trimEnd().length - 3) && T(files) === T(r.att),
+            `${name} (${label}): the data are six HTML comments (an explanation and one per file), none ended early, each file byte for byte`);
         }
         readings.push(['markdown-it', textOf(mdGfm.render(r.plain))]);
       }
-      if (pandoc) {
-        const pc = JSON.stringify(codeOf(pandocHtml(f)));
-        check(pc === JSON.stringify(r.back.map(([, d]) => d + '\n')) || pc === JSON.stringify(r.back.map(([, d]) => d)), `${name} (pandoc -f gfm): every code block holds its file byte for byte`);
-        readings.push(['pandoc', pandocPlain(fp)]);
-      }
+      if (pandoc) readings.push(['pandoc', pandocPlain(fp)]);
       for (const [label, text] of readings) {
         const problems = checkText(text, exp, { rtl: false });
         check(!problems.length, `${name} (${label}): every value the layout prints, whole and in order` + (problems.length ? ' — ' + problems.slice(0, 5).join(' | ') : ''));
       }
+      // rendered: the CV, then the end note, and nothing else (a thematic break of dashes in plain text)
+      const hiddenIn = [];
+      for (const [label, view] of VIEWS) {
+        const a = norm(await view(r.text, f)), b = norm(await view(r.plain, fp));
+        const rest = a.startsWith(b) ? a.slice(b.length).trim().replace(/^-{3,}\s*/, '') : null;
+        if (rest === endNote) hiddenIn.push(label);
+        else check(false, `${name} (${label}): rendered, the data stay hidden: the CV, then only the end note — got after the CV: ${rest == null ? '(the CV differs)' : JSON.stringify(rest.slice(0, 160))}`);
+      }
+      if (hiddenIn.length) check(hiddenIn.length === VIEWS.length, `${name}: rendered, the CV and the end note only, the data hidden (${hiddenIn.join(', ')})`);
     }
+    await viewer.close();
 
     // Adversarial text: everything Markdown (CommonMark, GFM, Obsidian, pandoc) reads as syntax prints as written
     const ADV = ['*star* **bold** _under_ __dunder__ a*b*c', '`code` ``two`` ```three```', '~~strike~~ ~one~ ~~~', '$x^2$ and $$y$$ cost $5', '# hash heading', '## not a heading #', '> quote', '- dash item', '+ plus item', '* star item',
@@ -958,7 +990,6 @@ G('markdown', async () => {
       }
       return out;
     }, ADV);
-    const norm = (t) => t.replace(/\s+/g, ' ').trim();
     // the sample's own phone number: its link (exactly this URI around exactly its text) is the only tel: link allowed
     const advTel = await page.evaluate(() => { const p = window.PCV.model.sample('en').basics.phone; return { text: p, uri: window.PCV.util.telHref(p) }; });
     for (const [layout, text] of Object.entries(adv)) {
@@ -988,7 +1019,7 @@ G('markdown', async () => {
       }
       return out;
     }, BLOCK);
-    const structure = (html) => [...html.matchAll(/<(\/?[a-z][a-z0-9]*)\b/g)].map((x) => x[1]).filter((t) => !/^\/?(span|a)$/.test(t)).join(' ');
+    const structure = (html) => [...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(\/?[a-z][a-z0-9]*)\b/g)].map((x) => x[1]).filter((t) => !/^\/?(span|a)$/.test(t)).join(' ');
     for (const [layout, [adv, plain]] of Object.entries(blocks)) {
       const fa = join(dir, 'blocks-' + layout + '.md'), fb = join(dir, 'blocks-plain-' + layout + '.md'); writeFileSync(fa, adv); writeFileSync(fb, plain);
       const renders = [];
@@ -1908,8 +1939,8 @@ G('ui', async () => {
     const md = await dm; await md.saveAs(join(out, 'exported.md'));
     const text = readFileSync(join(out, 'exported.md'), 'utf8');
     const back = await page.evaluate(async (t) => { const r = await window.PCV.app.importText(t, 'x.md'); return { summary: r.model.basics.summary, locale: r.model.meta.polyglotcv.locale, source: r.source, notices: r.notices }; }, text);
-    check(/\.md$/.test(md.suggestedFilename()) && /^# Ngũgĩ wa Thiong’o\n/.test(text) && /```json resume\.json\n/.test(text) && back.summary === 'Résumé en français.' && back.locale === 'fr' && /Markdown/.test(back.source),
-      `Export → Markdown downloads ${md.suggestedFilename()}: the CV first, its data at the end, read back (${back.source}; ${back.notices.join(' ')})`);
+    check(/\.md$/.test(md.suggestedFilename()) && /^# Ngũgĩ wa Thiong’o\n/.test(text) && /\n<!-- resume\.json \(JSON Resume [^\n]*application\/json\)\n\{/.test(text) && !/```/.test(text) && back.summary === 'Résumé en français.' && back.locale === 'fr' && /Markdown/.test(back.source),
+      `Export → Markdown downloads ${md.suggestedFilename()}: the CV first, its data at the end in HTML comments, read back (${back.source}; ${back.notices.join(' ')})`);
   }
   const dataIds = ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume'];
   for (let i = 0; i < 5; i++) { // Data files: each format on its own
@@ -1944,11 +1975,11 @@ G('ui', async () => {
       const pdfFiles = await PCV.pdf.extract(new Uint8Array(a)), parts = (await U.unzip(new Uint8Array(b))).map((f) => f.name);
       const zip = await U.unzip(new Uint8Array(z)), inner = zip.find((f) => /\.pdf$/.test(f.name));
       const err = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
-      return { pdf: pdfFiles.length, docx: parts.filter((n) => /^customXml\//.test(n)).length, md: PCV.markdown.extract(c).length, mdFence: /```/.test(c),
+      return { pdf: pdfFiles.length, docx: parts.filter((n) => /^customXml\//.test(n)).length, md: PCV.markdown.extract(c).length, mdFence: /```|<!--/.test(c),
         zipNames: zip.map((f) => f.name), zipPdf: (await PCV.pdf.extract(inner.data)).length,
         errPdf: await err(() => PCV.app.importFile('x.pdf', new Uint8Array(a))), errDocx: await err(() => PCV.app.importFile('x.docx', new Uint8Array(b))), errMd: await err(() => PCV.app.importText(c, 'x.md')) };
     }, [Array.from(readFileSync(pPdf)), Array.from(readFileSync(pDocx)), readFileSync(pMd, 'utf8'), Array.from(readFileSync(pZip))]);
-    check(r.pdf === 0 && r.docx === 0 && r.md === 0 && !r.mdFence, `with the switch off, Download PDF / Word / Markdown carry no data (PDF attachments ${r.pdf}, Custom XML parts ${r.docx}, Markdown data blocks ${r.md})`);
+    check(r.pdf === 0 && r.docx === 0 && r.md === 0 && !r.mdFence, `with the switch off, Download PDF / Word / Markdown carry no data (PDF attachments ${r.pdf}, Custom XML parts ${r.docx}, Markdown data comments ${r.md})`);
     check(r.zipPdf === 0 && ['resume.json', 'europass-cv.xml', 'hr-open-candidate.json', 'schema-org-person.jsonld', 'hresume.html'].every((n) => r.zipNames.includes(n)), 'with the switch off, the ZIP still holds the five data files on their own (its PDF has none inside): ' + r.zipNames.join(', '));
     check([r.errPdf, r.errDocx, r.errMd].every((e) => /carries no embedded resume data/.test(e)), 'importing a PDF, Word document or Markdown file made without the data says it carries none: ' + [r.errPdf, r.errDocx, r.errMd].join(' | '));
     await page.click('[data-tab="preview"]');
@@ -2395,7 +2426,7 @@ G('share', async () => {
       check(await sp.getAttribute('#export-share-md', 'aria-label') === 'Share Markdown as text', 'its accessible name says it shares text: ' + await sp.getAttribute('#export-share-md', 'aria-label'));
       await sp.click('#export-share-md', { timeout: SLOW });
       const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
-      check(!!shared && !shared.files && /^# /.test(shared.text) && /```json resume\.json/.test(shared.text), 'Share Markdown as text shares the Markdown file’s text');
+      check(!!shared && !shared.files && /^# /.test(shared.text) && /\n<!-- resume\.json \(/.test(shared.text), 'Share Markdown as text shares the Markdown file’s text');
       await sp.evaluate(() => { window.__shared = null; });
       await sp.click('#export-btn'); await sp.click('#export-share-docx', { timeout: SLOW });
       const sd = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);

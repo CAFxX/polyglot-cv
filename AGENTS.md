@@ -28,7 +28,8 @@ into `dist/polyglot-cv.html`.
   the same layouts as `PCV.docxLayouts[id] = { id, render(d) }` (they reuse the PDF layouts' words and rows: `T_`,
   `historyRows` …). Keep a DOCX layout in step with its PDF layout: same content, order and look.
 - `js/markdown.js` the Markdown export (one renderer per layout, same content and order as the PDF; `esc` escapes the
-  person's text, `fence` the data blocks, `extract` reads them back for import). Keep it in step with the layouts too.
+  person's text, `hide` / `unhide` the data files in their HTML comments, `extract` reads them back for import, the
+  comments and the fenced blocks of earlier files). Keep it in step with the layouts too.
 - The PDF, DOCX and Markdown engines take `attachments: false` / `embed: false` (the person's *Include machine-readable
   data* choice, `meta.polyglotcv.embedData`): no data files and no end note.
 - `js/font-table.js` (generated) which Noto font covers each Unicode script, with mirrors and SRI hashes.
