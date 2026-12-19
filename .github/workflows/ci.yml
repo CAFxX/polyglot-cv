@@ -141,7 +141,7 @@ jobs:
           echo "$(nproc) CPUs, $(free -g | awk '/Mem:/{print $2}') GB"
           node tests/e2e.mjs test-out --self-check # (every --shard split covers each group exactly once)
           node tests/e2e.mjs test-out/dist --jobs "$E2E_JOBS" --source test-out/source \
-            --task 'unit=env -u PCV_PAGE node tests/unit.mjs' --task 'i18n=node tests/i18n.mjs' --task 'parity=node tests/parity.mjs test-out' \
+            --task 'unit=env -u PCV_PAGE node tests/unit.mjs' --task 'catalogs=node tests/i18n.mjs' --task 'parity=node tests/parity.mjs test-out' \
             --task 'negotiation=node tests/cf-rules.test.mjs && node tests/negotiation.mjs dist polyglot-cv.html' \
             --task 'site=node tests/site-meta.mjs test-out/site-meta' \
             --task 'proof=node tools/proof-assets.mjs --check'
