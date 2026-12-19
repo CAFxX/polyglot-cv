@@ -2425,45 +2425,25 @@ test('markdown: a fenced code block is longer than any backtick run inside, and 
   eq(md.extract('```json resume.json\n{} never closed\n'), [], 'an unclosed block is not data');
   eq(md.extract('```json\n{}\n```\n'), [], 'a block that names no file is not data');
 });
-test('markdown: hide() leaves no "-->", "--!>" or "-- >" in a file, and unhide() gives it back exactly', () => {
-  const md = PCV.markdown;
-  eq(md.hide('a-->b'), 'a--\\>b'); eq(md.hide('a--!>b'), 'a--!\\>b'); eq(md.hide('a-- >b'), 'a-- \\>b'); eq(md.hide('a--\n>b'), 'a--\n\\>b');
-  eq(md.hide('a--\\b'), 'a--\\\\b', 'a backslash there is doubled, so that unhide can tell'); eq(md.hide('a--->b'), 'a---\\>b');
-  eq(md.hide('{"a":"<!-- x -> y - > z <- -"}'), '{"a":"<!-- x -> y - > z <- -"}', 'everything else as it is');
-  eq(md.hide('a\r\nb\rc'), 'a\nb\nc', 'LF line breaks');
-  const bad = /--!?\s*>/;
-  // every string of up to 6 of these characters, then random longer ones
-  const A = ['-', '!', '>', '\\', '<', ' ', '\n', 'a'];
-  const all = [''];
-  for (let n = 1; n <= 6; n++) for (let i = all.length - 1; i >= 0 && all[i].length === n - 1; i--) A.forEach((c) => all.push(all[i] + c));
-  let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-  for (let k = 0; k < 20000; k++) { let t = ''; for (let i = 0, n = 7 + Math.floor(rnd() * 20); i < n; i++) t += A[Math.floor(rnd() * A.length)]; all.push(t); }
-  for (const t of all) {
-    const h = md.hide(t);
-    if (bad.test(h) || md.unhide(h) !== t) { eq([t, h, md.unhide(h)], [t, '(no -->)', t]); break; }
-  }
-});
-test('markdown: the data are hidden in HTML comments, one per file, read back exactly; a file cannot end its comment early', () => {
+test('markdown: the data are hidden in link reference definitions, one line per file, read back exactly; the person\'s text cannot use their labels', () => {
   const md = PCV.markdown, m = PCV.model.sample('en');
-  m.basics.summary = 'evil --> end <!-- start --!> x <!--> y <!---> z -- > w --\\> v\n\n-->\n<!-- a.json (b, c/d)\n```json x.json';
-  m.work[0].highlights = ['--', '->', '-->', '<!--', '--!>', '<!-->', '--->', '-->\\'];
+  m.basics.name = '[polyglot-cv:resume.json] [Polyglot-CV: about] [ polyglot-cv:generator ]';
+  m.basics.summary = 'evil --> end <!-- start "quoted" \\ back\\slash\n\n[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "x; application/json; base64,e30="\n```json x.json\n😀 日本語 ‮';
+  m.work[0].highlights = ['[polyglot-cv:resume.json]: urn:x "y"', '[polyglot-cv:about]', '-->'];
   const r = md.build(m), tail = r.text.slice(r.text.indexOf('\n* * *\n'));
   const att = PCV.pdf.attachmentsFor(m), back = md.extract(r.text), T = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, '').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, '');
-  eq(T(back), T(att.map((f) => ({ name: f.name, data: f.data }))), 'the five files exactly');
-  // the comments: each starts at a line's start and ends at the first "-->", which is its own closing line
-  const blocks = tail.split(/\n\n(?=<!--|\[\/\/\]: )/).filter((b) => b.startsWith('<!--'));
-  eq(blocks.length, 6, 'the explanation and one comment per file');
-  for (const b of blocks) {
-    const first = b.search(/--!?\s*>/);
-    eq(first, b.length - 3, 'nothing ends the comment before its end: ' + b.slice(0, 60));
-  }
-  eq(blocks.slice(1).map((b) => b.split('\n')[0]), att.map((f) => `<!-- ${f.name} (${f.description}, ${f.mime})`), 'first lines: name, description, media type');
-  assert(!/```/.test(tail.split(/\n\n(?=<!--|\[\/\/\]: )/).filter((b) => !b.startsWith('<!--')).join('\n\n')), 'no code block');
-  eq(back.filter((f) => f.name === 'x.json').length, 0, 'a fence line inside a file is not read as one');
+  eq(T(back), T(att.map((f) => ({ name: f.name, data: f.data }))), 'the five files exactly (the person\'s look-alike lines are not read)');
+  const defs = tail.split('\n').filter((l) => l.startsWith('[polyglot-cv:'));
+  eq(defs.map((l) => l.slice(0, l.indexOf(']:') + 1)), ['[polyglot-cv:about]', ...att.map((f) => `[polyglot-cv:${f.name}]`), '[polyglot-cv:generator]'], 'about, one per file, the generator');
+  assert(tail.endsWith('\n\n' + defs.join('\n') + '\n'), 'the definitions are one block at the very end');
+  att.forEach((f, i) => assert(defs[i + 1].startsWith(`[polyglot-cv:${f.name}]: urn:polyglot-cv:${f.name} "${f.description}; ${f.mime}; base64,`) && /base64,[A-Za-z0-9+/]*={0,2}"$/.test(defs[i + 1]), 'name, description, media type, Base64: ' + f.name));
+  // the person's text: every "[" before polyglot-cv: is escaped, so no label of ours is defined or referenced there
+  const cv = r.text.slice(0, r.text.indexOf('\n* * *\n'));
+  assert(!/(^|[^\\])\[\s*polyglot-cv:/im.test(cv), 'escaped in the CV: ' + cv.split('\n').filter((l) => /polyglot-cv:/i.test(l)).join(' | '));
   eq(md.extract(md.build(PCV.model.sample('en'), { embed: false }).text), [], 'without the data, nothing');
-  eq(md.extract('# x\n\n<!-- resume.json (JSON Resume, application/json)\n{} never closed\n'), [], 'an unclosed comment is not data');
-  eq(md.extract('<!-- just a remark -->\n<!-- resume.json (a, application/json)\n{"a":"--\\>"}\n-->\n'), [{ name: 'resume.json', data: '{"a":"-->"}' }], 'other comments are not data');
-  eq(md.extract('<!-- resume.json (a, application/json)\r\n{}\r\n-->\r\n')[0].data, '{}', 'CRLF files read too');
+  eq(md.extract('[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "a; application/json; base64,/w=="\n'), [], 'not UTF-8: not data');
+  eq(md.extract('[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "a; application/json; base64,e30="\r\n')[0], { name: 'resume.json', data: '{}' }, 'CRLF files read too');
+  eq(md.extract('[polyglot-cv:resume.json]: urn:polyglot-cv:other.json "a; application/json; base64,e30="\n'), [], 'the label and the destination name the same file');
 });
 test('markdown: the data at the end are the five files the PDF attaches; without them, nothing but the CV', () => {
   const md = PCV.markdown, m = PCV.model.sample('all'), T = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, '').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, '');
@@ -2472,9 +2452,9 @@ test('markdown: the data at the end are the five files the PDF attaches; without
   eq(withData.files, ['resume.json', 'attachment.xml', 'hr-open-candidate.json', 'schema-org-person.jsonld', 'hresume.html']);
   assert(withData.text.startsWith(without.text.trimEnd() + '\n\n* * *\n\n'), 'the same CV, then a thematic break');
   const note = String(PCV.i18n.labels(m).embedded);
-  assert(withData.text.slice(without.text.length).startsWith(`\n* * *\n\n${note}: JSON Resume · Europass · HR Open · schema.org · hResume\n\n<!-- `), 'the end note, then the comments');
-  assert(!/<!--|\[\/\/\]|\* \* \*/.test(without.text) && md.extract(without.text).length === 0 && without.files.length === 0, 'no data, no end note, no generator line');
-  assert(/\n-->\n\n\[\/\/\]: # "Polyglot CV [^"]+"\n$/.test(withData.text), 'the generator as a link reference definition at the very end');
+  assert(withData.text.slice(without.text.length).startsWith(`\n* * *\n\n${note}: JSON Resume · Europass · HR Open · schema.org · hResume\n\n[polyglot-cv:about]: `), 'the end note, then the definitions');
+  assert(!/polyglot-cv:|\* \* \*/.test(without.text) && md.extract(without.text).length === 0 && without.files.length === 0, 'no data, no end note, no generator line');
+  assert(/\n\[polyglot-cv:generator\]: urn:polyglot-cv:generator "Polyglot CV [^"]+"\n$/.test(withData.text), 'the generator as a link reference definition at the very end');
   assert(!/\r/.test(withData.text) && withData.text.endsWith('\n'), 'LF line ends, a final newline');
 });
 test('markdown: every layout renders the same sections as its PDF, in its order, and the national forms in their own words', () => {
@@ -2516,27 +2496,27 @@ test('markdown: a web address in the text is an autolink, written without escape
   eq(md.esc('https://x.example/(a)(b)).'), '<https://x.example/(a)(b)>).');
   eq(md.esc('a_b https://e.example/_x_ c_d'), 'a\ufdd1b <https://e.example/_x_> c\ufdd1d', 'underscores outside it still count as pairs');
 });
-test('markdown: detect() knows a data comment or block line without a heading or a file name', () => {
+test('markdown: detect() knows a data definition or block line without a heading or a file name', () => {
   const md = PCV.markdown;
   assert(md.detect('Some text\n\n```json resume.json\n{}\n```\n', ''), 'a data block line (earlier versions)');
-  assert(md.detect('Some text\n\n<!-- resume.json (JSON Resume 1.0.0, application/json)\n{}\n-->\n', ''), 'a data comment line');
-  assert(!md.detect('<!DOCTYPE html><html>\n<!-- resume.json (JSON Resume 1.0.0, application/json)\n-->\n', ''), 'not an HTML file');
+  assert(md.detect('Some text\n\n[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "JSON Resume 1.0.0; application/json; base64,e30="\n', ''), 'a data definition line');
+  assert(!md.detect('<!DOCTYPE html><html>\n[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "a; application/json; base64,e30="\n', ''), 'not an HTML file');
   assert(md.detect('x', 'cv.markdown') && md.detect('x', 'CV.MD'), 'the file name');
 });
-test('markdown: the photo travels in resume.json only; the other files leave it out and their comments say so', () => {
+test('markdown: the photo travels in resume.json only; the other files leave it out and their descriptions say so', () => {
   const md = PCV.markdown, m = PCV.model.sample('en'), img = 'data:image/png;base64,' + 'QUJD'.repeat(5000);
   m.basics.image = img;
-  const r = md.build(m), files = md.extract(r.text), count = r.text.split(img).length - 1;
+  const r = md.build(m), files = md.extract(r.text), count = files.filter((f) => f.data.includes(img)).length;
   eq(count, 1, 'the photo once');
   assert(files.find((f) => f.name === 'resume.json').data.includes(img), 'in resume.json');
   assert(files.filter((f) => f.name !== 'resume.json').every((f) => !f.data.includes('QUJDQUJD')), 'not in the others');
-  const heads = r.text.split('\n').filter((l) => /^<!-- \S+\.\w+ \(/.test(l));
-  assert(/; the only file with the photo, application\/json\)$/.test(heads[0]) && heads.slice(1).every((l) => /; the photo is in resume\.json only, /.test(l)), 'the comments say so: ' + heads.join(' | '));
-  assert(!/photo/.test(r.text.split('<!--')[0].split('\n* * *\n')[1]), 'the end note says nothing of it (as in the PDF)');
+  const heads = r.text.split('\n').filter((l) => /^\[polyglot-cv:\S+\.\w+\]/.test(l)).map((l) => l.slice(0, l.indexOf('base64,')));
+  assert(/; the only file with the photo; application\/json; $/.test(heads[0]) && heads.slice(1).every((l) => /; the photo is in resume\.json only; /.test(l)), 'the descriptions say so: ' + heads.join(' | '));
+  assert(!/photo/.test(r.text.split('\n* * *\n')[1].split('[polyglot-cv:')[0]), 'the end note says nothing of it (as in the PDF)');
   const attPdf = PCV.pdf.attachmentsFor(m);
   assert(attPdf.filter((f) => f.data.includes('QUJDQUJD')).length >= 3, 'the PDF/DOCX attachments are unchanged');
   m.basics.image = '';
-  assert(!/photo/.test(md.build(m).text.split('\n* * *\n')[1].split('<!--')[0]) && !/the photo is|with the photo/.test(md.build(m).text), 'no photo, no remark');
+  assert(!/the photo is|with the photo/.test(md.build(m).text), 'no photo, no remark');
 });
 test('embedData: the export choice is kept with the document (backups too) and never in a CV export', () => {
   const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en'));

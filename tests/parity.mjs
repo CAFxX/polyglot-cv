@@ -2,7 +2,7 @@
 // make the same files, byte for byte. Both run in headless Chromium with the same fixed clock and the same seeded
 // randomness (document ids, PDF file ids), then make every export: each sample (and an empty CV) in each layout, as
 // PDF, Word and Markdown, with the data and without it (PDF without attachments, Word without its Custom XML parts,
-// Markdown without data comments), and its five data files; and a PDF and a Word document with maximum compression (Zopfli:
+// Markdown without data definitions), and its five data files; and a PDF and a Word document with maximum compression (Zopfli:
 // slow). Also the same app surface: the PCV modules,
 // formats, layouts, WebMCP tools and their schemas, the agent docs. Any difference fails, and both files are written
 // to <outDir>/parity/{a,b}/ for a diff.

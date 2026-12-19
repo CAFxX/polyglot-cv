@@ -9,7 +9,7 @@
 | `hresume` | hResume / microformats2 `h-resume` (HTML) | `…-hresume.html` | `hresume.html` | official microformats parser + HTML parser |
 | `pdf` | PDF/A-3a + PDF/UA-1 (tagged), every format above attached (`AFRelationship` Source/Alternative) | `….pdf` | — | veraPDF (PDF/A-3a and PDF/UA-1 profiles) in the test suite |
 | `docx` | Word document (ISO/IEC 29500 Transitional, `.docx`) in the CV's layout, every format above as a Custom XML part | `….docx` | — | Open XML SDK validator in the test suite; LibreOffice opens and converts it |
-| `md` | Markdown (CommonMark + GFM, UTF-8, LF): the CV's content in its layout's order, every format above hidden in an HTML comment at the end | `….md` | — | markdown-it, its CommonMark preset, commonmark.js, marked and pandoc in the test suite |
+| `md` | Markdown (CommonMark + GFM, UTF-8, LF): the CV's content in its layout's order, every format above at the end in link reference definitions (not shown) | `….md` | — | markdown-it, its CommonMark preset, commonmark.js, marked, micromark and pandoc in the test suite |
 | `linkedin` | LinkedIn "Get a copy of your data" ZIP | import only | — | — |
 
 - Importing a PDF, DOCX, Markdown file or ZIP made by the app is lossless (it reads `resume.json`). Other formats keep less; the app
@@ -32,7 +32,8 @@
 - Every file names the app version: JSON Resume `meta.polyglotcv.generator`, HR Open `documentId.schemeVersionId`,
   Europass an XML comment, JSON-LD `jr:meta`, HTML `<meta name="generator">`, PDF Creator / `xmp:CreatorTool`,
   DOCX `docProps/app.xml` `Application` and the `Generator` custom property, Markdown its last line
-  (`[//]: # "Polyglot CV x.y.z"`, a link reference definition no renderer shows), ZIP archive comment.
+  (`[polyglot-cv:generator]: urn:polyglot-cv:generator "Polyglot CV x.y.z"`, a link reference definition no renderer
+  shows), ZIP archive comment.
 - The Word document (`docx`) has the PDF's layout, content, fonts (subset TrueType fonts embedded, obfuscated as ECMA-376
   requires) and end note. No standard defines how résumé data travels inside OOXML, so the app uses ECMA-376's generic
   Custom XML Data Storage (Part 1 §22.5): `customXml/item1.xml` … `item5.xml`, related from `word/document.xml`, each with
@@ -47,22 +48,21 @@
 - Layouts (`meta.polyglotcv.layout`, for the PDF and the DOCX): `default`, `jp-rirekisho` (MHLW 2021 履歴書 form), `jp-shokumu`
   (職務経歴書), `kr-standard` (표준이력서, blind hiring), `us-federal` (USAJOBS, 2-page limit), `de-lebenslauf`.
 - The Markdown file (`md`) has the same content and order as the PDF of its layout (national forms as headings, lists and,
-  for the 履歴書's year | month rows and the 이력서's short grids, pipe tables), no raw HTML in the CV, no emphasis and no
-  hard wrapping; every character of the person's text that Markdown would read as syntax is backslash-escaped where it
-  would mean something. Its data are not shown, as in the PDF and the DOCX: after the CV, a thematic break (`* * *`) and
-  the end note naming the standards (the only visible part), then HTML comments, which renderers do not display: one
-  explaining the encoding, then one per file, its first line `<!-- <file name> (<description>, <media type>)`
-  (`<!-- resume.json (JSON Resume 1.0.0, application/json)`, `attachment.xml`, `hr-open-candidate.json`,
-  `schema-org-person.jsonld`, `hresume.html`), then the file byte for byte as the PDF attaches it, then `-->` on a line
-  of its own. So that no file can end its comment early, a backslash is written before each `>` or backslash that
-  follows `--` or `--!` (spaces and line breaks between allowed): `-->` → `--\>`, `--!>` → `--!\>`, `--\` → `--\\`.
-  The photo (`basics.image`) is kept in `resume.json` only (the comments' first lines then say so). Renderers that escape
-  raw HTML rather than pass it on (markdown-it's and micromark's defaults) show the comments as text. Files from earlier
-  versions carried the data in fenced code blocks (```` ```json resume.json ````); they still import. No YAML front matter
-  (renderers without front-matter support show it above the name). To read the data: take the lines after the line
-  starting `<!-- resume.json (` up to the next line that is exactly `-->`, joined with LF, and remove each backslash that
-  follows `--` or `--!` (and optional whitespace) and precedes `>` or a backslash (JavaScript:
-  `.replace(/(?<=--!?\s*)\\([\\>])/g, '$1')`).
+  for the 履歴書's year | month rows and the 이력서's short grids, pipe tables), no raw HTML, no emphasis and no hard
+  wrapping; every character of the person's text that Markdown would read as syntax is backslash-escaped where it would
+  mean something. Its data are not shown, as in the PDF and the DOCX: after the CV, a thematic break (`* * *`) and the end
+  note naming the standards (the only visible part), then one block of link reference definitions, which no CommonMark
+  or GFM renderer displays (with raw HTML on, filtered or escaped), one line each:
+  `[polyglot-cv:about]: urn:polyglot-cv:about "…"` (what follows), then per file
+  `[polyglot-cv:<file name>]: urn:polyglot-cv:<file name> "<description>; <media type>; base64,<Base64>"`
+  (`resume.json`, `attachment.xml`, `hr-open-candidate.json`, `schema-org-person.jsonld`, `hresume.html`), the file byte
+  for byte as the PDF attaches it, as UTF-8 in Base64 (RFC 4648, one line), and last
+  `[polyglot-cv:generator]: urn:polyglot-cv:generator "Polyglot CV x.y.z"`. The photo (`basics.image`) is kept in
+  `resume.json` only (the descriptions then say so). The person's text cannot define or use these labels. Files from
+  earlier versions carried the data visibly in fenced code blocks (```` ```json resume.json ````); they still import. No
+  YAML front matter (renderers without front-matter support show it above the name). To read the data: take the line
+  starting `[polyglot-cv:resume.json]: `, the text after `base64,` up to the closing `"`, and decode it (Base64, then
+  UTF-8).
 - Machine-readable data is the person's choice (`meta.polyglotcv.embedData`, on unless `false`; in the master document
   only): without it the PDF has no attachments, no `AF` array and no end note (still PDF/A-3a + PDF/UA-1), the DOCX no
   Custom XML parts and no end note, the Markdown file only the CV. Such files cannot be imported back. The ZIP always holds

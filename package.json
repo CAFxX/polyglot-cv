@@ -12,6 +12,8 @@
     "mammoth": "^1.13.1",
     "markdown-it": "^14.3.4",
     "marked": "^18.4.2",
+    "micromark": "^4.0.3",
+    "micromark-extension-gfm": "^3.0.0",
     "playwright": "1.63.0",
     "resume-schema": "1.0.1",
     "vnu-jar": "26.11.28"
