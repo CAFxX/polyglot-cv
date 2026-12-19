@@ -2454,6 +2454,10 @@ test('markdown: the data are hidden in link reference definitions, one line per 
     [`[polyglot-cv:resume.json]: urn:x "a; application/json; base64,${btoa(String.fromCharCode(...PCV.util.enc(want)))}"`, 'uncompressed'],
   ]) eq((await md.extract('# CV\n\n' + text + '\n')).map((f) => f.name + ':' + (f.data === want)), ['resume.json:true'], what);
   eq((await md.extract(`[polyglot-cv:resume.json]: urn:x "a; application/json;\n\n deflate+base64,${z}"`)), [], 'a blank line ends a definition');
+  assert(md.compressing() && !/base64,/.test(defs[0] + defs[6]), 'the about and generator lines hold no "base64," a loose reader could take for data');
+  const DS = window.DecompressionStream; let noDS = '';
+  try { delete window.DecompressionStream; window.DecompressionStream = undefined; await md.extract(r.text); } catch (e) { noDS = e.message; } finally { window.DecompressionStream = DS; }
+  assert(/cannot read the compressed data/.test(noDS), 'without DecompressionStream, the error says the browser cannot read the compressed data: ' + noDS);
 });
 test('markdown: the data at the end are the five files the PDF attaches; without them, nothing but the CV', async () => {
   const md = PCV.markdown, m = PCV.model.sample('all'), T = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, '').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, '');
