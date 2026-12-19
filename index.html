@@ -12,59 +12,59 @@
 <meta name="apple-mobile-web-app-title" content="Polyglot CV">
 <link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<script>/* Installable app: manifest only where it can load (http/https, not file://) */ if (/^https?:$/.test(location.protocol)) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.append(l); }</script>
+<script>/* Installable app: manifest only where it can load (http/https, not file://); a localized entry page names its own */ if (/^https?:$/.test(location.protocol)) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = document.documentElement.getAttribute('data-manifest') || 'manifest.webmanifest'; document.head.append(l); }</script>
 <link rel="stylesheet" href="css/app.css">
 <link rel="describedby" href="llms.txt" type="text/markdown" title="Instructions for AI agents">
 <link rel="alternate" href="agents/guide.md" type="text/markdown" title="Guide for AI agents">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Polyglot CV","applicationCategory":"BusinessApplication","operatingSystem":"Any (web browser)","browserRequirements":"A current web browser with JavaScript","description":"Write your CV once. Get PDFs that applicant-tracking software reads cleanly, proper national forms and every tailored copy. Free, no account, in your browser.","inLanguage":"en","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["PDF/A-3a + PDF/UA-1 with text stored in reading order, so it extracts cleanly","Japanese 履歴書 and 職務経歴書","German Lebenslauf","US federal resume (USAJOBS)","Korean standard resume","Europass CV XML","Word (.docx) and Markdown in the same layouts","One master CV with tailored versions per application","JSON Resume, HR Open Standards 4.3, schema.org JSON-LD and hResume embedded in the PDF (optional)","Imports LinkedIn data exports","Works offline; no account"]}</script>
 </head>
-<body>
+<body data-i18n-attr="data-drop:app.dropToImport;data-print:app.printNote" data-drop="Drop to import" data-print="To print this CV, use Export → PDF, then print the PDF.">
 <header class="bar">
-  <span class="logo" aria-hidden="true">¶</span><span class="brand">Polyglot CV</span>
+  <span class="logo" aria-hidden="true">¶</span><span class="brand" translate="no">Polyglot CV</span>
   <div class="menu switcher">
-    <button id="switcher-btn" class="btn ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="switcher-menu"><span id="switcher-title" class="switcher-title">Master CV</span><span id="switcher-count" class="badge" hidden></span><span aria-hidden="true">▾</span></button>
-    <div id="switcher-menu" class="menu-list" role="menu" aria-label="CVs"></div>
+    <button id="switcher-btn" class="btn ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="switcher-menu"><span id="switcher-title" class="switcher-title" data-i18n="cv.master">Master CV</span><span id="switcher-count" class="badge" hidden></span><span aria-hidden="true">▾</span></button>
+    <div id="switcher-menu" class="menu-list" role="menu" aria-label="CVs" data-i18n-attr="aria-label:switcher.menuLabel"></div>
   </div>
   <span class="spacer"></span>
   <div class="menu">
-    <button id="more-btn" class="btn ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More: import, backup, samples, source, about" title="Import, backup, samples, source, about">⋯</button>
-    <div id="more-menu" class="menu-list" role="menu" aria-label="More"></div>
+    <button id="more-btn" class="btn ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More: import, backup, samples, source, language, about" title="Import, backup, samples, source, language, about" data-i18n-attr="aria-label:more.buttonLabel;title:more.buttonTitle">⋯</button>
+    <div id="more-menu" class="menu-list" role="menu" aria-label="More" data-i18n-attr="aria-label:more.menuLabel"></div>
   </div>
   <div class="export-wrap">
-    <button id="export-btn" class="btn primary" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="export-panel">Export <span aria-hidden="true">▾</span></button>
+    <button id="export-btn" class="btn primary" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="export-panel"><span data-i18n="export.button">Export</span> <span aria-hidden="true">▾</span></button>
     <div id="export-panel" class="export-panel" role="dialog" aria-labelledby="export-title" hidden></div>
   </div>
   <input id="import-input" type="file" hidden accept=".json,.jsonld,.xml,.html,.htm,.md,.markdown,.pdf,.docx,.zip,application/json,application/ld+json,application/xml,text/xml,text/html,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip,text/markdown">
 </header>
 <div class="editing-bar">
   <span id="editing-title" class="editing-title" role="status" aria-live="polite">Editing: Master CV</span>
-  <button id="open-settings" class="btn small" type="button" aria-controls="g-thiscv" hidden>This CV</button>
+  <button id="open-settings" class="btn small" type="button" aria-controls="g-thiscv" hidden data-i18n="bar.thisCv">This CV</button>
   <span id="saved" class="saved" role="status"></span>
-  <span id="backup-hint" class="backup-hint" hidden><span class="backup-text">Opened from a file: keep a backup.</span> <button type="button" class="linkbtn">Back up everything</button></span>
+  <span id="backup-hint" class="backup-hint" hidden><span class="backup-text" data-i18n="bar.backupHint">Opened from a file: keep a backup.</span> <button type="button" class="linkbtn" data-i18n="more.backup">Back up everything</button></span>
 </div>
 <div id="notices" class="notices"></div>
 
 <main>
-  <section class="side" aria-label="Editor">
+  <section class="side" aria-label="Editor" data-i18n-attr="aria-label:app.editorRegion">
     <div id="side-edit" class="side-panel"><form id="editor" onsubmit="return false" autocomplete="off"></form></div>
   </section>
 
-  <section class="preview" aria-label="Preview">
+  <section class="preview" aria-label="Preview" data-i18n-attr="aria-label:app.previewRegion">
     <nav class="tabs" role="tablist">
-      <button role="tab" id="tab-btn-preview" data-tab="preview" aria-selected="true" aria-controls="tab-preview">Preview</button>
-      <button role="tab" id="tab-btn-formats" data-tab="formats" aria-selected="false" aria-controls="tab-formats">Formats</button>
+      <button role="tab" id="tab-btn-preview" data-tab="preview" aria-selected="true" aria-controls="tab-preview" data-i18n="tabs.preview">Preview</button>
+      <button role="tab" id="tab-btn-formats" data-tab="formats" aria-selected="false" aria-controls="tab-formats" data-i18n="tabs.formats">Formats</button>
     </nav>
     <div id="warnings" class="warnings" hidden></div>
     <div id="tab-preview" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-preview">
-      <div class="status-row"><p id="pdf-status" class="status"></p><button id="read-as-text" class="linkbtn" type="button">Read as text: Formats → Web page (hResume)</button></div>
+      <div class="status-row"><p id="pdf-status" class="status"></p><button id="read-as-text" class="linkbtn" type="button" data-i18n="preview.readAsText">Read as text: Formats → Web page (hResume)</button></div>
       <div id="pdf-view" class="pdf-view" role="group" aria-label="PDF of the CV"></div>
     </div>
     <div id="tab-formats" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-formats" hidden>
       <div class="format-bar">
-        <select id="format-select" aria-label="Format"></select>
+        <select id="format-select" aria-label="Format" data-i18n-attr="aria-label:formats.selectLabel"></select>
         <span id="format-valid" class="format-valid" role="status" aria-live="polite"></span>
-        <button id="format-copy" class="btn small" type="button">Copy</button>
-        <button id="format-download" class="btn small" type="button">Download</button>
+        <button id="format-copy" class="btn small" type="button" data-i18n="formats.copy">Copy</button>
+        <button id="format-download" class="btn small" type="button" data-i18n="formats.download">Download</button>
       </div>
       <ul id="format-notes" class="notes"></ul>
       <pre id="format-code" tabindex="0"></pre>
@@ -72,29 +72,29 @@
     </div>
   </section>
 </main>
-<nav class="pane-switch" aria-label="View">
-  <button type="button" data-pane="edit" aria-pressed="true">Edit</button>
-  <button type="button" data-pane="preview" aria-pressed="false">Preview</button>
+<nav class="pane-switch" aria-label="View" data-i18n-attr="aria-label:pane.label">
+  <button type="button" data-pane="edit" aria-pressed="true" data-i18n="pane.edit">Edit</button>
+  <button type="button" data-pane="preview" aria-pressed="false" data-i18n="pane.preview">Preview</button>
 </nav>
 <div id="toasts" aria-live="polite"></div>
 <dialog id="welcome" aria-labelledby="welcome-title">
   <form method="dialog">
-    <h2 id="welcome-title">Welcome to Polyglot CV</h2>
+    <h2 id="welcome-title" data-i18n="welcome.title">Welcome to Polyglot CV</h2>
     <ol class="steps">
-      <li data-step="1"><b>Write your resume once.</b> Fill in the form, or import what you have: JSON Resume, Europass, HR Open, a LinkedIn data export, or a PDF made here.</li>
-      <li data-step="2" hidden><b>Make a CV for each application.</b> Pick a layout — the default design or a national form: 履歴書, 職務経歴書, 이력서, US federal resume, Lebenslauf — and a language. Your master CV keeps everything. In a CV, focus a field to see its Tailor.</li>
-      <li data-step="3" hidden><b>Export.</b> One PDF of the CV you are viewing that people read and software reads too — every standard format is embedded in it. Or download each format on its own.</li>
+      <li data-step="1"><b data-i18n="welcome.step1.title">Write your resume once.</b> <span data-i18n="welcome.step1.text">Fill in the form, or import what you have: JSON Resume, Europass, HR Open, a LinkedIn data export, or a PDF made here.</span></li>
+      <li data-step="2" hidden><b data-i18n="welcome.step2.title">Make a CV for each application.</b> <span data-i18n="welcome.step2.text">Pick a layout — the default design or a national form: 履歴書, 職務経歴書, 이력서, US federal resume, Lebenslauf — and a language. Your master CV keeps everything. In a CV, focus a field to see its Tailor.</span></li>
+      <li data-step="3" hidden><b data-i18n="welcome.step3.title">Export.</b> <span data-i18n="welcome.step3.text">One PDF of the CV you are viewing that people read and software reads too — every standard format is embedded in it. Or download each format on its own.</span></li>
     </ol>
-    <p class="private">Everything stays in your browser. Nothing is uploaded.</p>
-    <p id="welcome-reload" class="reload-note" hidden><span>Had a CV saved here? Chrome, Edge and similar browsers sometimes open a local file with empty storage. Reload the page to get it back, before you edit.</span> <button type="button" class="btn">Reload page</button></p>
+    <p class="private" data-i18n="welcome.private">Everything stays in your browser. Nothing is uploaded.</p>
+    <p id="welcome-reload" class="reload-note" hidden><span data-i18n="welcome.reloadNote">Had a CV saved here? Chrome, Edge and similar browsers sometimes open a local file with empty storage. Reload the page to get it back, before you edit.</span> <button type="button" class="btn" data-i18n="storage.reload">Reload page</button></p>
     <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
     <div class="welcome-actions">
-      <button value="skip" class="btn ghost" type="submit">Skip</button>
+      <button value="skip" class="btn ghost" type="submit" data-i18n="welcome.skip">Skip</button>
       <span class="spacer"></span>
-      <button id="welcome-back" class="btn" type="button" hidden>Back</button>
-      <button id="welcome-next" class="btn primary" type="button">Next</button>
-      <button value="sample" class="btn" type="submit" data-final hidden>Try a sample</button>
-      <button value="blank" class="btn primary" type="submit" data-final hidden>Start</button>
+      <button id="welcome-back" class="btn" type="button" hidden data-i18n="welcome.back">Back</button>
+      <button id="welcome-next" class="btn primary" type="button" data-i18n="welcome.next">Next</button>
+      <button value="sample" class="btn" type="submit" data-final hidden data-i18n="welcome.sample">Try a sample</button>
+      <button value="blank" class="btn primary" type="submit" data-final hidden data-i18n="welcome.start">Start</button>
     </div>
   </form>
 </dialog>
@@ -112,6 +112,8 @@
 <script src="js/fonts.js"></script>
 <script src="js/font-table.js"></script>
 <script src="js/core.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/i18n/ui-en.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/codes.js"></script>
 <script src="js/model.js"></script>

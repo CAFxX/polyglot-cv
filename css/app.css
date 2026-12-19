@@ -4,7 +4,7 @@
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;font:14px/1.45 var(--ui);color:var(--ink);background:var(--bg);display:flex;flex-direction:column}
-body.drop::after{content:"Drop to import";position:fixed;inset:12px;border:3px dashed var(--accent);border-radius:16px;background:var(--accent-2);display:grid;place-items:center;font-size:28px;color:var(--accent);z-index:99}
+body.drop::after{content:attr(data-drop);position:fixed;inset:12px;border:3px dashed var(--accent);border-radius:16px;background:var(--accent-2);display:grid;place-items:center;font-size:28px;color:var(--accent);z-index:99}
 button,input,select,textarea{font:inherit;color:inherit}
 .bar{display:flex;align-items:center;gap:8px;padding:8px 18px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:nowrap;min-width:0}
 .brand{font-weight:600;font-size:17px;white-space:nowrap;margin-inline-end:6px}
@@ -48,7 +48,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .export-wrap{position:relative}
 .export-panel{position:absolute;inset-inline-end:0;top:calc(100% + 6px);width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 80px);overflow:auto;overscroll-behavior:contain;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.14);padding:4px 8px 10px;z-index:30}
 .export-panel[hidden]{display:none}
-.export-head{display:flex;align-items:center;gap:8px;padding:2px 0 2px 8px;padding-inline:8px 0}
+.export-head{display:flex;align-items:center;gap:8px;padding-block:2px;padding-inline:8px 0}
 .export-head h2{flex:1;min-width:0;margin:0;font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .export-cv{font-weight:400;color:var(--muted);unicode-bidi:plaintext}
 .export-panel .icon.export-close{width:44px;height:44px;font-size:15px}
@@ -93,7 +93,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .caret:dir(rtl)::before{content:"\25C2"}
 .export-more[aria-expanded="true"] .caret::before{content:"\25BE"}
 @media (max-width:900px){
-  .export-panel{position:fixed;left:8px;right:8px;top:60px;width:auto;max-height:calc(100svh - 136px)}
+  .export-panel{position:fixed;inset-inline:8px;top:60px;width:auto;max-height:calc(100svh - 136px)}
 }
 @media (max-width:420px){
   .pkg{flex-wrap:wrap;row-gap:4px}
@@ -125,7 +125,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(360px,520px) 1fr;min-heigh
 .format-bar{display:flex;gap:8px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 .format-bar select{flex:1;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--field)}
 #format-code{margin:0;padding:14px 18px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;unicode-bidi:plaintext}
-.notes{margin:0;padding:8px 14px 8px 32px;background:var(--note-bg);color:var(--note-ink);font-size:13px}
+.notes{margin:0;padding-block:8px;padding-inline:32px 14px;background:var(--note-bg);color:var(--note-ink);font-size:13px}
 .notes:empty{display:none}
 .warnings{background:var(--note-bg);color:var(--note-ink);font-size:13px;padding:6px 14px;border-bottom:1px solid var(--note-rule)}
 .warnings ul{margin:6px 0;padding-inline-start:20px}
@@ -220,7 +220,7 @@ details.item>.grid{padding:4px 10px 12px}
   body[data-pane="preview"] #tab-preview{overflow:hidden}
   body[data-pane="preview"] .pane-switch{position:static}
   .pdf-pages{padding:8px 0;gap:8px}
-  .menu-list,.switcher .menu-list{position:fixed;left:8px;right:8px;top:60px;width:auto;min-width:0;max-height:calc(100vh - 136px)}
+  .menu-list,.switcher .menu-list{position:fixed;inset-inline:8px;top:60px;width:auto;min-width:0;max-height:calc(100vh - 136px)}
   #toasts{inset-block-end:72px}
   .format-bar{flex-wrap:wrap}
   #format-select{max-width:100%}
@@ -286,7 +286,7 @@ details.more>summary:dir(rtl)::before{content:"\25C2"}details.more[open]>summary
 #welcome .dots{display:flex;gap:6px;margin-bottom:14px}
 #welcome .dots span{width:7px;height:7px;border-radius:50%;background:var(--line)}
 #welcome .dots span.on{background:var(--accent)}
-.welcome-actions{display:flex;gap:8px;align-items:center}
+.welcome-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .welcome-actions .spacer{flex:1}
 #welcome [hidden]{display:none}
 /* storage (js/app.js): notices under the editing bar (another tab saved; an empty storage area from file://), the
@@ -332,7 +332,7 @@ dialog.ask a{color:var(--accent)}
 .stale dt{font-weight:600;color:var(--muted)}
 .stale dd{margin:0;white-space:pre-wrap;unicode-bidi:plaintext;overflow-wrap:anywhere}
 .stale .btn{min-height:44px}
-.pending{display:inline-flex;align-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--ink);border:1px dashed var(--accent);border-radius:99px;padding:0 4px 0 10px;white-space:nowrap}
+.pending{display:inline-flex;align-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--ink);border:1px dashed var(--accent);border-radius:99px;padding-block:0;padding-inline:10px 4px;white-space:nowrap}
 .pending .linkbtn{margin-block:-14px}
 /* an entry's title row: the title and its ↑ ↓ ✕ stay on the first line; markers and prompts follow, on a second line
    when there is no room beside the title */
@@ -398,7 +398,7 @@ li.bullet>.field-notes{order:4;flex-basis:100%}
 /* print: the app is not a document; the CV prints from its PDF (Ctrl+P opens it, or Export → PDF) */
 @media print{
   body>*{display:none!important}
-  body::before{content:"To print this CV, use Export → PDF, then print the PDF.";display:block;padding:24px;font-size:16px;color:#000}
+  body::before{content:attr(data-print);display:block;padding:24px;font-size:16px;color:#000}
 }
 /* dark mode: follows the system; the app's chrome only (the preview sheets stay white) */
 @media (prefers-color-scheme:dark){

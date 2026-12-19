@@ -24,7 +24,7 @@
  * international form on leaving the field). */
 (function () {
   'use strict';
-  const PCV = window.PCV, U = PCV.util, F = PCV.fields, C = PCV.cvs, N = PCV.names;
+  const PCV = window.PCV, U = PCV.util, F = PCV.fields, C = PCV.cvs, N = PCV.names, ui = PCV.ui, t = ui.t;
 
   /** Appends `kids` to `el` (arrays flattened): nodes as they are, strings and numbers as text. null, undefined, true
    * and false add nothing (never the text "null"); any other value is a bug, reported and skipped. Use it instead of the
@@ -51,24 +51,28 @@
     return add(el, kids);
   }
 
-  const GROUP_TITLES = { you: 'You', contact: 'Contact', where: 'Where you live', personal: 'Personal details', sensitive: 'Sensitive disclosures', summary: 'Summary' };
+  const GROUP_TITLES = { get you() { return t('group.you'); }, get contact() { return t('group.contact'); }, get where() { return t('group.where'); }, get personal() { return t('group.personal'); },
+    get sensitive() { return t('group.sensitive'); }, get summary() { return t('group.summary'); } };
+  /** A section (and the online profiles): its title, its "+ Add" button, an entry's name in the list (the person's text,
+   *  else the kind of entry), its hint. Words in the UI language (section.<name>.*). */
+  const section = (name, item, hint) => ({ get title() { return t(`section.${name}.title`); }, get add() { return t(`section.${name}.add`); },
+    item: (it) => item(it) || t(`section.${name}.entry`), get hint() { return hint ? t(`section.${name}.hint`) : undefined; } });
   const SECTIONS = {
-    profiles: { title: 'Online profiles', add: 'Add profile', item: (it) => it.network || it.url || 'Profile' },
-    work: { title: 'Experience', add: 'Add experience', item: (it) => [it.position, it.name].filter(Boolean).join(' · ') || 'Experience',
-      hint: 'Include whatever counts for you: employment, self-employment, freelancing, caregiving, career breaks. Employer and dates are optional; entries may overlap; order is yours.' },
-    education: { title: 'Education', add: 'Add education', item: (it) => [it.studyType, it.area, it.institution].filter(Boolean).join(' · ') || 'Education',
-      hint: 'Formal or informal, finished or not. No degree or institution is required.' },
-    skills: { title: 'Skills', add: 'Add skill', item: (it) => it.name || 'Skill' },
-    languages: { title: 'Languages', add: 'Add language', item: (it) => it.language || it.code || 'Language', hint: 'You may have several native languages. CEFR levels are optional.' },
-    certificates: { title: 'Certifications', add: 'Add certification', item: (it) => it.name || 'Certification' },
-    projects: { title: 'Projects', add: 'Add project', item: (it) => it.name || 'Project' },
-    awards: { title: 'Awards', add: 'Add award', item: (it) => it.title || 'Award' },
-    publications: { title: 'Publications', add: 'Add publication', item: (it) => it.name || 'Publication' },
-    volunteer: { title: 'Volunteering', add: 'Add volunteering', item: (it) => [it.position, it.organization].filter(Boolean).join(' · ') || 'Volunteering' },
-    interests: { title: 'Interests', add: 'Add interest', item: (it) => it.name || 'Interest' },
-    references: { title: 'References', add: 'Add reference', item: (it) => it.name || 'Reference' },
+    profiles: section('profiles', (it) => it.network || it.url),
+    work: section('work', (it) => [it.position, it.name].filter(Boolean).join(' · '), true),
+    education: section('education', (it) => [it.studyType, it.area, it.institution].filter(Boolean).join(' · '), true),
+    skills: section('skills', (it) => it.name),
+    languages: section('languages', (it) => it.language || it.code, true),
+    certificates: section('certificates', (it) => it.name),
+    projects: section('projects', (it) => it.name),
+    awards: section('awards', (it) => it.title),
+    publications: section('publications', (it) => it.name),
+    volunteer: section('volunteer', (it) => [it.position, it.organization].filter(Boolean).join(' · ')),
+    interests: section('interests', (it) => it.name),
+    references: section('references', (it) => it.name),
   };
-  const ITEM_NAMES = { highlights: 'highlight', courses: 'course' };
+  /** The name of one item of a list field ("highlight 2"), for buttons. */
+  const itemName = (name, n) => t('items.name', { kind: ['highlights', 'courses'].includes(name) ? name : 'other', n });
 
   /* ---------- names of countries and languages in the UI language ---------- */
   const regionCache = new Map();
@@ -113,7 +117,7 @@
   let lastView = null; // { root, doc, cv } of the latest render
   let ctx = null; // the render in progress: { doc, cv, lang, layouts, locale, onChange, live }
 
-  const layoutLabel = (id) => (PCV.layouts && PCV.layouts[id] ? PCV.layouts[id].label : id);
+  const layoutLabel = (id) => (ui.has('layout.' + id + '.label') ? t('layout.' + id + '.label') : PCV.layouts && PCV.layouts[id] ? PCV.layouts[id].label : id);
   const cvsOf = (doc) => (doc.meta && doc.meta.polyglotcv && Array.isArray(doc.meta.polyglotcv.cvs) ? doc.meta.polyglotcv.cvs : []);
   const idOf = (key) => 'f-' + key.replace(/\./g, '-');
   const prints = (fd) => !fd.layouts || fd.layouts.some((l) => ctx.layouts.includes(l));
@@ -130,12 +134,12 @@
   /** "Used by" note of a ◇ field: in the master view the CVs that print it, in a CV view whether this CV does. */
   function usedNote(fd) {
     if (!fd.layouts) return null;
-    const labels = fd.layouts.map(layoutLabel).join(', ');
-    if (ctx.cv && fd.key === 'basics.image') return prints(fd) ? null : h('small', { class: 'used-by' }, `◇ This CV’s layout never prints a photo (photos are printed by: ${labels}).`);
-    if (ctx.cv) return prints(fd) ? null : h('small', { class: 'used-by' }, `◇ Not printed by this CV’s layout (used by: ${labels}). Kept for your other CVs.`);
+    const labels = ui.list(fd.layouts.map(layoutLabel));
+    if (ctx.cv && fd.key === 'basics.image') return prints(fd) ? null : h('small', { class: 'used-by' }, t('used.noPhoto', { layouts: labels }));
+    if (ctx.cv) return prints(fd) ? null : h('small', { class: 'used-by' }, t('used.notThisCv', { layouts: labels }));
     const using = cvsOf(ctx.doc).filter((c) => fd.layouts.includes(c.settings && c.settings.layout)).map((c) => c.title);
-    if (using.length) return h('small', { class: 'used-by' }, '◇ Used by: ', using.map((t, i) => [i ? ' · ' : '', h('bdi', null, t)]));
-    return prints(fd) ? null : h('small', { class: 'used-by' }, `◇ Not printed by any of your CVs (used by: ${labels}).`);
+    if (using.length) return h('small', { class: 'used-by' }, t('used.by'), ' ', using.map((x, i) => [i ? ' · ' : '', h('bdi', { translate: 'no' }, x)]));
+    return prints(fd) ? null : h('small', { class: 'used-by' }, t('used.byNone', { layouts: labels }));
   }
 
   /** Adds or removes `id` in the aria-describedby of `el`. */
@@ -154,21 +158,21 @@
       box.hidden = !open; btn.setAttribute('aria-expanded', String(open));
       if (open) openHints.add(hid); else openHints.delete(hid);
     };
-    const btn = h('button', { type: 'button', class: 'tip', 'aria-expanded': String(!box.hidden), 'aria-controls': hid, 'aria-label': 'About: ' + about,
+    const btn = h('button', { type: 'button', class: 'tip', 'aria-expanded': String(!box.hidden), 'aria-controls': hid, 'aria-label': t('form.tipLabel', { about }),
       onclick: () => set(box.hidden), onkeydown: (e) => { if (e.key === 'Escape' && !box.hidden) { e.preventDefault(); set(false); } } },
-    h('span', { 'aria-hidden': 'true' }, 'i'));
+    h('span', { 'aria-hidden': 'true', translate: 'no' }, 'i'));
     return { btn, box };
   }
   /** A label row: the label's text flows as inline text, then the hint's button right after its last word (kept with it
    * by a no-break space in a nowrap span, so the button never wraps alone onto a line), then badges. */
-  const tipTail = (t) => h('span', { class: 'tip-wrap' }, '\u00a0', t.btn);
-  const labelRow = (label, t) => h('div', { class: 'label-row' }, label, t ? tipTail(t) : null);
+  const tipTail = (tp) => h('span', { class: 'tip-wrap' }, '\u00a0', tp.btn);
+  const labelRow = (label, tp) => h('div', { class: 'label-row' }, label, tp ? tipTail(tp) : null);
   /** `kids` with the hint's button `t.btn` next to the label: the first kid `isLabel` accepts (default: the first <label>). */
-  function withTip(kids, t, isLabel) {
+  function withTip(kids, tp, isLabel) {
     const list = [kids].flat(Infinity).filter((k) => k != null && typeof k !== 'boolean');
-    if (!t) return list;
+    if (!tp) return list;
     const i = list.findIndex((k) => k.nodeType === 1 && (isLabel ? isLabel(k) : k.tagName === 'LABEL'));
-    if (i >= 0) list[i] = labelRow(list[i], t); else list.unshift(h('div', { class: 'label-row' }, tipTail(t)));
+    if (i >= 0) list[i] = labelRow(list[i], tp); else list.unshift(h('div', { class: 'label-row' }, tipTail(tp)));
     return list;
   }
 
@@ -179,8 +183,8 @@
    * height and their controls start on the same line, however the labels wrap. A check field has no label row: its
    * checkbox and label are in the body, on the controls' line. */
   function wrapper(fd, id, path, kids, cls, cvx) {
-    const t = fd.hint ? tip(fd.hint, 'h-' + id, fd.label) : null;
-    const list = withTip(kids, t);
+    const tp = fd.hint ? tip(fd.hint, 'h-' + id, fd.label) : null;
+    const list = withTip(kids, tp);
     const isHead = (k) => k.nodeType === 1 && (k.classList.contains('label-row') || k.tagName === 'LABEL');
     const i = list.findIndex(isHead);
     if (i >= 0 && !list[i].classList.contains('label-row') && (cls === 'check' || (cvx && cvx.label.length))) list[i] = labelRow(list[i]);
@@ -193,14 +197,14 @@
     const line = reveal && below[0] && below[0].classList.contains('tailor-row') && !below[0].querySelector('button')
       ? h('div', { class: 'cv-line' }, below.shift(), reveal) : reveal;
     const w = h('div', { class: 'field rows2' + (fd.wide ? ' wide' : '') + (cls ? ' ' + cls : '') + (cvx && cvx.cls ? ' ' + cvx.cls : ''), id: 'w-' + id, 'data-key': fd.key, 'data-path': path },
-      head, h('div', { class: 'field-body' }, list, line, below, t ? t.box : null, fd.scope === 'application' && !ctx.cv ? null : usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id })));
-    if (t) describe(w.querySelector('#' + CSS.escape(id)), t.box.id, true);
+      head, h('div', { class: 'field-body' }, list, line, below, tp ? tp.box : null, fd.scope === 'application' && !ctx.cv ? null : usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id })));
+    if (tp) describe(w.querySelector('#' + CSS.escape(id)), tp.box.id, true);
     return w;
   }
   /** The title of a field with parts (contact address, disability, supervisor), with its hint. */
   function partsTitle(fd, idBase) {
-    const t = fd.hint ? tip(fd.hint, 'h-' + idBase, fd.label) : null;
-    return [withTip(h('p', { class: 'parts-title' }, fd.label), t, () => true), t ? t.box : null];
+    const tp = fd.hint ? tip(fd.hint, 'h-' + idBase, fd.label) : null;
+    return [withTip(h('p', { class: 'parts-title' }, fd.label), tp, () => true), tp ? tp.box : null];
   }
 
   /* ---------- a field in a CV view: tailoring, translation, application text, review ---------- */
@@ -212,28 +216,28 @@
   /** A control shown only while its field is focused or hovered (Tailor, Translate), with its effect in one line. Pressing
    * it keeps the focus in the field (mousedown), so the field stays "active" until the click lands. */
   const revealBtn = (cls, text, effect, label, fn) => {
-    const b = h('button', { type: 'button', class: 'linkbtn reveal ' + cls, 'aria-label': `${text} (${effect}): ${label}`, onmousedown: (ev) => ev.preventDefault(),
+    const b = h('button', { type: 'button', class: 'linkbtn reveal ' + cls, 'aria-label': t('form.revealLabel', { text, effect, about: label }), onmousedown: (ev) => ev.preventDefault(),
       onclick: (ev) => { ev.preventDefault(); fn(); } }, h('span', null, text), h('small', { class: 'effect' }, effect));
     return b;
   };
-  const show = (v) => (blank(v) ? '(empty)' : String(v));
+  const show = (v) => (blank(v) ? t('form.empty') : String(v));
   function langName(tag) {
     try { return new Intl.DisplayNames([ctx.lang, 'en'], { type: 'language' }).of(tag) || tag; } catch (e) { return tag; }
   }
   /** "To review" panel: what changed in the master (then / now) and this CV's text, with Keep mine / Take master. */
   function stalePanel(sid, what, about, then, now, mine, keep, take) {
-    return h('div', { class: 'stale', id: sid, role: 'group', 'aria-label': 'To review: ' + about },
-      h('p', null, h('span', { class: 'note-icon', 'aria-hidden': 'true' }, '↻'), ' ', h('b', null, 'To review: '), what),
-      h('dl', null, [['Master then', then], ['Master now', now], ['Yours', mine]].map(([k, v]) => [h('dt', null, k), h('dd', { dir: 'auto' }, show(v))])),
+    return h('div', { class: 'stale', id: sid, role: 'group', 'aria-label': t('review.label', { about }) },
+      h('p', null, h('span', { class: 'note-icon', 'aria-hidden': 'true' }, '↻'), ' ', h('b', null, t('review.title')), ' ', h('span', null, what)),
+      h('dl', null, [[t('review.then'), then], [t('review.now'), now], [t('review.yours'), mine]].map(([k, v]) => [h('dt', null, k), h('dd', { dir: 'auto', translate: blank(v) ? null : 'no' }, show(v))])),
       h('div', { class: 'tailor-row' },
-        h('button', { type: 'button', class: 'btn small keep-mine', 'aria-label': 'Keep mine: ' + about, onclick: keep }, 'Keep mine'),
-        h('button', { type: 'button', class: 'btn small take-master', 'aria-label': 'Take master: ' + about, onclick: take }, 'Take master')));
+        h('button', { type: 'button', class: 'btn small keep-mine', 'aria-label': t('review.keepLabel', { about }), onclick: keep }, t('review.keep')),
+        h('button', { type: 'button', class: 'btn small take-master', 'aria-label': t('review.takeLabel', { about }), onclick: take }, t('review.take'))));
   }
   /** A question about master entries or items new to this CV: "New — show here?" Yes / No (settles them). */
   function pendingPrompt(ids, about, focusAfter) {
     const decide = (yes) => { ids.forEach((x) => C.setShown(ctx.doc, ctx.cv.id, x, yes)); focusNext = focusAfter; changed(true); };
-    return h('span', { class: 'pending', role: 'group', 'aria-label': 'New in the master: ' + about },
-      h('span', null, 'New — show here?'), linkBtn('yes', 'Yes', 'Yes, show here: ' + about, () => decide(true)), linkBtn('no', 'No', 'No, hide here: ' + about, () => decide(false)));
+    return h('span', { class: 'pending', role: 'group', 'aria-label': t('pending.label', { about }) },
+      h('span', null, t('pending.question')), linkBtn('yes', t('pending.yes'), t('pending.yesLabel', { about }), () => decide(true)), linkBtn('no', t('pending.no'), t('pending.noLabel', { about }), () => decide(false)));
   }
   /** How a field shows in the view: in the master view its master value; in a CV view application text is the CV's own,
    * a tailored field its override (stale: master then / now / yours), a translatable field of a CV in another language its
@@ -245,11 +249,11 @@
     const cv = ctx.cv, doc = ctx.doc, out = { b: mb, label: [], reveal: [], below: [], cls: '', describe: [] };
     about = about || fd.label;
     if (fd.scope === 'application') {
-      if (!cv) { out.below.push(h('small', { class: 'used-by' }, 'Application text kept in the master (e.g. from an imported file). No CV prints it: each CV has its own.')); return out; }
+      if (!cv) { out.below.push(h('small', { class: 'used-by' }, t('cvField.appInMaster'))); return out; }
       const k = fd.key.slice('basics.application.'.length);
       out.b = { get: () => (U.isObj(cv.application) ? cv.application[k] : undefined),
         set: (v) => { if (!U.isObj(cv.application)) cv.application = {}; if (blank(v)) delete cv.application[k]; else cv.application[k] = v; changed(false); } };
-      out.label.push(badge('This CV only'));
+      out.label.push(badge(t('cvField.thisCvOnly')));
       out.cls = 'cv-only';
       return out;
     }
@@ -258,7 +262,7 @@
     const staleText = () => { // a translation made from a master text that has changed since
       const st = ctx.staleText.get(path);
       if (!st) return;
-      out.below.push(stalePanel(sid + '-text', `the master text changed since this was translated into ${langName(lang)}.`, about, st.from, st.now, st.text,
+      out.below.push(stalePanel(sid + '-text', t('review.translation', { language: langName(lang) }), about, st.from, st.now, st.text,
         () => { C.setText(doc, path, lang, C.getText(doc, path, lang).text); focusNext = id; changed(true); },
         () => { C.setText(doc, path, lang, ''); translating.delete(key); focusNext = id; changed(true); }));
       out.describe.push(sid + '-text');
@@ -266,12 +270,12 @@
     if (U.isObj(cv.overrides) && U.isObj(cv.overrides[path])) { // tailored
       out.b = { get: () => (cv.overrides[path] || {}).value, set: (v) => { C.setOverride(doc, cv.id, path, v); changed(false); } };
       out.cls = 'tailored';
-      out.below.push(h('div', { class: 'tailor-row', id: tid }, badge('Edited for this CV'),
-        linkBtn('use-master', 'Use master version', 'Use master version: ' + about, () => { C.clearOverride(doc, cv.id, path); focusNext = id; changed(true); })));
+      out.below.push(h('div', { class: 'tailor-row', id: tid }, badge(t('cvField.tailored')),
+        linkBtn('use-master', t('cvField.useMaster'), t('cvField.useMasterLabel', { about }), () => { C.clearOverride(doc, cv.id, path); focusNext = id; changed(true); })));
       out.describe.push(tid);
       const st = ctx.stale.get(path);
       if (st) {
-        out.below.push(stalePanel(sid, 'the master changed since you tailored this for this CV.', about, st.masterAt, st.masterNow, st.value,
+        out.below.push(stalePanel(sid, t('review.tailored'), about, st.masterAt, st.masterNow, st.value,
           () => { C.resolveStale(doc, cv.id, path, 'keep'); focusNext = id; changed(true); },
           () => { C.resolveStale(doc, cv.id, path, 'master'); focusNext = id; changed(true); }));
         out.describe.push(sid);
@@ -280,28 +284,29 @@
       return out;
     }
     if ((fd.scope && fd.scope !== 'master') || !TAILOR_TYPES.has(fd.type) || fd.sensitive || fd.key === 'basics.name' || !C.tailorable(doc, path)) return out;
-    const tailor = revealBtn('tailor', 'Tailor', 'only this CV', about, () => {
+    const tailor = revealBtn('tailor', t('cvField.tailor'), t('cvField.tailorEffect'), about, () => {
       const v = C.readPath(doc, path, cv.settings.locale);
       C.setOverride(doc, cv.id, path, v == null ? '' : v); focusNext = id; changed(true);
     });
     out.reveal.push(tailor);
     if (!ctx.textLang || !C.translatable(path)) return out;
-    const t = C.getText(doc, path, lang);
-    if (!t.translated && !blank(t.text) && !translating.has(key)) { // untranslated: the master text, greyed, with Translate
-      out.b = { get: () => t.text, set: () => {} };
+    const tx = C.getText(doc, path, lang);
+    if (!tx.translated && !blank(tx.text) && !translating.has(key)) { // untranslated: the master text, greyed, with Translate
+      out.b = { get: () => tx.text, set: () => {} };
       out.ro = true; out.cls = 'untranslated';
-      out.below.push(h('div', { class: 'tailor-row', id: tid }, h('span', null, `Not in ${langName(lang)} yet — prints the master text.`)));
-      out.reveal.unshift(revealBtn('translate', 'Translate', `every ${langName(lang)} CV`, about, () => { translating.add(key); focusNext = id; changed(true); }));
+      out.below.push(h('div', { class: 'tailor-row', id: tid }, h('span', null, t('cvField.notTranslated', { language: langName(lang) }))));
+      out.reveal.unshift(revealBtn('translate', t('cvField.translate'), t('cvField.translateEffect', { language: langName(lang) }), about, () => { translating.add(key); focusNext = id; changed(true); }));
       out.describe.push(tid);
       return out;
     }
-    if (!t.translated) { // translating: the master text as a guide; printed until there is text
-      out.ph = t.text || null;
-      if (!blank(t.text)) { out.below.push(h('div', { class: 'tailor-row', id: tid }, h('span', null, `Not in ${langName(lang)} yet — prints the master text.`))); out.describe.push(tid); }
+    if (!tx.translated) { // translating: the master text as a guide; printed until there is text
+      out.ph = tx.text || null;
+      if (!blank(tx.text)) { out.below.push(h('div', { class: 'tailor-row', id: tid }, h('span', null, t('cvField.notTranslated', { language: langName(lang) })))); out.describe.push(tid); }
     }
     out.b = { get: () => { const x = C.getText(doc, path, lang); return x.translated ? x.text : ''; }, set: (v) => { C.setText(doc, path, lang, v, { keepFrom: true }); changed(false); } };
     out.cls = 'translation';
     out.label.unshift(badge(langName(lang)));
+    out.label[0].setAttribute('data-l10n', 'intl'); // (the language's name, from Intl)
     staleText();
     return out;
   }
@@ -309,7 +314,7 @@
   function dress(el, cvx) {
     if (!el || !cvx) return el;
     if (cvx.ro) { el.readOnly = true; el.setAttribute('aria-readonly', 'true'); }
-    if (cvx.ph) el.placeholder = cvx.ph;
+    if (cvx.ph) { el.placeholder = cvx.ph; el.setAttribute('translate', 'no'); } // (the master's text as a guide: the person's words)
     cvx.describe.forEach((x) => describe(el, x, true));
     return el;
   }
@@ -330,7 +335,7 @@
       case 'number':
         el = h('input', { id, type: 'number', min: 0, step: 'any', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value === '' ? '' : Number(e.target.value)) }); el.value = val == null ? '' : val; break;
       case 'country':
-        el = h('select', { id, onchange: (e) => b.set(e.target.value) }, h('option', { value: '' }, '—'), regions(ctx.lang).map(([c, n]) => h('option', { value: c }, `${n} (${c})`)));
+        el = h('select', { id, 'data-l10n': 'intl', onchange: (e) => b.set(e.target.value) }, h('option', { value: '' }, t('field.none')), regions(ctx.lang).map(([c, n]) => h('option', { value: c }, `${n} (${c})`)));
         el.value = (val || '').toUpperCase(); break;
       case 'date':
         el = h('input', { id, type: 'text', inputmode: 'numeric', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value.trim()),
@@ -383,10 +388,10 @@
   }
 
   function cefrControl(obj, id) {
-    const dims = [['listening', 'Listening'], ['reading', 'Reading'], ['spokenInteraction', 'Spoken interaction'], ['spokenProduction', 'Spoken production'], ['writing', 'Writing']];
+    const dims = ['listening', 'reading', 'spokenInteraction', 'spokenProduction', 'writing'].map((k) => [k, t('cefr.' + k)]);
     return h('div', { class: 'cefr', id, role: 'group' }, dims.map(([k, lab]) => {
       const s = h('select', { id: id + '-' + k, 'aria-label': lab, onchange: (e) => { obj.cefr = U.isObj(obj.cefr) ? obj.cefr : {}; obj.cefr[k] = e.target.value; changed(false); } },
-        h('option', { value: '' }, '—'), PCV.codes.CEFR.map((l) => h('option', { value: l }, l)));
+        h('option', { value: '' }, t('field.none')), PCV.codes.CEFR.map((l) => h('option', { value: l, translate: 'no' }, l)));
       s.value = (obj.cefr && obj.cefr[k]) || '';
       return h('label', null, h('span', null, lab), s);
     }));
@@ -402,8 +407,8 @@
       const fl = e.target.files[0]; if (!fl) return;
       const data = await downscale(fl); b.set(data); prev.src = data; url.value = '';
     } });
-    return h('div', { class: 'photo' }, prev, url, h('button', { type: 'button', class: 'btn small', onclick: () => file.click() }, 'Upload'),
-      h('button', { type: 'button', class: 'btn small ghost', onclick: () => { b.set(''); prev.removeAttribute('src'); url.value = ''; } }, 'Remove'), file);
+    return h('div', { class: 'photo' }, prev, url, h('button', { type: 'button', class: 'btn small', onclick: () => file.click() }, t('photo.upload')),
+      h('button', { type: 'button', class: 'btn small ghost', onclick: () => { b.set(''); prev.removeAttribute('src'); url.value = ''; } }, t('photo.remove')), file);
   }
 
   async function downscale(file) {
@@ -462,7 +467,7 @@
     }
     ctx.onChange(false);
   }
-  const familyGiven = (family, given) => ['Family: ', h('bdi', null, family || '—'), ' · Given: ', h('bdi', null, given || '—')];
+  const familyGiven = (family, given) => ui.parts('name.familyGiven', { family: h('bdi', { translate: 'no' }, family || '—'), given: h('bdi', { translate: 'no' }, given || '—') });
 
   function splitsField(fd) {
     const box = h('div', { class: 'field wide', id: 'w-f-basics-nameParts', 'data-key': fd.key, 'data-path': 'basics.nameParts' });
@@ -484,19 +489,19 @@
           h('input', { type: 'radio', name: 'split-name', value, checked, onchange: (e) => { if (e.target.checked) pick(value); } }), h('span', null, kids));
         const same = (s) => choice.kind === 'split' && s.side === choice.split.side && s.family === choice.split.family && s.given === choice.split.given;
         const opts = splits.map((s, i) => opt(String(i), same(s), familyGiven(s.family, s.given)));
-        if (choice.kind === 'custom') opts.unshift(opt('custom', true, ['Custom split, kept as stored — ', familyGiven(choice.family, choice.given)]));
-        opts.push(opt('none', choice.kind === 'none', splits.length ? 'No family name' : 'Single name — no family name'));
-        const result = choice.kind === 'split' ? ['Formats that store two parts (Europass, HR Open) get: ', familyGiven(choice.split.family, choice.split.given)]
-          : choice.kind === 'none' ? ['Formats that store two parts (Europass, HR Open) get: given name ', h('bdi', null, name), ', no family name.']
-            : choice.kind === 'custom' ? ['This custom split no longer matches your name as written. Choose one above to replace it, or keep it.']
-              : [choice.stale ? 'Your earlier choice no longer fits your name: choose again. ' : '', 'Not chosen: nothing is guessed.'];
+        if (choice.kind === 'custom') opts.unshift(opt('custom', true, [t('name.customStored'), ' ', familyGiven(choice.family, choice.given)]));
+        opts.push(opt('none', choice.kind === 'none', t(splits.length ? 'name.noFamily' : 'name.single')));
+        const result = choice.kind === 'split' ? [t('name.result'), ' ', familyGiven(choice.split.family, choice.split.given)]
+          : choice.kind === 'none' ? ui.parts('name.resultNone', { name: h('bdi', { translate: 'no' }, name) })
+            : choice.kind === 'custom' ? [t('name.customStale')]
+              : [choice.stale ? t('name.stale') + ' ' : '', t('name.notChosen')];
         const hasStored = choice.kind !== 'unset' || choice.stale;
-        const t = fd.hint ? tip(fd.hint, 'h-f-basics-nameParts', fd.label) : null;
-        const fs = h('fieldset', { class: 'splits' }, h('legend', null, withTip(h('span', null, 'Which part is your family name (surname as on your ID)?'), t, () => true)), opts,
+        const tp = fd.hint ? tip(fd.hint, 'h-f-basics-nameParts', fd.label) : null;
+        const fs = h('fieldset', { class: 'splits' }, h('legend', null, withTip(h('span', null, t('name.legend')), tp, () => true)), opts,
           h('p', { class: 'name-result', dir: 'auto', 'aria-live': 'polite' }, result),
-          hasStored ? h('button', { type: 'button', class: 'btn small ghost', onclick: () => { setNameChoice(name, null); draw(false); box.querySelector('input') && box.querySelector('input').focus(); } }, 'Clear choice') : null);
-        if (t) describe(fs, t.box.id, true);
-        add(box, fs, t ? t.box : null, h('div', { class: 'field-notes', id: 'n-f-basics-nameParts' }));
+          hasStored ? h('button', { type: 'button', class: 'btn small ghost', onclick: () => { setNameChoice(name, null); draw(false); box.querySelector('input') && box.querySelector('input').focus(); } }, t('name.clear')) : null);
+        if (tp) describe(fs, tp.box.id, true);
+        add(box, fs, tp ? tp.box : null, h('div', { class: 'field-notes', id: 'n-f-basics-nameParts' }));
         if (refocus) { const c = box.querySelector('input:checked'); if (c) c.focus(); }
       } finally { ctx = prev; }
     };
@@ -523,12 +528,16 @@
     const info = h('small', { class: 'locale-name', id: id + '-name', 'aria-live': 'polite' });
     const err = h('small', { class: 'field-error', id: id + '-err', 'aria-live': 'assertive' });
     const name = (tag) => { const n = localeName(tag); return n ? `${n} (${tag})` : tag; };
-    const show = (tag) => { info.textContent = tag ? name(tag) + (PCV.i18n.hasBuiltIn(tag) ? '' : ' — no built-in headings for this language yet: type your own (section headings; Advanced → Labels).') : ''; };
+    const show = (tag) => {
+      const intl = !!tag && PCV.i18n.hasBuiltIn(tag); // (just the language's name, from Intl in the UI language)
+      info.textContent = tag ? (intl ? name(tag) : t('locale.noHeadings', { name: name(tag) })) : '';
+      if (intl) info.setAttribute('data-l10n', 'intl'); else info.removeAttribute('data-l10n');
+    };
     const el = h('input', { id, type: 'text', list: 'locales', dir: 'ltr', autocomplete: 'off', spellcheck: 'false', placeholder: fd.placeholder,
       oninput: () => { err.textContent = ''; el.removeAttribute('aria-invalid'); },
       onchange: (e) => {
         const tag = localeTag(e.target.value);
-        if (!tag) { err.textContent = `“${e.target.value.trim()}” is not a language code. Use a code such as en-GB, ja or de-CH; the suggestions show each language’s name.`; el.setAttribute('aria-invalid', 'true'); return; }
+        if (!tag) { err.textContent = t('locale.invalid', { value: e.target.value.trim() }); el.setAttribute('aria-invalid', 'true'); return; }
         e.target.value = tag; show(tag);
         if (tag !== get()) set(tag);
       } });
@@ -539,11 +548,10 @@
   }
   /** The master's own language (its text is written in it); in the master view, above the groups. */
   function masterLanguage() {
-    const fd = { key: 'meta.polyglotcv.locale', label: 'Language of the master CV', scope: 'master', placeholder: 'en-GB',
-      hint: 'The language your master text is written in, as a language code (e.g. en-GB, ja, pt-BR). A CV in another language shows this text until you translate it there.' };
+    const fd = { key: 'meta.polyglotcv.locale', label: t('masterLang.label'), scope: 'master', placeholder: t('masterLang.placeholder'), hint: t('masterLang.hint') };
     const ms = ctx.doc.meta.polyglotcv;
     return h('div', { class: 'master-lang' }, localePicker(fd, 'f-meta-locale', fd.key, () => ms.locale || '', (v) => { ms.locale = v; changed(true); }),
-      ms.locale ? null : h('p', { class: 'hint', id: 'f-meta-locale-unset' }, 'Not set — choose the language your master text is written in. A language is never guessed.'));
+      ms.locale ? null : h('p', { class: 'hint', id: 'f-meta-locale-unset' }, t('masterLang.unset')));
   }
 
   /** Sets this CV's include switch for sensitive data and keeps every switch for it (here and in Sensitive) in step. */
@@ -565,8 +573,8 @@
     const name = String(b.name || '').trim(), alt = typeof b.altName === 'string' ? b.altName.trim() : '';
     const which = cv.primaryName === 'altName' && alt ? 'altName' : 'name', text = which === 'altName' ? alt : name;
     const sel = h('select', { id, onchange: (e) => { cv.primaryName = e.target.value; changed(true); } },
-      h('option', { value: 'name' }, 'Name' + (name ? ' — ' + name : '')),
-      h('option', { value: 'altName', disabled: !alt }, 'Name in another script' + (alt ? ' — ' + alt : ' (none entered yet)')));
+      h('option', { value: 'name' }, t('primaryName.name', { name, has: name ? 'yes' : 'no' })),
+      h('option', { value: 'altName', disabled: !alt }, t('primaryName.alt', { name: alt, has: alt ? 'yes' : 'no' })));
     sel.value = which;
     sel.querySelectorAll('option').forEach((o) => { o.setAttribute('dir', 'auto'); });
     const kids = [h('label', { for: id }, fd.label), sel];
@@ -580,28 +588,28 @@
       const opt = (value, checked, kids2) => h('label', { class: 'split-opt', dir: 'auto' },
         h('input', { type: 'radio', name: 'thiscv-split', id: 'f-thiscv-split-' + value, value, checked, onchange: (e) => { if (e.target.checked && value !== 'custom') pick(value); } }), h('span', null, kids2));
       const same = (x) => U.isObj(own) && x.side === own.side && x.family === own.family && x.given === own.given;
-      const opts = [opt('inherit', own == null, 'Same as the master’s choice')];
+      const opts = [opt('inherit', own == null, t('primaryName.inherit'))];
       const stale = U.isObj(own) && !splits.some(same); // a split made for an earlier spelling: shown as stored, never exported unseen
-      if (own === 'custom') opts.push(opt('custom', true, 'Custom split, kept as stored'));
-      else if (stale) opts.push(opt('custom', true, ['Custom: ', familyGiven(own.family, own.given), ' — no longer matches the name; choose one below to replace it']));
+      if (own === 'custom') opts.push(opt('custom', true, t('primaryName.custom')));
+      else if (stale) opts.push(opt('custom', true, ui.parts('primaryName.customStale', { split: h('span', null, familyGiven(own.family, own.given)) })));
       splits.forEach((x, i) => opts.push(opt(String(i), same(x), familyGiven(x.family, x.given))));
-      opts.push(opt('none', own === 'none', 'No family name'));
-      kids.push(h('fieldset', { class: 'splits', id: 'f-thiscv-splits' }, h('legend', null, 'Family name in this CV (surname as on your ID)'), opts,
-        h('small', null, 'Choosing here gives this CV its own choice; the master and your other CVs keep theirs.')));
-    } else kids.push(h('small', null, 'Enter your name above to choose its family name.'));
-    if (cv.primaryName === 'altName' && !alt) kids.push(h('small', { class: 'unused' }, 'No name in another script yet: the name is printed.'));
+      opts.push(opt('none', own === 'none', t('name.noFamily')));
+      kids.push(h('fieldset', { class: 'splits', id: 'f-thiscv-splits' }, h('legend', null, t('primaryName.legend')), opts,
+        h('small', null, t('primaryName.own'))));
+    } else kids.push(h('small', null, t('primaryName.noName')));
+    if (cv.primaryName === 'altName' && !alt) kids.push(h('small', { class: 'unused' }, t('primaryName.noAlt')));
     return wrapper(fd, id, fd.key, kids, 'wide');
   }
 
-  const LABEL_NAMES = [['present', 'Present (ongoing)'], ['native', 'Native'], ['listening', 'Listening'], ['reading', 'Reading'], ['spokenInteraction', 'Spoken interaction'],
-    ['spokenProduction', 'Spoken production'], ['writing', 'Writing'], ['courses', 'Courses'], ['grade', 'Grade'], ['page', 'Page'], ['embedded', 'Note about embedded files']];
+  const LABEL_NAMES = ['present', 'native', 'listening', 'reading', 'spokenInteraction', 'spokenProduction', 'writing', 'courses', 'grade', 'page', 'embedded'];
   /** The CV's labels other than section headings (those are edited in each section): empty = the built-in one. */
   function labelsField(fd) {
     const s = ctx.cv.settings, base = PCV.i18n.baseLabels(s.locale), idBase = idOf(fd.key);
-    const inputs = LABEL_NAMES.map(([k, name]) => {
+    const inputs = LABEL_NAMES.map((k) => {
+      const name = t('labels.' + k);
       const id = idBase + '-' + k;
       return h('div', { class: 'field' + (k === 'embedded' ? ' wide' : '') }, h('label', { for: id }, name),
-        h('input', { id, type: 'text', dir: 'auto', placeholder: base[k], value: (s.headings || {})[k] || '', oninput: (e) => {
+        h('input', { id, type: 'text', dir: 'auto', translate: 'no', placeholder: base[k], value: (s.headings || {})[k] || '', oninput: (e) => {
           s.headings = U.isObj(s.headings) ? s.headings : {};
           if (e.target.value.trim()) s.headings[k] = e.target.value; else delete s.headings[k];
           changed(false);
@@ -623,25 +631,25 @@
       if (fd.key === 'settings.primaryName') return primaryNameField(fd);
       if (fd.key === 'settings.headings') return labelsField(fd);
       if (fd.key === 'settings.layout') {
-        const el = h('select', { id, onchange: (e) => { s.layout = e.target.value; changed(true); } }, Object.values(PCV.layouts).map((l) => h('option', { value: l.id }, l.label)));
+        const el = h('select', { id, onchange: (e) => { s.layout = e.target.value; changed(true); } }, Object.values(PCV.layouts).map((l) => h('option', { value: l.id }, layoutLabel(l.id))));
         el.value = lay;
-        const d = h('small', { id: id + '-desc', class: 'layout-desc' }, PCV.layouts[lay].description || 'One column in the CV’s language; mirrored for right-to-left scripts.');
+        const d = h('small', { id: id + '-desc', class: 'layout-desc' }, t('layout.' + lay + '.description'));
         const w = wrapper(Object.assign({}, fd, { wide: true }), id, fd.key, [h('label', { for: id }, fd.label), el, d]);
         describe(el, d.id, true);
         return w;
       }
       if (fd.type === 'check') return checkField(fd, bind2(k), id, fd.key);
       if (fd.type === 'color') return wrapper(fd, id, fd.key, [h('label', { for: id }, fd.label), h('input', { id, type: 'color', value: bind2(k).get(), oninput: (e) => bind2(k).set(e.target.value) })]);
-      const f2 = k === 'direction' ? Object.assign({}, fd, { options: [['auto', `Automatic (${U.dirOf(s.locale, 'auto').toUpperCase()})`], ...fd.options.slice(1)] }) : fd;
+      const f2 = k === 'direction' ? Object.assign({}, fd, { options: [['auto', t('thisCv.directionAuto', { dir: U.dirOf(s.locale, 'auto') })], ...fd.options.slice(1)] }) : fd;
       const b = k === 'documentDate' || k === 'signaturePlace' ? { get: () => s[k], set: (v) => { s[k] = v.trim(); changed(false); } } : bind2(k);
       return wrapper(fd, id, fd.key, [h('label', { for: id }, fd.label), textControl(f2, b, id)]);
     };
     const main = shown.filter((f) => !f.advanced).map(mk), adv = shown.filter((f) => f.advanced).map(mk);
     const mkey = viewKey() + ':thiscv-more';
-    const more = h('details', { class: 'more', id: 'g-thiscv-more', open: !!openGroups.get(mkey), ontoggle: (e) => openGroups.set(mkey, e.target.open) }, h('summary', null, 'Advanced: text direction, labels'), h('div', { class: 'grid' }, adv));
+    const more = h('details', { class: 'more', id: 'g-thiscv-more', open: !!openGroups.get(mkey), ontoggle: (e) => openGroups.set(mkey, e.target.open) }, h('summary', null, t('thisCv.advanced')), h('div', { class: 'grid' }, adv));
     const body = h('div', { class: 'grid thiscv' }, main, more);
-    return group('thiscv', 'This CV', body, false,
-      h('span', { class: 'marker' }, h('bdi', null, `${layoutLabel(lay)} · ${s.locale}`)));
+    return group('thiscv', t('group.thiscv'), body, false,
+      h('span', { class: 'marker' }, h('bdi', null, t('switcher.cvDetail', { layout: layoutLabel(lay), locale: s.locale }))));
   }
 
   /* ---------- groups ---------- */
@@ -654,7 +662,7 @@
   }
   /** How many things to review (stale overrides and translations) have a path `inside` accepts. */
   const reviewIn = (inside) => (ctx.cv ? [...ctx.stale.keys(), ...ctx.staleText.keys()].filter(inside).length : 0);
-  const reviewMarker = (n) => (n ? h('span', { class: 'marker review' }, `${n} to review`) : null);
+  const reviewMarker = (n) => (n ? h('span', { class: 'marker review' }, t('switcher.toReview', { count: n })) : null);
   const viewKey = () => (ctx.cv ? ctx.cv.id : 'master');
   function group(g, title, body, defOpen, extra) {
     const key = viewKey() + ':' + g;
@@ -694,7 +702,7 @@
       }
       if (g === 'sensitive' && ctx.cv) { // this CV's switch: printed only when on
         const k = path[path.length - 1], sw = F.get('include.' + k);
-        out.push(includeSwitch(sw || fd, k, 'f-include-' + k, 'Include in this CV'));
+        out.push(includeSwitch(sw || fd, k, 'f-include-' + k, t('thisCv.include')));
       }
     }
     let defOpen = !['personal', 'sensitive'].includes(g);
@@ -707,14 +715,14 @@
 
   /** "Printed as:" — the address as the CV prints it (a part already written in the address is not repeated). */
   function printedAs() {
-    const out = h('bdi');
-    const p = h('p', { class: 'printed-as wide', 'aria-live': 'polite' }, 'Printed as: ', out);
+    const out = h('bdi', { translate: 'no' }); // (the person's address)
+    const p = h('p', { class: 'printed-as wide', 'aria-live': 'polite' }, t('where.printedAs'), ' ', out);
     const my = ctx;
     const upd = () => {
       const loc = U.getPath(my.doc, ['basics', 'location']) || {};
       const full = !(my.cv && my.cv.settings.addressDetail === 'cityCountry');
-      const t = PCV.model.locationText(full ? loc : Object.assign({}, loc, { region: undefined }), my.locale, { withAddress: full });
-      out.textContent = t || '—';
+      const text = PCV.model.locationText(full ? loc : Object.assign({}, loc, { region: undefined }), my.locale, { withAddress: full });
+      out.textContent = text || '—';
     };
     upd();
     ctx.live.push(upd);
@@ -764,9 +772,9 @@
       changed(false);
     } });
     el.value = e.language || '';
-    const codeText = () => (e.code ? 'Language code: ' + e.code + ' (pick another suggestion to change it; empty the field to remove it)' : 'No language code: pick a suggestion to add one (formats such as Europass use it).');
+    const codeText = () => (e.code ? t('languages.code', { code: e.code }) : t('languages.noCode'));
     const note = h('small', { class: 'lang-code', 'aria-live': 'polite' }, codeText());
-    return wrapper(Object.assign({}, fd, { label: 'Language' }), id, path, [h('label', { for: id }, 'Language — pick a suggestion or type it as you name it'), el, note]);
+    return wrapper(Object.assign({}, fd, { label: t('languages.short') }), id, path, [h('label', { for: id }, t('languages.label')), el, note]);
   }
 
   /** A list of strings (highlights, courses) edited item by item: each keeps its id when moved or edited. In a CV view each
@@ -778,7 +786,7 @@
       const textOf = new Map(ids.map((x, k) => [x, texts[k]]));
       ids = C.orderIn(ctx.doc, cv.id, okey, ids); texts = ids.map((x) => textOf.get(x));
     }
-    const noun = ITEM_NAMES[name] || 'item', label = fd.label.replace(/ — one per line$/, '');
+    const kind = ['highlights', 'courses'].includes(name) ? name : 'other', noun = t('items.kind', { kind }), label = fd.short || fd.label;
     const hint = fd.hint ? tip(fd.hint, 'h-' + id, label) : null;
     const add = (at) => {
       const nid = C.addItem(ctx.doc, sec, e.id, name, '', cv ? undefined : at);
@@ -790,11 +798,11 @@
       focusNext = `${id}-${nid}`; changed(true);
     };
     const itemFd = Object.assign({}, fd, { type: 'text' });
-    const rows = texts.map((t, i) => {
-      const iid = ids[i], cid = `${id}-${iid}`, n = texts.length, ipath = `${path}[${iid}]`, about = `${noun} ${i + 1}`;
-      const mb = { get: () => t, set: (v) => { C.setItemText(ctx.doc, sec, e.id, name, iid, v); changed(false); } };
+    const rows = texts.map((txt, i) => {
+      const iid = ids[i], cid = `${id}-${iid}`, n = texts.length, ipath = `${path}[${iid}]`, about = itemName(name, i + 1);
+      const mb = { get: () => txt, set: (v) => { C.setItemText(ctx.doc, sec, e.id, name, iid, v); changed(false); } };
       const cvx = cvField(itemFd, mb, cid, ipath, about, true), own = cvx.b === mb; // own: the master item itself
-      const inp = h('input', { id: cid, type: 'text', dir: 'auto', 'aria-label': `${label} ${i + 1}`, 'data-path': ipath, placeholder: fd.placeholder,
+      const inp = h('input', { id: cid, type: 'text', dir: 'auto', 'aria-label': t('items.input', { label, n: i + 1 }), 'data-path': ipath, placeholder: fd.placeholder,
         'aria-describedby': hint ? hint.box.id : null,
         oninput: (ev) => cvx.b.set(ev.target.value),
         onkeydown: (ev) => {
@@ -807,7 +815,7 @@
       inp.value = cvx.b.get() || '';
       dress(inp, cvx);
       // ↑/↓: this CV's order in a CV view, the master's in the master view; the focus stays on the moved item's button
-      const mv = (d, sym, lab, dis) => h('button', { type: 'button', class: 'icon', id: `${cid}-${d < 0 ? 'up' : 'down'}`, title: lab, 'aria-label': `${lab}: ${noun} ${i + 1}`, disabled: dis,
+      const mv = (d, sym, lab, dis) => h('button', { type: 'button', class: 'icon', id: `${cid}-${d < 0 ? 'up' : 'down'}`, title: lab, 'aria-label': t('items.action', { action: lab, item: about }), disabled: dis,
         onclick: () => {
           const to = i + d;
           if (cv) C.moveInCV(ctx.doc, cv.id, okey, ids, iid, to); else C.moveItem(ctx.doc, sec, e.id, name, iid, to);
@@ -818,28 +826,28 @@
       let showBox = null;
       if (cv) {
         const sbid = 'f-show-' + cid;
-        const cb = h('input', { type: 'checkbox', id: sbid, 'aria-label': `Show in this CV: ${noun} ${i + 1}`,
+        const cb = h('input', { type: 'checkbox', id: sbid, 'aria-label': t('items.action', { action: t('show.inCv'), item: about }),
           onchange: (ev) => { C.setShown(ctx.doc, cv.id, iid, ev.target.checked); focusNext = sbid; changed(true); } });
         cb.checked = !hiddenHere;
-        showBox = h('label', { class: 'show-item', title: 'Show in this CV' }, cb);
+        showBox = h('label', { class: 'show-item', title: t('show.inCv') }, cb);
       }
-      const extra = [...cvx.below, ctx.cv && ctx.pending.has(iid) ? pendingPrompt([iid], `${label} ${i + 1}`, cid) : null].filter(Boolean);
+      const extra = [...cvx.below, ctx.cv && ctx.pending.has(iid) ? pendingPrompt([iid], t('items.input', { label, n: i + 1 }), cid) : null].filter(Boolean);
       return h('li', { class: 'bullet' + (cvx.cls ? ' ' + cvx.cls : '') + (hiddenHere ? ' hidden-here' : ''), id: 'w-' + cid, 'data-path': ipath }, showBox, inp,
-        cvx.reveal.length ? h('span', { class: 'cv-reveal' }, cvx.reveal) : null, cvx.label, mv(-1, '↑', 'Move up', i === 0), mv(1, '↓', 'Move down', i === n - 1),
-        h('button', { type: 'button', class: 'icon danger', title: cv ? 'Remove from the master (all CVs)' : 'Remove',
-          'aria-label': cv ? `Remove from the master (all CVs): ${noun} ${i + 1}` : `Remove ${noun} ${i + 1}`, onclick: () => {
+        cvx.reveal.length ? h('span', { class: 'cv-reveal' }, cvx.reveal) : null, cvx.label, mv(-1, '↑', t('move.up'), i === 0), mv(1, '↓', t('move.down'), i === n - 1),
+        h('button', { type: 'button', class: 'icon danger', title: cv ? t('remove.fromMaster') : t('remove.title'),
+          'aria-label': cv ? t('items.action', { action: t('remove.fromMaster'), item: about }) : t('remove.item', { item: about }), onclick: () => {
           // in a CV view the bullet goes from the master and so from every CV (with any CV's tailored text of it)
-          if (cv && !confirm(`Remove this ${noun} from the master CV, and so from every CV? (To leave it out of this CV only, untick “Show in this CV”.)`)) return;
+          if (cv && !confirm(t('remove.itemConfirm', { kind }))) return;
           const next = n > 1 ? `${id}-${ids[i ? i - 1 : 1]}` : `${id}-add`; // before removeItem: it splices this same list
           C.removeItem(ctx.doc, sec, e.id, name, iid); focusNext = next; changed(true);
         } }, '✕'),
-        hiddenHere ? h('span', { class: 'marker' }, 'Hidden in this CV') : null,
+        hiddenHere ? h('span', { class: 'marker' }, t('show.hidden')) : null,
         extra.length ? h('div', { class: 'bullet-cv' }, extra) : null,
         h('div', { class: 'field-notes', id: 'n-' + cid }));
     });
     return h('div', { class: 'field wide items-field', id: 'w-' + id, 'data-key': fd.key, 'data-path': path },
       withTip(h('span', { class: 'label', id: id + '-label' }, label), hint, () => true), hint ? hint.box : null, h('ul', { class: 'bullets', 'aria-labelledby': id + '-label' }, rows),
-      h('button', { type: 'button', class: 'btn small', id: id + '-add', onclick: () => add() }, '+ Add ' + noun),
+      h('button', { type: 'button', class: 'btn small', id: id + '-add', onclick: () => add() }, '+ ' + t('items.add', { kind })),
       usedNote(fd), h('div', { class: 'field-notes', id: 'n-' + id }));
   }
 
@@ -849,20 +857,22 @@
     if (!cv || !texts.length) return null;
     const pend = ids.filter((x) => ctx.pending.has(x)), lid = `${id}-shown`;
     return h('div', { class: 'field wide item-shows', role: 'group', 'aria-labelledby': lid },
-      h('span', { class: 'label', id: lid }, 'Shown in this CV'),
-      h('div', { class: 'show-list' }, texts.map((t, i) => {
+      h('span', { class: 'label', id: lid }, t('show.shown')),
+      h('div', { class: 'show-list' }, texts.map((x, i) => {
         const sbid = `f-show-${id}-${ids[i]}`;
         const cb = h('input', { type: 'checkbox', id: sbid, onchange: (ev) => { C.setShown(ctx.doc, cv.id, ids[i], ev.target.checked); focusNext = sbid; changed(true); } });
         cb.checked = !(cv.show && cv.show[ids[i]] === false);
-        return h('label', { class: 'show-opt', for: sbid }, cb, h('bdi', null, t || '—'), ctx.pending.has(ids[i]) ? h('span', { class: 'marker' }, 'New') : null);
+        return h('label', { class: 'show-opt', for: sbid }, cb, h('bdi', { translate: 'no' }, x || '—'), ctx.pending.has(ids[i]) ? h('span', { class: 'marker' }, t('show.new')) : null);
       })),
-      pend.length ? pendingPrompt(pend, 'new items', ids.length ? `f-show-${id}-${pend[0]}` : null) : null);
+      pend.length ? pendingPrompt(pend, t('show.newItems'), ids.length ? `f-show-${id}-${pend[0]}` : null) : null);
   }
 
   function entryEditor(sec, list, e, i, fields) {
     const spec = SECTIONS[sec], dataPath = (sec === 'profiles' ? 'basics.profiles' : sec) + `[${e.id}]`;
     const hiddenHere = ctx.cv && ctx.cv.show && ctx.cv.show[e.id] === false;
     const head = h('span', { class: 'item-title', dir: 'auto' }, spec.item(e));
+    const named = () => { if (spec.item(e) !== t(`section.${sec}.entry`)) head.setAttribute('translate', 'no'); else head.removeAttribute('translate'); };
+    named();
     const btn = (sym, lab, dis, fn, cls, bid) => h('button', { type: 'button', id: bid || null, class: 'icon' + (cls ? ' ' + cls : ''), title: lab, 'aria-label': lab, disabled: dis,
       onclick: (ev) => { ev.preventDefault(); fn(); } }, sym);
     // ↑/↓: this CV's order in a CV view (`list` is in that order), the master's in the master view; the focus stays on
@@ -875,27 +885,27 @@
       changed(true);
     };
     const ctl = h('span', { class: 'item-ctl' },
-      btn('↑', 'Move up', i === 0, () => move(-1), '', 'mv-up-' + e.id),
-      btn('↓', 'Move down', i === list.length - 1, () => move(1), '', 'mv-down-' + e.id),
-      btn('✕', 'Remove', false, () => { if (confirm(ctx.cv ? 'Remove this entry from the master CV, and so from every CV? (To leave it out of this CV only, untick “Show in this CV”.)' : 'Remove this entry?')) { C.removeEntry(ctx.doc, sec, e.id); openItems.delete(e.id); changed(true); } }, 'danger'));
+      btn('↑', t('move.up'), i === 0, () => move(-1), '', 'mv-up-' + e.id),
+      btn('↓', t('move.down'), i === list.length - 1, () => move(1), '', 'mv-down-' + e.id),
+      btn('✕', t('remove.title'), false, () => { if (confirm(t(ctx.cv ? 'remove.entryConfirmCv' : 'remove.entryConfirm'))) { C.removeEntry(ctx.doc, sec, e.id); openItems.delete(e.id); changed(true); } }, 'danger'));
     const d = h('details', { class: 'item', id: 'e-' + e.id, 'data-path': dataPath, open: !!openItems.get(e.id) });
     const my = ctx;
-    my.live.push(() => { head.textContent = spec.item(e); });
+    my.live.push(() => { head.textContent = spec.item(e); named(); });
     const basic = fields.filter((f) => !f.advanced), adv = fields.filter((f) => f.advanced);
     const sid = 'sum-' + e.id;
     let cvBits = [], showRow = null;
     if (ctx.cv) { // this CV: shown or not, new in the master, things to review inside
       const review = reviewIn((p) => p.startsWith(dataPath + '.'));
-      cvBits = [ctx.pending.has(e.id) ? pendingPrompt([e.id], spec.item(e), sid) : null, review ? h('span', { class: 'marker review' }, 'To review') : null];
+      cvBits = [ctx.pending.has(e.id) ? pendingPrompt([e.id], spec.item(e), sid) : null, review ? h('span', { class: 'marker review' }, t('review.marker')) : null];
       const cb = h('input', { type: 'checkbox', id: 'f-show-' + e.id, onchange: (ev) => { C.setShown(ctx.doc, ctx.cv.id, e.id, ev.target.checked); focusNext = 'f-show-' + e.id; changed(true); } });
       cb.checked = !hiddenHere;
-      showRow = h('div', { class: 'field check cv-show' }, h('label', { for: cb.id }, cb, ' Show in this CV'));
+      showRow = h('div', { class: 'field check cv-show' }, h('label', { for: cb.id }, cb, ' ', t('show.inCv')));
     }
-    add(d, h('summary', { id: sid, onclick: () => setTimeout(() => openItems.set(e.id, d.open)) }, head, hiddenHere ? h('span', { class: 'marker' }, 'Hidden in this CV') : null, cvBits, ctl),
+    add(d, h('summary', { id: sid, onclick: () => setTimeout(() => openItems.set(e.id, d.open)) }, head, hiddenHere ? h('span', { class: 'marker' }, t('show.hidden')) : null, cvBits, ctl),
       h('div', { class: 'field-notes', id: 'n-e-' + e.id }),
       showRow,
       h('div', { class: 'grid' }, entryFields(sec, e, basic)),
-      adv.length ? h('details', { class: 'more' }, h('summary', null, 'More — optional'), h('div', { class: 'grid' }, entryFields(sec, e, adv))) : null);
+      adv.length ? h('details', { class: 'more' }, h('summary', null, t('form.more')), h('div', { class: 'grid' }, entryFields(sec, e, adv))) : null);
     return d;
   }
 
@@ -937,9 +947,9 @@
       focusNext = `f-sec-${next < 0 ? 'up' : 'down'}-${sec}`;
       changed(true);
     };
-    const btn = (d, id, text, label) => h('button', { type: 'button', class: 'btn small', id, 'aria-label': label, disabled: !ctx.secs[i + d], onclick: () => move(d) }, h('span', { 'aria-hidden': 'true' }, text), ' ', text === '↑' ? 'Move up' : 'Move down');
-    return h('div', { class: 'section-move', role: 'group', 'aria-label': 'Position of ' + title + (ctx.cv ? ' in this CV' : ' in the master') },
-      btn(-1, 'f-sec-up-' + sec, '↑', `Move ${title} up`), btn(1, 'f-sec-down-' + sec, '↓', `Move ${title} down`));
+    const btn = (d, id, text, label) => h('button', { type: 'button', class: 'btn small', id, 'aria-label': label, disabled: !ctx.secs[i + d], onclick: () => move(d) }, h('span', { 'aria-hidden': 'true' }, text), ' ', t(text === '↑' ? 'move.up' : 'move.down'));
+    return h('div', { class: 'section-move', role: 'group', 'aria-label': t('sectionMove.label', { title, where: ctx.cv ? 'cv' : 'master' }) },
+      btn(-1, 'f-sec-up-' + sec, '↑', t('sectionMove.up', { title })), btn(1, 'f-sec-down-' + sec, '↓', t('sectionMove.down', { title })));
   }
 
   function sectionGroup(sec) {
@@ -963,16 +973,16 @@
         changed(true);
       } });
       show.checked = !hidden;
-      const name = h('input', { id: 'f-cv-heading-' + sec, type: 'text', dir: 'auto', placeholder: base, oninput: (ev) => {
+      const name = h('input', { id: 'f-cv-heading-' + sec, type: 'text', dir: 'auto', translate: 'no', placeholder: base, oninput: (ev) => {
         s.headings = U.isObj(s.headings) ? s.headings : {};
         if (ev.target.value.trim()) s.headings[sec] = ev.target.value; else delete s.headings[sec];
         changed(false);
       } });
       name.value = (s.headings && s.headings[sec]) || '';
       add(body, h('div', { class: 'section-ctl' },
-        h('div', { class: 'field check' }, h('label', { for: show.id }, show, ' Show this section in this CV')),
-        h('div', { class: 'field' }, h('label', { for: name.id }, 'Heading in this CV'), name, h('small', { class: 'hint-text' }, 'Empty = the built-in heading for the CV’s language.'))));
-      if (hidden) extra.push(h('span', { class: 'marker' }, 'Hidden in this CV'));
+        h('div', { class: 'field check' }, h('label', { for: show.id }, show, ' ', t('sectionCv.show'))),
+        h('div', { class: 'field' }, h('label', { for: name.id }, t('sectionCv.heading')), name, h('small', { class: 'hint-text' }, t('sectionCv.headingHint')))));
+      if (hidden) extra.push(h('span', { class: 'marker' }, t('show.hidden')));
     }
     add(body, sectionMove(sec), entriesList(sec, fields));
     return group(g, SECTIONS[sec].title, body, (list.length > 0 && ['work', 'education'].includes(sec)) || review > 0, extra);
@@ -1003,9 +1013,9 @@
     for (const w of warned) {
       const f = fieldAt(root, w.path);
       if (!f) continue;
-      const text = (w.source ? w.source + ': ' : '') + w.message, nid = f.slot.id + '-' + f.slot.children.length;
+      const text = (w.source ? t('warnings.item', { source: w.source }) : '') + ui.text(w), nid = f.slot.id + '-' + f.slot.children.length;
       add(f.slot, h('p', { class: 'field-note', id: nid, 'data-for': f.control && f.control.id ? f.control.id : null },
-        h('span', { class: 'note-icon', 'aria-hidden': 'true' }, '⚠'), h('span', { class: 'sr-only' }, 'Note: '), h('span', { dir: 'auto' }, text)));
+        h('span', { class: 'note-icon', 'aria-hidden': 'true' }, '⚠'), h('span', { class: 'sr-only' }, t('notes.note'), ' '), h('span', { dir: 'auto' }, text)));
       if (f.control && f.control.id) describe(f.control, nid, true);
       const key = w.path + '\n' + text;
       now.add(key);
@@ -1015,14 +1025,14 @@
     if (announce && fresh.length && root.contains(document.activeElement)) {
       let live = document.getElementById('pcv-notes-live');
       if (!live) add(document.body, live = h('div', { id: 'pcv-notes-live', class: 'sr-only', 'aria-live': 'polite' }));
-      live.textContent = fresh.length === 1 ? 'Note: ' + fresh[0] : `${fresh.length} new notes about format limits. First: ${fresh[0]}`;
+      live.textContent = fresh.length === 1 ? t('notes.one', { text: fresh[0] }) : t('notes.many', { count: fresh.length, text: fresh[0] });
     }
   }
   /** Shows warnings on the fields they are bound to: `list` of { message, path?, source? }; path = a model path with ids
    * ("basics.pronouns", "work[w-abc].highlights[h-xyz]"). Warnings without a path, or whose field is not in the form, are
    * left to the general list. Kept across re-renders until the next call. */
   function showWarnings(list) {
-    warned = (list || []).filter((w) => w && typeof w.path === 'string' && w.path && w.message);
+    warned = (list || []).filter((w) => w && typeof w.path === 'string' && w.path && (w.message || w.key));
     if (lastView) applyNotes(lastView.root, true);
   }
   /** Whether the field at `path` is in the form on screen (collapsed groups and entries count). */

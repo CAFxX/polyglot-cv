@@ -10,7 +10,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig, buildRules, mergeRules, apply, remove, verify, checkSite, mdOf, PHASES } from '../tools/cf-rules.mjs';
-import { staticPaths } from '../tools/site-pages.mjs';
+import { staticPaths, appLangs, pagePath } from '../tools/site-pages.mjs';
 
 const cfg = loadConfig();
 // The flow tests below use one page (/); the real configuration (more pages) is checked on its own first.
@@ -20,7 +20,7 @@ const quiet = () => {};
 test('config: polyglotcv.atarimae.dev, every HTML page of the site (the app and every static page of every language)', () => {
   assert.equal(cfg.host, 'polyglotcv.atarimae.dev');
   assert.equal(cfg.zone, 'atarimae.dev');
-  assert.deepEqual([...cfg.pages].sort(), ['/', ...staticPaths().map(([, , u]) => u)].sort());
+  assert.deepEqual([...cfg.pages].sort(), [...appLangs().map((l) => pagePath(l, 'app')), ...staticPaths().map(([, , u]) => u)].sort());
   assert.ok(cfg.pages.includes('/ja/rirekisho/') && cfg.pages.includes('/europass-cv/') && cfg.pages.length >= 10);
   const r = buildRules(cfg);
   // the zone is on the Free plan (10 active Transform Rules, shared with the zone's other sites): two rules, however

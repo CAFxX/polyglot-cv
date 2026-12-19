@@ -44,7 +44,7 @@
     let photo = null;
     if (b.image && s.showPhoto !== false) {
       try { const im = await loadImage(b.image); photo = im.type === 'png' ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes); }
-      catch (e) { warnings.push({ message: 'The photo could not be loaded (it must be a data URL or a CORS-enabled image URL).', path: 'basics.image' }); }
+      catch (e) { warnings.push(PCV.ui.note('warn.photo', null, { path: 'basics.image' })); }
     }
     const PHOTO_W = 66;
     const headBox = photo ? (dir === 'rtl' ? { x0: full.x0 + PHOTO_W + 16, x1: full.x1 } : { x0: full.x0, x1: full.x1 - PHOTO_W - 16 }) : full;

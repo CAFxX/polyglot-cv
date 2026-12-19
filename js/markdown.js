@@ -159,7 +159,7 @@
   async function undefine(title) {
     const m = /;\s*(deflate\+)?base64\s*,([A-Za-z0-9+/=\s]*)$/.exec(title);
     if (!m) return null;
-    if (m[1] && typeof DecompressionStream === 'undefined') throw new Error('This browser cannot read the compressed data in this Markdown file (it has no DecompressionStream). Open the file in a current browser to import it.');
+    if (m[1] && typeof DecompressionStream === 'undefined') throw PCV.ui.error('import.mdNoDecompression');
     try {
       let bytes = U.b64ToBytes(m[2].replace(/\s+/g, ''));
       if (m[1]) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());

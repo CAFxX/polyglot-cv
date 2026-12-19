@@ -150,18 +150,18 @@
   }
 
   function warnings(model) {
-    const b = model.basics || {}, w = [], at = (path) => (message) => w.push({ message, path });
+    const b = model.basics || {}, w = [], N = PCV.ui.note, at = (path) => (key, p) => w.push(N(key, p, { path }));
     const phone = at('basics.phone'), name = at('basics.name');
     const ph = b.phone && C.splitPhone(b.phone, { country: (b.location || {}).countryCode, locale: M.settings(model).locale });
-    if (b.phone && !ph) phone('Europass needs the country calling code of your phone number and it could not be determined (add your country under Where you live, or write the number as +country code…); the phone number was left out.');
-    else if (ph && ph.assumed) phone(`Your phone number has no country code; Europass and HR Open get it as ${ph.international} (assumed from ${U.displayName('region', ph.assumed, 'en') || ph.assumed}). Write it with +country code if that is wrong.`);
-    (b.nationalities || []).filter((n) => !/^[A-Za-z]{2}$/.test(n)).forEach((n) => at('basics.nationalities')(`Europass needs ISO country codes for nationality; “${n}” was left out.`));
-    if (!M.settings(model).locale) w.push({ message: 'No language is set: Europass requires one, so the Europass file says “und” (undetermined). Set the language to state it.' });
-    if (b.pronouns) at('basics.pronouns')('Europass has no field for pronouns; they are left out of the Europass file.');
-    if (!b.givenName && !b.familyName && b.name) name('Europass stores a given and a family name separately. Choose below which part of your name is the family name (or “No family name”); until then your full name goes, unsplit, into the given-name field.');
-    else if ((b.givenName || b.familyName) && b.name && b.name !== [b.givenName, b.familyName].filter(Boolean).join(' ')) name(`Europass stores only given and family name parts, not how your full name is written; the Europass editor will display it as “${[b.givenName, b.familyName].filter(Boolean).join(' ')}”. Re-importing here restores the order for languages that put the family name first.`);
+    if (b.phone && !ph) phone('warn.europass.phoneCode');
+    else if (ph && ph.assumed) phone('warn.europass.phoneAssumed', { number: ph.international, country: (l) => U.displayName('region', ph.assumed, l) || ph.assumed });
+    (b.nationalities || []).filter((n) => !/^[A-Za-z]{2}$/.test(n)).forEach((n) => at('basics.nationalities')('warn.europass.nationality', { value: n }));
+    if (!M.settings(model).locale) w.push(N('warn.europass.noLanguage'));
+    if (b.pronouns) at('basics.pronouns')('warn.europass.pronouns');
+    if (!b.givenName && !b.familyName && b.name) name('warn.europass.nameUnsplit');
+    else if ((b.givenName || b.familyName) && b.name && b.name !== [b.givenName, b.familyName].filter(Boolean).join(' ')) name('warn.europass.nameOrder', { name: [b.givenName, b.familyName].filter(Boolean).join(' ') });
     ['work', 'education', 'projects', 'volunteer'].forEach((k) => (model[k] || []).forEach((it, i) => ['startDate', 'endDate'].forEach((f) => {
-      if (it && it[f] && !isDate(it[f])) w.push({ message: `Europass accepts only YYYY, YYYY-MM or YYYY-MM-DD dates; “${it[f]}” was left out.`, path: M.entryPath(k, it, i) + '.' + f });
+      if (it && it[f] && !isDate(it[f])) w.push(N('warn.europass.date', { value: it[f] }, { path: M.entryPath(k, it, i) + '.' + f }));
     })));
     return w;
   }

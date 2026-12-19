@@ -1,0 +1,331 @@
+/* The app's interface language (not the CV's: a CV's language and layout are its own settings, js/i18n.js and the
+ * layouts' words). Classic script, no dependencies; loaded before every other module of the app, then its catalogs
+ * (js/i18n/ui-<lang>.js, each `PCV.ui.messages[lang] = { key: { msg, note? } }`; English is the source of truth).
+ *
+ *   PCV.ui.t(key, params)      the message in the UI language (fallback: the language's base, then English); never
+ *                              throws; a key no catalog has comes back as the key itself (marked ⚠ in pseudo/dev).
+ *   PCV.ui.lang / dir          the UI language (BCP 47) and its direction; PCV.ui.setLang(tag, { store }) applies one
+ *                              without reloading (html lang/dir, the static page text, then every onChange listener).
+ *   PCV.ui.parts(key, params)  the same as a list of strings and DOM nodes (parameters that are nodes: links, <b>).
+ *   PCV.ui.note(key, params, extra) / PCV.ui.error(key, params)
+ *                              a warning { message, key, params } or an Error whose `message` is English (what agents,
+ *                              logs and files get) and whose key/params let the interface show it in its language:
+ *                              PCV.ui.text(w) / PCV.ui.errorText(e).
+ *   PCV.ui.apply(root)         fills [data-i18n="key"] elements' text and [data-i18n-attr="attr:key;…"] attributes.
+ *
+ * Message syntax (a subset of ICU MessageFormat; no literal braces in messages):
+ *   {name}                         a parameter (numbers are formatted for the language; a function is called with the
+ *                                  language and gives the text, e.g. a country's name in it)
+ *   {n, number}                    a number;  {d, date} / {d, time}: a date / a time of day (Date, ms or ISO text)
+ *   {n, plural, one {# file} other {# files}}   plural categories of Intl.PluralRules (zero one two few many other,
+ *                                  and =0, =1 … for exact values); # is the number, formatted
+ *   {x, select, pdf {…} other {…}} a choice by a parameter's value
+ *
+ * Language: ?ui-lang=<tag> in the address (this load only, not stored; also the pseudo-locales), else the person's
+ * choice (localStorage polyglotcv:ui-lang, set from the Language menu), else the page's preset (<html data-ui-lang>, the
+ * localized entry pages /<lang>/app/ that tools/build-site.mjs writes), else the first of navigator.languages the app has a
+ * catalog for, else English. Never a redirect.
+ * Pseudo-locales for testing (not offered in the Language menu unless the address has ?ui-dev=1 or one is in use):
+ *   en-XA  every message accented, about 35% longer (doubled vowels) and bracketed ⟦…⟧, so untranslated text, cut-off text
+ *          and concatenated fragments show at a glance;
+ *   ar-XB  every message right to left (bracketed, in a right-to-left override) with the page's direction rtl, so the
+ *          mirrored layout can be checked before a real right-to-left catalog exists. */
+(function () {
+  'use strict';
+  const PCV = (window.PCV = window.PCV || {});
+  const STORE = 'polyglotcv:ui-lang';
+  const SOURCE = 'en';
+  /** Pseudo-locales: generated from English at run time. */
+  const PSEUDO = { 'en-XA': { dir: 'ltr' }, 'ar-XB': { dir: 'rtl' } };
+  /** Languages written right to left (the base language of a tag). */
+  const RTL = new Set(['ar', 'arc', 'ckb', 'dv', 'fa', 'he', 'iw', 'ks', 'ku', 'ps', 'sd', 'syr', 'ug', 'ur', 'yi']);
+  const messages = {}; // lang → { key: { msg, note } } (the catalogs register themselves here)
+  const listeners = [];
+  const asts = new Map(); // lang + '\n' + key → parsed message
+  let lang = null; // resolved on first use (after the catalogs have registered)
+  let source = null; // where the language came from: 'url' | 'stored' | 'page' | 'browser' | 'default'
+  const warned = new Set();
+
+  const params = () => { try { return new URLSearchParams(location.search); } catch (e) { return new URLSearchParams(''); } };
+  const store = {
+    get() { try { return localStorage.getItem(STORE); } catch (e) { return null; } },
+    set(v) { try { if (v) localStorage.setItem(STORE, v); else localStorage.removeItem(STORE); } catch (e) { /* storage off */ } },
+  };
+  const isPseudo = (tag) => Object.prototype.hasOwnProperty.call(PSEUDO, tag);
+  const baseOf = (tag) => String(tag || '').split('-')[0].toLowerCase();
+  /** Developer mode: the pseudo-locales are offered in the Language menu, missing keys are marked. */
+  const dev = () => params().get('ui-dev') === '1' || isPseudo(lang);
+
+  /* ---------- languages ---------- */
+  /** The catalogs' languages a person can choose (pseudo-locales too in dev mode), in a stable order: English first. */
+  function available(withPseudo) {
+    const real = Object.keys(messages).sort((a, b) => (a === SOURCE ? -1 : b === SOURCE ? 1 : a.localeCompare(b)));
+    return withPseudo ? real.concat(Object.keys(PSEUDO)) : real;
+  }
+  /** The supported tag for `tag` (a catalog's language, or a pseudo-locale), or null: exact, then same language and
+   *  script (zh-TW → zh-Hant), then the same base language. */
+  function match(tag, withPseudo) {
+    if (!tag) return null;
+    let canon;
+    try { canon = Intl.getCanonicalLocales(String(tag).trim())[0]; } catch (e) { return null; }
+    if (!canon) return null;
+    if (isPseudo(canon)) return withPseudo ? canon : null;
+    const list = available(false);
+    const exact = list.find((l) => l.toLowerCase() === canon.toLowerCase());
+    if (exact) return exact;
+    const max = (t) => { try { const m = new Intl.Locale(t).maximize(); return m.language + '-' + m.script; } catch (e) { return baseOf(t); } };
+    const ls = max(canon);
+    return list.find((l) => max(l) === ls) || list.find((l) => baseOf(l) === baseOf(canon)) || null;
+  }
+  function resolve() {
+    const q = params().get('ui-lang');
+    const fromUrl = match(q, true);
+    if (fromUrl) { source = 'url'; return fromUrl; }
+    const stored = match(store.get(), false);
+    if (stored) { source = 'stored'; return stored; }
+    // (a pseudo-locale only on a test build's entry page: tools/build-site.mjs with PCV_TEST_APP_LANGS)
+    const preset = typeof document !== 'undefined' && document.documentElement ? match(document.documentElement.getAttribute('data-ui-lang'), true) : null;
+    if (preset) { source = 'page'; return preset; }
+    const nav = typeof navigator !== 'undefined' ? (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]) : [];
+    for (const l of nav) { const m = match(l, false); if (m) { source = 'browser'; return m; } }
+    source = 'default';
+    return SOURCE;
+  }
+  const current = () => lang || (lang = resolve());
+  const dirOf = (tag) => (isPseudo(tag) ? PSEUDO[tag].dir : RTL.has(baseOf(tag)) ? 'rtl' : 'ltr');
+  /** A language's name in that language ("Deutsch", "日本語"), first letter capitalised as a menu shows it. */
+  function ownName(tag) {
+    let n = tag;
+    try { n = new Intl.DisplayNames([tag], { type: 'language' }).of(tag) || tag; } catch (e) { /* the tag */ }
+    try { return n.charAt(0).toLocaleUpperCase(tag) + n.slice(1); } catch (e) { return n; }
+  }
+
+  /* ---------- messages: parse, format ---------- */
+  /** Parses a message into nodes: strings, { arg, type?, style? }, { arg, type: 'plural'|'select', options: { sel: nodes } },
+   *  { pound: true }. Throws on a malformed message (the catalog tests parse every one). */
+  function parse(text) {
+    let i = 0;
+    const s = String(text);
+    function nodes(inPlural, depth) {
+      const out = [];
+      let buf = '';
+      const flush = () => { if (buf) { out.push(buf); buf = ''; } };
+      while (i < s.length) {
+        const c = s[i];
+        if (c === '{') { flush(); i++; out.push(arg()); continue; }
+        if (c === '}') { if (!depth) throw new Error('unbalanced } at ' + i); break; }
+        if (c === '#' && inPlural) { flush(); out.push({ pound: true }); i++; continue; }
+        buf += c; i++;
+      }
+      flush();
+      return out;
+    }
+    const ws = () => { while (/\s/.test(s[i] || '')) i++; };
+    const word = () => { ws(); const m = /^[=\w.-]+/.exec(s.slice(i)); if (!m) throw new Error('expected a name at ' + i); i += m[0].length; ws(); return m[0]; };
+    function arg() {
+      const name = word();
+      if (s[i] === '}') { i++; return { arg: name }; }
+      if (s[i] !== ',') throw new Error(`expected , or } after {${name} at ${i}`);
+      i++;
+      const type = word();
+      if (type === 'plural' || type === 'select' || type === 'selectordinal') {
+        if (s[i] !== ',') throw new Error(`expected , after ${type} at ${i}`);
+        i++;
+        const options = {};
+        for (;;) {
+          ws();
+          if (s[i] === '}') { i++; break; }
+          const sel = word();
+          if (s[i] !== '{') throw new Error(`expected { after ${sel} at ${i}`);
+          i++;
+          options[sel] = nodes(type !== 'select', 1);
+          if (s[i] !== '}') throw new Error('unclosed option ' + sel);
+          i++;
+        }
+        if (!options.other) throw new Error(`{${name}, ${type}} needs an "other" option`);
+        return { arg: name, type, options };
+      }
+      if (!['number', 'date', 'time'].includes(type)) throw new Error('unknown argument type ' + type);
+      let style = null;
+      if (s[i] === ',') { i++; style = word(); }
+      if (s[i] !== '}') throw new Error(`expected } after {${name}, ${type} at ${i}`);
+      i++;
+      return { arg: name, type, style };
+    }
+    const out = nodes(false, 0);
+    if (i < s.length) throw new Error('unbalanced } at ' + i);
+    return out;
+  }
+  /** The parameters a message uses: { name: type } (type: '', 'number', 'date', 'time', 'plural', 'select'), and for
+   *  plural and select their option names. For the catalog tests. */
+  function signature(text) {
+    const out = {};
+    const walk = (ns) => ns.forEach((n) => {
+      if (typeof n === 'string' || n.pound) return;
+      out[n.arg] = n.type || '';
+      if (n.options) Object.values(n.options).forEach(walk);
+    });
+    walk(parse(text));
+    return out;
+  }
+  const intlLang = (l) => (l === 'en-XA' ? 'en' : l === 'ar-XB' ? 'ar' : l);
+  const fmtNumber = (l, n) => { try { return new Intl.NumberFormat(intlLang(l)).format(n); } catch (e) { return String(n); } };
+  const toDate = (v) => (v instanceof Date ? v : new Date(v));
+  function fmtDate(l, v, type, style) {
+    const d = toDate(v);
+    if (isNaN(d)) return String(v);
+    const o = type === 'time' ? { hour: '2-digit', minute: '2-digit' } : { dateStyle: style === 'long' || style === 'short' || style === 'full' ? style : 'medium' };
+    try { return new Intl.DateTimeFormat(intlLang(l), o).format(d); } catch (e) { return d.toISOString(); }
+  }
+  function pluralCat(l, n, ordinal) {
+    try { return new Intl.PluralRules(intlLang(l), ordinal ? { type: 'ordinal' } : undefined).select(n); } catch (e) { return n === 1 ? 'one' : 'other'; }
+  }
+  /** Text of parsed nodes: numbers and dates in `l`, plural categories of `cl` (the message's own language). */
+  function render(ns, p, l, cl, pound) {
+    let out = '';
+    for (const n of ns) {
+      if (typeof n === 'string') { out += n; continue; }
+      if (n.pound) { out += pound == null ? '#' : fmtNumber(l, pound); continue; }
+      let v = p[n.arg];
+      if (typeof v === 'function') v = v(intlLang(l)); // a parameter in the message's language (e.g. a country's name)
+      if (n.type === 'plural' || n.type === 'selectordinal') {
+        const x = Number(v);
+        const opt = n.options['=' + x] || n.options[pluralCat(cl, x, n.type === 'selectordinal')] || n.options.other;
+        out += render(opt, p, l, cl, x);
+      } else if (n.type === 'select') out += render(n.options[String(v)] || n.options.other, p, l, cl, pound);
+      else if (n.type === 'number') out += fmtNumber(l, Number(v));
+      else if (n.type === 'date' || n.type === 'time') out += fmtDate(l, v, n.type, n.style);
+      else if (v == null) out += '{' + n.arg + '}';
+      else out += typeof v === 'number' ? fmtNumber(l, v) : String(v);
+    }
+    return out;
+  }
+
+  /* ---------- pseudo-locales ---------- */
+  const ACCENT = { a: 'á', b: 'ƀ', c: 'ç', d: 'ð', e: 'é', f: 'ƒ', g: 'ĝ', h: 'ĥ', i: 'í', j: 'ĵ', k: 'ķ', l: 'ļ', m: 'ɱ', n: 'ñ', o: 'ö', p: 'þ', q: 'ǫ', r: 'ŕ', s: 'š', t: 'ţ', u: 'û', v: 'ṽ', w: 'ŵ', x: 'ẋ', y: 'ý', z: 'ž',
+    A: 'Å', B: 'Ɓ', C: 'Ç', D: 'Ð', E: 'É', F: 'Ƒ', G: 'Ĝ', H: 'Ĥ', I: 'Î', J: 'Ĵ', K: 'Ķ', L: 'Ļ', M: 'Ṁ', N: 'Ñ', O: 'Ö', P: 'Þ', Q: 'Ǫ', R: 'Ŕ', S: 'Š', T: 'Ţ', U: 'Û', V: 'Ṽ', W: 'Ŵ', X: 'Ẋ', Y: 'Ý', Z: 'Ž' };
+  /** en-XA text: ASCII letters accented, vowels doubled (about a third longer). */
+  const accent = (t) => t.replace(/[A-Za-z]/g, (c) => (/[aeiouAEIOU]/.test(c) ? ACCENT[c] + ACCENT[c.toLowerCase()] : ACCENT[c]));
+  const OPEN = '⟦', CLOSE = '⟧', RLO = '\u202e', PDF_ = '\u202c';
+  /** A pseudo-locale's message: its own words transformed (ar-XB: each run of them in a right-to-left override, so the
+   *  person's text and names in parameters still read as they are), parameters untouched. */
+  function pseudoNodes(ns, l) {
+    const lit = (x) => (l === 'ar-XB' && /\S/.test(x) ? RLO + accent(x) + PDF_ : accent(x));
+    return ns.map((n) => (typeof n === 'string' ? lit(n) : n.options ? Object.assign({}, n, { options: Object.fromEntries(Object.entries(n.options).map(([k, v]) => [k, pseudoNodes(v, l)])) }) : n));
+  }
+  const pseudoWrap = (l, text) => OPEN + text + CLOSE;
+
+  /* ---------- lookup ---------- */
+  function entry(l, key) {
+    const c = messages[l];
+    const e = c && Object.prototype.hasOwnProperty.call(c, key) ? c[key] : null;
+    if (e == null) return null;
+    return typeof e === 'string' ? e : e.msg;
+  }
+  /** [message, language it is in] for `key` in `l`, following the fallback chain l → its base language → English. */
+  function find(l, key) {
+    if (isPseudo(l)) { const m = entry(SOURCE, key); return m == null ? null : [m, l]; }
+    for (const x of [l, baseOf(l), SOURCE]) { const m = entry(x, key); if (m != null) return [m, x]; }
+    return null;
+  }
+  function astOf(l, key, msg) {
+    const k = l + '\n' + key;
+    if (!asts.has(k)) { let a = parse(msg); if (isPseudo(l)) a = pseudoNodes(a, l); asts.set(k, a); }
+    return asts.get(k);
+  }
+  function format(l, key, p) {
+    const hit = find(l, key);
+    if (!hit) {
+      if (!warned.has(key)) { warned.add(key); if (typeof console !== 'undefined') console.warn('PCV.ui: no message for ' + key); }
+      return dev() || isPseudo(l) ? '⚠' + key : String(key);
+    }
+    let out;
+    const from = isPseudo(l) ? l : hit[1]; // (a pseudo-locale's messages are English, transformed)
+    try { out = render(astOf(from, key, hit[0]), p || {}, l, isPseudo(l) ? SOURCE : from, null); }
+    catch (e) { out = hit[0]; }
+    return isPseudo(l) ? pseudoWrap(l, out) : out;
+  }
+  /** The message `key` in the UI language with `params`. */
+  function t(key, p) {
+    try { return format(current(), key, p); } catch (e) { return String(key); }
+  }
+  /** The message in English (for agents, logs and files). */
+  const en = (key, p) => { try { return format(SOURCE, key, p); } catch (e) { return String(key); } };
+  const has = (key) => entry(SOURCE, key) != null;
+  /** The message as a list of strings and nodes: parameters that are DOM nodes (links, <b> …) stay nodes, in the place the
+   *  translation puts them. */
+  function parts(key, p) {
+    const nodes = new Map(), q = {};
+    let i = 0;
+    for (const [k, v] of Object.entries(p || {})) {
+      if (v && typeof v === 'object' && v.nodeType) { const m = '\u0000' + i++ + '\u0000'; nodes.set(m, v); q[k] = m; } else q[k] = v;
+    }
+    return t(key, q).split(/(\u0000\d+\u0000)/).filter(Boolean).map((x) => nodes.get(x) || x);
+  }
+
+  /** A warning or notice: English `message` (agents, files), localized on screen by text(). `extra`: e.g. { path }. */
+  function note(key, p, extra) {
+    const n = Object.assign({ message: en(key, p), key, params: p || undefined }, extra || {});
+    Object.defineProperty(n, 'toString', { value: () => n.message }); // (in text, logs and joins: the English message)
+    return n;
+  }
+  /** What a warning or notice says in the UI language ({ message, key? } or a string). */
+  const text = (w) => (w == null ? '' : typeof w === 'string' ? w : w.key && has(w.key) ? t(w.key, w.params) : String(w.message || ''));
+  /** An Error with an English message that the UI shows in its language (errorText). */
+  function error(key, p) { const e = new Error(en(key, p)); e.uiKey = key; e.uiParams = p; return e; }
+  const errorText = (e) => (e && e.uiKey && has(e.uiKey) ? t(e.uiKey, e.uiParams) : String((e && e.message) || e));
+
+  /* ---------- the page ---------- */
+  /** Fills the static text of `root` (default: the document): [data-i18n] text, [data-i18n-attr="attr:key;…"]. */
+  function apply(root) {
+    const r = root || document;
+    const all = (sel) => [...(r.matches && r.matches(sel) ? [r] : []), ...r.querySelectorAll(sel)];
+    all('[data-i18n]').forEach((el) => { const v = t(el.getAttribute('data-i18n')); if (el.textContent !== v) el.textContent = v; });
+    all('[data-i18n-attr]').forEach((el) => {
+      el.getAttribute('data-i18n-attr').split(';').map((x) => x.trim()).filter(Boolean).forEach((pair) => {
+        const i = pair.indexOf(':');
+        if (i > 0) el.setAttribute(pair.slice(0, i).trim(), t(pair.slice(i + 1).trim()));
+      });
+    });
+  }
+  function applyRoot() {
+    if (typeof document === 'undefined') return;
+    const h = document.documentElement, l = current();
+    h.lang = l; h.dir = dirOf(l);
+    if (document.body) apply(document);
+  }
+  /** Sets the UI language. store: true = the person chose it (kept in this browser); null tag + store = back to automatic. */
+  function setLang(tag, opts = {}) {
+    const next = tag == null ? null : match(tag, true);
+    if (opts.store) store.set(next && !isPseudo(next) ? next : null);
+    const was = current();
+    lang = next || (opts.store ? resolveAgain() : was);
+    if (opts.store && next) source = 'stored';
+    applyRoot();
+    if (lang !== was || opts.force) listeners.slice().forEach((fn) => { try { fn(lang, was); } catch (e) { console.error(e); } });
+    return lang;
+  }
+  function resolveAgain() { lang = null; return current(); }
+
+  PCV.ui = {
+    messages, PSEUDO: Object.keys(PSEUDO), SOURCE, STORE,
+    t, en, has, parts, note, text, error, errorText, apply, setLang,
+    get lang() { return current(); },
+    get dir() { return dirOf(current()); },
+    /** Where the language came from: 'url', 'stored', 'page', 'browser' or 'default'. */
+    get source() { current(); return source; },
+    /** The person's stored choice, or null (automatic). */
+    get stored() { return match(store.get(), false); },
+    get dev() { return dev(); },
+    isPseudo, dirOf, ownName, match,
+    /** The languages to offer: [{ tag, name (its own), dir }] (pseudo-locales in dev mode). */
+    languages: () => available(dev()).map((tag) => ({ tag, name: ownName(tag), dir: dirOf(tag) })),
+    /** The language for Intl (names of countries and languages, numbers): the UI language, pseudo-locales as their base. */
+    get intl() { return intlLang(current()); },
+    /** fn(lang, previous) after every change of the UI language. */
+    onChange: (fn) => { listeners.push(fn); },
+    number: (n) => fmtNumber(current(), n),
+    list: (items, type = 'conjunction') => { try { return new Intl.ListFormat(intlLang(current()), { type }).format(items.map(String)); } catch (e) { return items.join(', '); } },
+    parse, signature, pseudo: (l, text) => pseudoWrap(l, l === 'ar-XB' ? RLO + accent(text) + PDF_ : accent(text)),
+  };
+})();

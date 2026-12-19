@@ -163,7 +163,7 @@
           chosen.push({ spec: sp, regular, bold });
           if (cm.hasGlyphForCodePoint(cp)) { ok = true; break; }
         } catch (e) {
-          warnings && warnings.push(`The ${sp.family} font could not be downloaded (offline?), so some characters may be missing. It will be retried automatically.`);
+          warnings && warnings.push(PCV.ui.note('warn.pdf.fontDownload', { font: sp.family }));
         }
       }
       if (!ok && !cmaps.some((c) => c.hasGlyphForCodePoint(cp))) uncovered.add(ch);
@@ -175,8 +175,8 @@
       if (still.length && warnings) {
         const scripts = [...new Set(still.map((ch) => noFontScript(ch)).filter(Boolean))];
         warnings.push(scripts.length
-          ? `No freely licensed font exists yet for the ${scripts.join(', ').replace(/_/g, ' ')} script, and none is installed on this device; those characters are left out of the PDF.`
-          : `No font covers ${still.slice(0, 8).join(' ')}; those characters are left out of the PDF.`);
+          ? PCV.ui.note('warn.pdf.noFontScript', { scripts: scripts.join(', ').replace(/_/g, ' ') })
+          : PCV.ui.note('warn.pdf.noFont', { chars: still.slice(0, 8).join(' ') }));
       }
     }
     return chosen;
@@ -1126,7 +1126,7 @@
     const pages = ctx.pages, nameText = M.displayName(b);
     tg.finalize(doc, pages);
 
-    if (T.missing) warnings.push('Some characters have no glyph in any available font and were left out of the PDF. Install a font that covers them on this device (in a browser that can use local fonts, the app then asks to read it), or write that text in another script.');
+    if (T.missing) warnings.push(PCV.ui.note('warn.pdf.missingGlyphs'));
 
     /* Metadata */
     const title = [nameText, b.label].filter(Boolean).join(' — ') || 'Resume';

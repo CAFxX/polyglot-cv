@@ -108,7 +108,7 @@
     let photo = null;
     if (b.image && s.showPhoto !== false) {
       try { const im = await loadImage(b.image); photo = im.type === 'png' ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes); }
-      catch (e) { warnings.push({ message: 'The photo could not be loaded (it must be a data URL or a CORS-enabled image URL).', path: 'basics.image' }); }
+      catch (e) { warnings.push(PCV.ui.note('warn.photo', null, { path: 'basics.image' })); }
     }
     const PH0 = [149.83, 180.0, 27.8, 66.47]; // photo box x0, x1, y0, y1
     const photoBox = () => { // after the name: the photo (a Figure), or the empty box with its instructions (artifacts)
@@ -256,15 +256,14 @@
     const motRest = mot ? mot.rest : [];
     if (hist.length || lics.length || motRest.length || reqRest.length) {
       // one warning per box, on the entry or field where the overflow starts
-      const extra = 'did not fit the official form and continue on an extra sheet. Consider shortening them.';
       const rowsNote = (list, what) => {
         if (!list.length) return;
         const at = list.find((r) => r.src);
-        warnings.push(Object.assign({ message: `履歴書: ${list.length} ${what} row(s)${at ? (at.text ? `, from “${at.text}” on,` : ', from this entry on,') : ''} ${extra}` }, at ? { path: at.src } : {}));
+        warnings.push(PCV.ui.note('warn.rirekisho.rows', { rows: list.length, box: what, from: at ? (at.text ? 'text' : 'entry') : 'none', text: (at && at.text) || '' }, at ? { path: at.src } : {}));
       };
       rowsNote(hist, '学歴・職歴'); rowsNote(lics, '免許・資格');
-      if (motRest.length) warnings.push({ message: `履歴書: the end of 志望の動機 ${extra.replace('continue', 'continues')}`, path: 'basics.application.' + (app.selfPR ? 'selfPR' : 'motivation') });
-      if (reqRest.length) warnings.push({ message: `履歴書: the end of 本人希望記入欄 ${extra.replace('continue', 'continues')}`, path: 'basics.application.requests' });
+      if (motRest.length) warnings.push(PCV.ui.note('warn.rirekisho.boxEnd', { box: '志望の動機' }, { path: 'basics.application.' + (app.selfPR ? 'selfPR' : 'motivation') }));
+      if (reqRest.length) warnings.push(PCV.ui.note('warn.rirekisho.boxEnd', { box: '本人希望記入欄' }, { path: 'basics.application.requests' }));
       const f = ctx.flow({ size: [PW, PH], top: mm(27.8), bottom: mm(24) });
       const RH = 9.08, HH = 7.62;
       // (each continues its table or text: the repeated header or label is an artifact)

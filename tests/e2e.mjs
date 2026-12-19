@@ -3237,6 +3237,234 @@ G('form-layout', async () => {
   }
 });
 
+G('i18n', async () => {
+  // The interface language (js/ui.js, js/i18n/): the pseudo-locales on every screen, dialog, menu and notice (en-XA:
+  // every message accented, longer and bracketed ⟦…⟧, so text that bypasses the catalog shows; ar-XB: right to left,
+  // mirrored), no sideways overflow on a 360 px phone; switching the language at once and keeping the choice.
+  const { devices } = createRequire(import.meta.url)('playwright');
+  const URL_ = 'file://' + (process.env.PCV_PAGE || join(root, 'index.html'));
+  const shots = join(out, 'i18n-shots'); mkdirSync(shots, { recursive: true });
+  const welcomed = () => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } };
+  /** Visible text and labels outside the catalog: [where, text]. A text node or attribute with Latin letters must carry
+   *  the pseudo-locale's brackets (a whole message, parameters inside); fragments of one message around a link or a name
+   *  have no Latin letters left (accented). The person's own text, names (translate="no"), names from Intl
+   *  (data-l10n="intl") and the CV itself (the preview, the web page, the formats' code) are not the interface's. */
+  const scan = () => window.__i18nScan();
+  const install = () => {
+    window.__i18nScan = () => {
+      const SKIP = '[translate="no"], [data-l10n="intl"], #page, #pdf-view, #format-code, .pcv-resume, datalist, script, style, noscript, [hidden], dialog:not([open])';
+      const shown = (el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.closest('details:not([open]) > :not(summary)'); };
+      const latin = (t) => /[A-Za-z]/.test(t) && !/[⟦⟧]/.test(t);
+      const bad = [];
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n; (n = w.nextNode());) {
+        const el = n.parentElement;
+        if (!el || !latin(n.nodeValue) || el.closest(SKIP) || el.closest('select') || !shown(el)) continue;
+        bad.push(['text', n.nodeValue.trim().slice(0, 80), el.tagName.toLowerCase() + (el.id ? '#' + el.id : el.className ? '.' + String(el.className).split(' ')[0] : '')]);
+      }
+      for (const sel of document.querySelectorAll('select')) { // the chosen option is what a closed select shows
+        const o = sel.selectedOptions[0];
+        if (o && latin(o.textContent) && !sel.closest(SKIP) && !o.closest(SKIP) && shown(sel)) bad.push(['option', o.textContent.slice(0, 80), '#' + sel.id]);
+      }
+      for (const el of document.querySelectorAll('[aria-label], [title], [placeholder]')) {
+        if (el.closest(SKIP) || !shown(el)) continue;
+        for (const a of ['aria-label', 'title', 'placeholder']) { const v = el.getAttribute(a); if (v && latin(v)) bad.push([a, v.slice(0, 80), el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')]); }
+      }
+      const vw = document.documentElement.clientWidth, wide = [];
+      for (const el of document.querySelectorAll('button, label, h1, h2, h3, p, summary, select, input, textarea, .menu-list, .export-panel, dialog[open], .notice, .toast, .field, li')) {
+        if (!shown(el) || el.closest('#pdf-view, #page, .pcv-resume, #format-code')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.right > vw + 1 || r.left < -1) wide.push(`${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''} ${Math.round(r.left)}…${Math.round(r.right)} “${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 40)}”`);
+      }
+      return { bad, wide, scroll: document.documentElement.scrollWidth, vw };
+    };
+  };
+  const report = { bad: new Map(), wide: new Map(), states: 0 };
+  const look = async (p, what) => {
+    const r = await p.evaluate(scan);
+    report.states++;
+    for (const b of r.bad) report.bad.set(b.join(' | '), what);
+    for (const x of r.wide) report.wide.set(x, what);
+    if (r.scroll > r.vw + 1) report.wide.set(`page ${r.scroll} px wide`, what);
+  };
+  const open = async (ctx, query = '') => {
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+    await p.goto(URL_ + query); await p.waitForFunction(() => window.PCV && window.PCV.app);
+    await p.evaluate(install);
+    return p;
+  };
+  const closeDialogs = (p) => p.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  /** Every screen of the app in one pseudo-locale on one device: [what, async action] in order. */
+  async function tour(lang, dev) {
+    const ctx = await browser.newContext(dev === 'mobile' ? { ...devices['Pixel 5'], viewport: { width: 360, height: 740 } } : { viewport: { width: 1280, height: 900 } });
+    await serveFonts(ctx);
+    await ctx.addInitScript(welcomed);
+    const p = await open(ctx, '?ui-lang=' + lang);
+    const L = await p.evaluate(() => [window.PCV.ui.lang, document.documentElement.lang, document.documentElement.dir]);
+    check(L[0] === lang && L[1] === lang && L[2] === (lang === 'ar-XB' ? 'rtl' : 'ltr'), `${lang} ${dev}: ?ui-lang= sets the interface language, <html lang> and dir: ${L.join(' ')}`);
+    const edit = async () => { if (dev === 'mobile') await p.click('.pane-switch [data-pane="edit"]'); };
+    const prev = async () => { if (dev === 'mobile') await p.click('.pane-switch [data-pane="preview"]'); };
+    const expand = () => p.evaluate(() => { document.querySelectorAll('#editor details').forEach((d) => { d.open = true; }); document.querySelectorAll('#editor button.tip[aria-expanded="false"]').forEach((b) => b.click()); });
+    // the master with every field
+    await p.evaluate(() => { window.PCV.app.doc = window.PCV.cvs.migrate(window.PCV.model.sample('all')); window.PCV.app.switchTo(null); });
+    await expand(); await look(p, 'master, every group open');
+    await p.screenshot({ path: join(shots, `${lang}-${dev}-master.png`), fullPage: false });
+    // a CV in another language, with a tailored field the master changed since, a translation to do and new entries
+    await p.evaluate(() => {
+      const { PCV } = window, a = PCV.app, C = PCV.cvs, d = a.doc;
+      const id = C.createCV(d, { layout: 'de-lebenslauf', locale: 'fr', applyingTo: 'Example Co' });
+      C.setOverride(d, id, 'basics.label', 'Tailored headline');
+      d.basics.label = 'Changed in the master';
+      C.addEntry(d, 'work', { position: 'New role', name: 'Example Ltd' });
+      a.switchTo(id); a.refresh();
+    });
+    await expand(); await look(p, 'a CV: tailored, stale, translation, new entries');
+    await p.screenshot({ path: join(shots, `${lang}-${dev}-cv.png`), fullPage: false });
+    // menus, the Export panel, the Formats tab with the notes
+    for (const [what, sel] of [['CV switcher menu', '#switcher-btn'], ['⋯ menu', '#more-btn']]) {
+      await p.click(sel); await look(p, what);
+      if (what === '⋯ menu') await p.screenshot({ path: join(shots, `${lang}-${dev}-menu.png`) });
+      await p.keyboard.press('Escape');
+    }
+    await p.click('#export-btn'); await p.click('#export-data-btn'); await look(p, 'Export panel');
+    await p.screenshot({ path: join(shots, `${lang}-${dev}-export.png`) });
+    await p.keyboard.press('Escape');
+    await prev();
+    await p.click('#tab-btn-formats'); await p.waitForFunction(() => document.querySelector('#format-valid').dataset.state !== 'pending', null, { timeout: 30000 }).catch(() => {});
+    await p.evaluate(() => { const d = document.querySelector('#warnings details'); if (d) d.open = true; });
+    await look(p, 'Formats tab and notes');
+    await p.click('#tab-btn-preview');
+    await p.waitForFunction(() => /\d/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 90000 }).catch(() => {});
+    await look(p, 'Preview');
+    await p.screenshot({ path: join(shots, `${lang}-${dev}-preview.png`) });
+    await edit();
+    // dialogs: from the menus, each opened, read and closed
+    const dialogs = [['New CV', '#switcher-btn', 'New CV'], ['Rename', '#switcher-btn', 'rename'], ['Delete', '#switcher-btn', 'delete'], ['Samples', '#more-btn', 'samples'],
+      ['Source', '#more-btn', 'source'], ['Language', '#more-btn', 'language'], ['About', '#more-btn', 'about']];
+    for (const [what, btn, which] of dialogs) {
+      await p.click(btn);
+      await p.evaluate((which) => {
+        const items = [...document.querySelectorAll('[role=menuitem]')].filter((x) => x.offsetParent);
+        const pick = { 'New CV': 0, rename: 2, delete: 3, samples: 2, source: 3, language: 4, about: 5 }[which];
+        (which === 'New CV' ? items[0] : items[pick]).click();
+      }, which);
+      await p.waitForSelector('dialog[open]');
+      await look(p, what + ' dialog');
+      if (what === 'Language') await p.screenshot({ path: join(shots, `${lang}-${dev}-language.png`) });
+      await closeDialogs(p);
+    }
+    // a backup's toast, the import question, the "replace everything" question
+    await p.click('#more-btn'); await p.evaluate(() => [...document.querySelectorAll('#more-menu [role=menuitem]')][1].click());
+    await p.waitForSelector('.toast'); await look(p, 'toast');
+    await p.setInputFiles('#import-input', { name: 'resume.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ basics: { name: 'Imported Person' } })) });
+    await p.waitForSelector('dialog[open]'); await look(p, 'import question'); await closeDialogs(p);
+    await p.click('#more-btn'); await p.evaluate(() => [...document.querySelectorAll('#more-menu [role=menuitem]')][2].click());
+    await p.waitForSelector('dialog[open]'); await p.click('dialog[open] button[value="en"]');
+    await p.waitForSelector('dialog[open]'); await look(p, 'replace everything question'); await closeDialogs(p);
+    // another tab saved while this one has edits: the conflict notice
+    await p.evaluate(() => { const a = window.PCV.app; a.doc.basics.summary = 'Edited here'; });
+    await p.fill('#f-basics-label', 'Edited here').catch(() => {});
+    await p.evaluate(() => { const C = window.PCV.cvs, d = JSON.parse(JSON.stringify(window.PCV.app.doc)); d.basics.name = 'Other tab'; C.save(d, undefined, { rev: 999, by: 'other', at: Date.now() }); window.dispatchEvent(new StorageEvent('storage', { key: C.STORAGE_KEY, storageArea: localStorage })); });
+    await p.waitForSelector('#storage-conflict', { timeout: 5000 }).catch(() => {});
+    await look(p, 'conflict notice');
+    await p.screenshot({ path: join(shots, `${lang}-${dev}-notice.png`) });
+    await ctx.close();
+    // a link for a layout while CVs are stored; the welcome; a local file's empty storage
+    {
+      const c2 = await browser.newContext(dev === 'mobile' ? { ...devices['Pixel 5'], viewport: { width: 360, height: 740 } } : { viewport: { width: 1280, height: 900 } });
+      await serveFonts(c2);
+      const w = await open(c2, '?ui-lang=' + lang);
+      await w.waitForSelector('#welcome[open]'); await look(w, 'welcome');
+      for (let i = 0; i < 2; i++) { await w.click('#welcome-next'); await look(w, 'welcome step ' + (i + 2)); }
+      await w.click('#welcome dialog button[value="sample"], #welcome button[value="sample"]');
+      await w.evaluate(() => window.PCV.app.switchTo(null));
+      await w.waitForTimeout(600);
+      const l2 = await open(c2, '?ui-lang=' + lang + '&layout=de-lebenslauf');
+      await l2.waitForSelector('#layout-offer'); await look(l2, 'layout link notice');
+      await c2.close();
+      const c3 = await browser.newContext({ viewport: dev === 'mobile' ? { width: 360, height: 740 } : { width: 1280, height: 900 } });
+      await c3.addInitScript(() => { try { sessionStorage.setItem('polyglotcv:had', '1'); localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+      const b3 = await open(c3, '?ui-lang=' + lang);
+      await b3.waitForSelector('#storage-blank', { timeout: 5000 }).catch(() => {});
+      await look(b3, 'empty storage notice (file://)');
+      await c3.close();
+    }
+  }
+  for (const lang of ['en-XA', 'ar-XB']) for (const dev of ['desktop', 'mobile']) {
+    report.bad.clear(); report.wide.clear(); report.states = 0;
+    try { await tour(lang, dev); } catch (e) { check(false, `${lang} ${dev}: the tour of every screen ran: ${e.stack || e}`); }
+    const bad = [...report.bad].map(([k, v]) => `${v}: ${k}`), wide = [...report.wide].map(([k, v]) => `${v}: ${k}`);
+    check(report.states >= 20 && !bad.length, `${lang} ${dev}: every visible text, label and placeholder of ${report.states} screens comes from the catalog` + (bad.length ? ` — ${bad.length} not: ` + bad.slice(0, 12).join(' ‖ ') : ''));
+    check(!wide.length, `${lang} ${dev}: nothing sticks out sideways (${dev === 'mobile' ? '360' : '1280'} px)` + (wide.length ? ` — ${wide.length}: ` + wide.slice(0, 10).join(' ‖ ') : ''));
+  }
+  // ar-XB: the layout is mirrored
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(welcomed);
+    const p = await open(ctx, '?ui-lang=ar-XB');
+    const m = await p.evaluate(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      const label = document.querySelector('#editor .field label'), field = label.closest('.field');
+      return { brand: r('.brand').left, exp: r('#export-btn').left, side: r('section.side').left, prev: r('section.preview').left,
+        label: field.getBoundingClientRect().right - label.getBoundingClientRect().right, dir: getComputedStyle(document.body).direction };
+    });
+    check(m.dir === 'rtl' && m.brand > m.exp && m.side > m.prev && m.label < 40, `ar-XB: mirrored — the brand right of Export, the form right of the preview, labels from the right (${JSON.stringify(m)})`);
+    await ctx.close();
+  }
+  // Switching the language: at once (no reload), kept in this browser, automatic again on request; detected from the
+  // browser's languages. A stand-in German catalog with a few messages (the rest falls back to English).
+  {
+    const fake = () => {
+      let pcv;
+      Object.defineProperty(window, 'PCV', { configurable: true, get() { return pcv; }, set(v) {
+        if (v === pcv) return;
+        pcv = v; let ui = v.ui;
+        if (!ui) Object.defineProperty(v, 'ui', { configurable: true, enumerable: true, get() { return ui; }, set(u) {
+          ui = u; u.messages.de = { 'export.button': { msg: 'Exportieren' }, 'more.language': { msg: 'Sprache' }, 'lang.title': { msg: 'Sprache' }, 'cv.master': { msg: 'Master-Lebenslauf' } };
+        } });
+      } });
+    };
+    const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(fake); await ctx.addInitScript(welcomed);
+    const p = await open(ctx);
+    const st = () => p.evaluate(() => ({ lang: window.PCV.ui.lang, source: window.PCV.ui.source, html: document.documentElement.lang, btn: document.querySelector('#export-btn').textContent.trim(), stored: localStorage.getItem('polyglotcv:ui-lang'), mark: window.__mark || 0, title: document.querySelector('#switcher-title').textContent }));
+    let s = await st();
+    check(s.lang === 'en' && s.source === 'browser', `an English browser gets the English interface (${s.lang}, ${s.source})`);
+    await p.evaluate(() => { window.__mark = 1; });
+    await p.click('#more-btn'); await p.click('#more-language');
+    await p.waitForSelector('#ui-language[open]');
+    const opts = await p.evaluate(() => [...document.querySelectorAll('#ui-language .ask-actions button')].map((b) => [b.value, b.textContent, b.lang || '']));
+    check(opts.some(([v, t, l]) => v === 'de' && t === 'Deutsch' && l === 'de') && opts.some(([v, t]) => v === 'en' && t === 'English') && opts[0][0] === 'auto' && !opts.some(([v]) => /-X[AB]$/.test(v)),
+      'the Language menu offers Automatic and each language by its own name (no pseudo-locales): ' + opts.map((o) => o[1]).join(', '));
+    await p.click('#ui-language button[value="de"]');
+    await p.waitForFunction(() => document.documentElement.lang === 'de', null, { timeout: 5000 }).catch(() => {});
+    s = await st();
+    check(s.lang === 'de' && s.html === 'de' && s.btn.startsWith('Exportieren') && s.title === 'Master-Lebenslauf' && s.mark === 1 && s.stored === 'de', `choosing Deutsch applies at once, without a reload, and is kept (${JSON.stringify(s)})`);
+    await p.reload(); await p.waitForFunction(() => window.PCV && window.PCV.app);
+    s = await st();
+    check(s.lang === 'de' && s.source === 'stored' && s.btn.startsWith('Exportieren'), `after a reload the interface is still German (${s.source})`);
+    await p.click('#more-btn'); await p.click('#more-language'); await p.waitForSelector('#ui-language[open]');
+    await p.click('#ui-language button[value="auto"]');
+    await p.waitForFunction(() => document.documentElement.lang === 'en', null, { timeout: 5000 }).catch(() => {});
+    s = await st();
+    check(s.lang === 'en' && s.stored === null && s.btn.startsWith('Export'), `Automatic forgets the choice and follows the browser again (${s.lang})`);
+    await ctx.close();
+    const de = await browser.newContext({ locale: 'de-AT', viewport: { width: 1280, height: 900 } });
+    await de.addInitScript(fake); await de.addInitScript(welcomed);
+    const q = await open(de);
+    const d2 = await q.evaluate(() => [window.PCV.ui.lang, window.PCV.ui.source, document.documentElement.lang]);
+    check(d2[0] === 'de' && d2[1] === 'browser' && d2[2] === 'de', 'a browser set to de-AT gets the German interface, detected: ' + d2.join(' '));
+    const q2 = await open(de, '?ui-lang=en');
+    const d3 = await q2.evaluate(() => [window.PCV.ui.lang, window.PCV.ui.source, localStorage.getItem('polyglotcv:ui-lang')]);
+    check(d3[0] === 'en' && d3[1] === 'url' && d3[2] === null, '?ui-lang=en shows English for that load only, nothing stored: ' + d3.join(' '));
+    await de.close();
+  }
+  // the screenshots for review
+  for (const f of ['en-XA-desktop-cv', 'en-XA-mobile-master', 'ar-XB-desktop-cv', 'ar-XB-mobile-master']) check(existsSync(join(shots, f + '.png')), `screenshot ${f}.png written (${shots})`);
+});
+
 // Reference validators, over the files the groups run by this process made (each group adds its own to the lists).
 // PDF/A-3a + PDF/UA-1: PDFA_CHECK=/path/to/checker, called with the PDF paths, all in one call (veraPDF starts a JVM: a
 // call per file costs seconds each), exit 0 = every file compliant with both, e.g. tests/validators/pdfa-check.sh. When
@@ -3276,8 +3504,8 @@ const validatedEnough = (n, fail) => {
 // ones first and to balance --shard).
 const EST = { 'ui': 192, 'docx-read': 160, 'markdown': 105, 'docx-1': 80, 'pdf-extract': 75, 'share': 69, 'docx-3': 66, 'import-misc': 62, 'storage': 60,
   'layouts': 50, 'docx-4': 48, 'samples': 47, 'docx-2': 39, 'pdf-text': 39, 'tel': 37, 'a11y': 29, 'samples-ui': 30,
-  'phones': 13, 'layout-link': 15, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
-const TASK_EST = { parity: 93, unit: 16 };
+  'phones': 13, 'layout-link': 15, 'i18n': 60, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
+const TASK_EST = { parity: 93, unit: 16, i18n: 4 };
 // A --jobs task running longer than this is stopped and fails: 3× the longest seen on the CI runner (ui, 339 s).
 const TASK_TIMEOUT = +process.env.E2E_TASK_TIMEOUT || 3 * 340;
 // The groups whose behaviour depends on how the app is built (index.html + js/ + css/ files, or the single file with

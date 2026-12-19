@@ -133,14 +133,14 @@
     f.note({ x0, x1 }, st('sans', 6.8, MUTED), 40);
     const n = ctx.pages.length, name = M.displayName(b);
     tag.pagination(() => ctx.pages.forEach((pg, i) => ctx.textBox(pg, `${name ? name + ' — ' : ''}${T_.page} ${i + 1} ${T_.of} ${n}`, { x0, x1, top: 31 }, { style: st('sans', 8, MUTED), align: 'end' })));
-    if (n > 2) warnings.push(`US federal resume: ${n} pages. Federal resumes are limited to 2 pages (OPM, from 27 September 2025), and USAJOBS rejects longer ones. Shorten the content; this layout does not shrink text below 10 pt.`);
+    if (n > 2) warnings.push(PCV.ui.note('warn.usFederal.pages', { pages: n }));
   }
 
   /** What the form cannot show of this resume, each on the field it comes from (see PCV.model.entryPath). */
   function warnings(m) {
     const w = [];
     (m.work || []).forEach((j, i) => {
-      if (j && j.name && (j.hoursPerWeek == null || j.hoursPerWeek === '')) w.push({ message: `US federal resume: give the hours per week for “${j.position || j.name}” (USAJOBS asks for them for every job).`, path: PCV.model.entryPath('work', j, i) + '.hoursPerWeek' });
+      if (j && j.name && (j.hoursPerWeek == null || j.hoursPerWeek === '')) w.push(PCV.ui.note('warn.usFederal.hours', { job: j.position || j.name }, { path: PCV.model.entryPath('work', j, i) + '.hoursPerWeek' }));
     });
     return w;
   }

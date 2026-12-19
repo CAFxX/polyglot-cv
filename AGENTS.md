@@ -14,6 +14,10 @@ into `dist/polyglot-cv.html`.
   optional extensions, documented in its header) and samples; `js/fields.js` the field registry (every form field: group, scope, layouts that print it, translatable, sensitive, placeholder and hint); `js/cvs.js` the document model (master CV + derived
   CVs in `meta.polyglotcv.cvs`, internal ids, tailoring: overrides/staleness/show/order/new-item review, `materialize` → plain JSON Resume, import migration, backup); `js/names.js` the family-name choices of a name (grapheme-aware splits, never guessed) and their application; `js/i18n.js` section labels; `js/codes.js` ISO codes,
   phones (libphonenumber), CEFR.
+- `js/ui.js` the interface's language (`PCV.ui.t(key, params)`: ICU-style placeholders, plural, select, Intl numbers and
+  dates; the language from `?ui-lang=`, the stored choice, the entry page's preset or the browser; pseudo-locales `en-XA`,
+  `ar-XB`) and `js/i18n/ui-<lang>.js` its catalogs (`ui-en.js` the source: `{ key: { msg, note } }`); see README.md,
+  *Languages of the interface*.
 - `js/formats/<id>.js` one file per format: `PCV.formats[id] = { id, label, filename, pdfName?, mime, export(model),
   import(text, json), detect(text, json), warnings?(model) }`. Import-only formats set `importOnly: true`. Warnings are
   `{ message, path? }`: `path` names the field the data came from (`PCV.model.entryPath`), so the form shows it there.
@@ -36,6 +40,12 @@ into `dist/polyglot-cv.html`.
 - `js/editor.js` the form, `js/app.js` the shell (also saving: `C.save` with a save stamp `{ rev, by, at }` in the stored document, written 400 ms after an edit and at once on `pagehide` / hidden; a `storage` event or a changed stamp means another tab saved — shown when this tab has nothing unsaved, else a notice asks; the stamp is read again on focus, on showing and before every save; "Keep mine" writes only over the save it was offered against; from `file://`, the empty-storage notices (such a load saves nothing; leaving with edits asks; only "Start fresh here" ends that state; every replacement of the document goes through `setDoc`, which drops the Undo of "Load the other tab's version") and the backup hint), `js/preview.js` the Preview (the PDF drawn by PDF.js on canvases; PDF.js vendored in `js/vendor/pdfjs/`, inlined by the single-file build, loaded on first use), `js/agent.js` WebMCP tools (15; reads and exports act on the open CV, `set_model`/`apply_patch`/`import_resume` on the master; keep `agents/webmcp.md` in step), `js/validate.js` validators. `schemas/polyglot-cv.schema.json` describes the master document and a CV export; `tests/validators/schema-check.py` checks files against it.
 
 ## Rules
+- Every word the interface shows comes from `js/i18n/ui-en.js` through `PCV.ui.t` (or `data-i18n` / `data-i18n-attr` in
+  `index.html`), with a translator's `note`; never a string literal in DOM code, CSS `content` or an `aria-label`. Warnings
+  and notices are `PCV.ui.note(key, params, { path })` (English `message` for agents and files, shown with `PCV.ui.text`);
+  errors a person reads are `PCV.ui.error`. The person's text and proper names in the page are `translate="no"`. Words
+  printed in a CV are not the interface's (`js/i18n.js`, the layouts). CSS uses logical properties only. `tests/i18n.mjs`
+  and the e2e group `i18n` (pseudo-locales) enforce it.
 - Never encode falsehoods about people: never split or reorder a name in code (only explicit `givenName` /
   `familyName` given by the person); every field optional; addresses free-form; dates may be partial; no gender
   binary; no required birth date, photo, nationality or phone country.
@@ -67,7 +77,7 @@ into `dist/polyglot-cv.html`.
   `tests/pdf-text.mjs` reads the content stream without tags, as résumé parsers do, and in tag order.
 
 ## Tests
-Unit tests (pure data-layer modules, no fonts, offline): `node tests/unit.mjs`. Add cases with `test(name, fn)`; `fn` runs in the page with `PCV`, `assert`, `eq`.
+Unit tests (pure data-layer modules, no fonts, offline): `node tests/unit.mjs`. The interface's catalogs and formatter: `node tests/i18n.mjs`. Add cases with `test(name, fn)`; `fn` runs in the page with `PCV`, `assert`, `eq`.
 
 End-to-end:
 ```bash

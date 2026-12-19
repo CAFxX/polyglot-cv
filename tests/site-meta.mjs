@@ -13,7 +13,7 @@ import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strings, syncSources, pageText, proofData, staticPaths, pageAt, formPage, layoutHref, cjkFontPath, ogImageFile, CJK_LANGS, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, FORM_PAGES, PAGES } from '../tools/site-pages.mjs';
+import { strings, syncSources, pageText, proofData, staticPaths, pageAt, formPage, layoutHref, cjkFontPath, ogImageFile, appLangs, alternates, pagePath, uiFor, CJK_LANGS, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, FORM_PAGES, PAGES, PSEUDO_LANGS } from '../tools/site-pages.mjs';
 import { loadConfig, checkSite } from '../tools/cf-rules.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -39,9 +39,13 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   const origin = new URL(locs[0]).origin;
   const pages = locs.filter((l) => /(?:\/|\.html?)$/.test(new URL(l).pathname));
-  const want = ['/', ...staticPaths().map(([, , u]) => u)];
+  const entries = appLangs().map((l) => pagePath(l, 'app'));
+  const want = [...entries, ...staticPaths().map(([, , u]) => u)];
   d(want.length === pages.length && want.every((p) => pages.includes(origin + p)), `the sitemap lists the HTML pages ${want.join(' ')} (${pages.length} HTML pages)`);
-  let cf = null; try { cf = checkSite(loadConfig(), dir); } catch (e) { d(false, 'tools/cf-rules.json: ' + e.message); }
+  // (a test build's pseudo-locale entry pages are not in the zone's rules: tools/cf-rules.json lists the deployed pages)
+  const cfg = loadConfig(), pseudo = entries.filter((u) => PSEUDO_LANGS.some((l) => u === pagePath(l, 'app')));
+  cfg.pages = cfg.pages.concat(pseudo.filter((u) => !cfg.pages.includes(u)));
+  let cf = null; try { cf = checkSite(cfg, dir); } catch (e) { d(false, 'tools/cf-rules.json: ' + e.message); }
   if (cf) d(true, `tools/cf-rules.json negotiates exactly the sitemap's ${cf.length} HTML pages, each with its <page>index.md`);
   const s = strings(DEFAULT_LANG);
   const snippet = token ? `<!-- Cloudflare Web Analytics --><script type='module' src='${BEACON_SRC}' data-cf-beacon='{"token": "${token}"}'></script><!-- End Cloudflare Web Analytics -->` : null;
@@ -56,17 +60,23 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
     const desc = want('description', metaN(head, 'description'));
     want('html lang', attr(html, /^<!DOCTYPE html>\s*<html lang="([^"]+)"/i), (v) => v === at.lang);
     want('canonical', attr(head, /<link rel="canonical" href="([^"]*)">/), (v) => v === loc);
-    // each page exists in one language: hreflang names it and x-default is itself, and nothing else
+    // hreflang: every language the page exists in, itself among them, and x-default (the English page, or the page
+    // itself when it exists in one language only), nothing else; the sitemap lists the same
+    const alts = alternates(at.page);
     want(`hreflang ${at.lang}`, attr(head, new RegExp(`<link rel="alternate" hreflang="${at.lang}" href="([^"]*)">`)), (v) => v === loc);
-    want('hreflang x-default', attr(head, /<link rel="alternate" hreflang="x-default" href="([^"]*)">/), (v) => v === loc);
-    want('hreflang count', (head.match(/ hreflang="/g) || []).length, (v) => v === 2);
+    for (const [l, u] of alts) want(`hreflang ${l}`, attr(head, new RegExp(`<link rel="alternate" hreflang="${l}" href="([^"]*)">`)), (v) => v === origin + u);
+    want('hreflang count', (head.match(/ hreflang="/g) || []).length, (v) => v === alts.length);
+    const inMap = new RegExp(`<url><loc>${loc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</loc>((?:\\s*<xhtml:link [^>]*/>)*)\\s*</url>`).exec(xml);
+    const mapAlts = inMap ? [...inMap[1].matchAll(/<xhtml:link rel="alternate" hreflang="([^"]+)" href="([^"]+)"\/>/g)].map((m) => m[1] + ' ' + m[2]) : null;
+    want('sitemap alternates', mapAlts && mapAlts.join(), (v) => v === alts.map(([l, u]) => l + ' ' + origin + u).join());
+    want('og:locale:alternate', [...head.matchAll(/<meta property="og:locale:alternate" content="([^"]*)">/g)].map((m) => m[1]).join(), (v) => v === alts.filter(([l]) => l !== 'x-default' && l !== at.lang).map(([l]) => strings(l).locale).join());
     want('og:locale', metaP(head, 'og:locale'), (v) => v === ls.locale);
     want('og:title', metaP(head, 'og:title')); want('og:description', metaP(head, 'og:description'), (v) => v === desc);
     want('og:url', metaP(head, 'og:url'), (v) => v === loc); want('og:type', metaP(head, 'og:type'), (v) => v === 'website');
     want('og:site_name', metaP(head, 'og:site_name'), (v) => v === s.name); want('og:locale', metaP(head, 'og:locale'), (v) => /^[a-z]{2,3}_[A-Z]{2}$/.test(v || ''));
     const img = want('og:image', metaP(head, 'og:image'), (v) => !!v && v.startsWith(origin + '/') && v.endsWith('.png'));
     want('og:image:width', metaP(head, 'og:image:width'), (v) => v === '1200'); want('og:image:height', metaP(head, 'og:image:height'), (v) => v === '630');
-    const altWant = at.page === 'app' ? s.ogImageAlt : ls.pages[at.page].ogImageAlt || ls.ogImageAlt;
+    const altWant = at.page === 'app' ? ls.ogImageAlt : ls.pages[at.page].ogImageAlt || ls.ogImageAlt;
     want('og:image:alt', metaP(head, 'og:image:alt'), (v) => v === altWant && v.length > 30);
     want('twitter:card', metaN(head, 'twitter:card'), (v) => v === 'summary_large_image');
     want('twitter:title', metaN(head, 'twitter:title')); want('twitter:description', metaN(head, 'twitter:description'), (v) => v === desc);
@@ -79,6 +89,29 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
     const n = html.split('static.cloudflareinsights.com').length - 1;
     d(token ? n === 1 && html.includes(snippet) && html.indexOf(snippet) < html.indexOf('</head>') : n === 0, `${path}: ${token ? 'carries the Cloudflare Web Analytics snippet once, in the head' : 'no analytics (no token)'}`);
   }
+  // the app's entry pages in the other languages of its interface: the same app, preset to that language, with its own
+  // manifest, title, description and JSON-LD; its static text in that language (as the app writes it at run time)
+  for (const lang of appLangs().filter((l) => l !== DEFAULT_LANG)) {
+    const u = pagePath(lang, 'app'), ls = strings(lang), f = fileOf(dir, u), ui = uiFor(lang);
+    if (!existsSync(f)) { d(false, `${u}: no entry page`); continue; }
+    const html = readFileSync(f, 'utf8'), head = html.slice(0, html.indexOf('</head>'));
+    const tag = /^<!DOCTYPE html>\s*(<html [^>]*>)/.exec(html), at = (n) => tag && attr(tag[1], new RegExp(` ${n}="([^"]*)"`));
+    d(at('lang') === lang && at('dir') === ls.dir && at('data-ui-lang') === lang && at('data-manifest') === u + 'manifest.webmanifest' && head.includes('<base href="/">'),
+      `${u}: <html lang="${lang}" dir="${ls.dir}" data-ui-lang>, its own manifest, <base href="/"> (${tag && tag[1]})`);
+    const texts = ['welcome.title', 'export.button', 'tabs.preview', 'welcome.step1.text'].map((k) => [k, ui.t(k)]);
+    d(texts.every(([k, v]) => html.includes(`data-i18n="${k}">${v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}<`)), `${u}: the static text is written in ${lang} (${texts.map(([, v]) => v).join(' | ').slice(0, 120)})`);
+    let ld = null; try { ld = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/.exec(head)[1]); } catch (e) { /* below */ }
+    d(ld && ld.inLanguage === lang && ld.url === origin + u && ld.description === ls.description && ld.name === ls.name, `${u}: JSON-LD in ${lang} with its own URL`);
+    let man = null; try { man = JSON.parse(readFileSync(join(dir, u, 'manifest.webmanifest'), 'utf8')); } catch (e) { /* below */ }
+    d(man && man.lang === lang && man.dir === ls.dir && man.start_url === u && man.id === u && man.scope === '/' && man.description === ls.description && man.name === ls.name && man.icons.every((i) => existsSync(join(dir, i.src))) && man.share_target.action === u + 'share-target',
+      `${u}manifest.webmanifest: lang, dir, start_url, id, description in ${lang}; icons resolve`);
+    d(readFileSync(join(dir, u, 'index.md'), 'utf8').includes(`This page (${origin}${u}) is the same app`), `${u}index.md: the agents' description (English) names this entry page`);
+  }
+  const rootMan = JSON.parse(readFileSync(join(dir, 'manifest.webmanifest'), 'utf8'));
+  d(rootMan.lang === 'en' && rootMan.dir === 'ltr', 'manifest.webmanifest names its language and direction (en, ltr)');
+  const sw = readFileSync(join(dir, 'sw.js'), 'utf8'), swEntries = /const ENTRIES = (\[[^\]]*\]);/.exec(sw);
+  d(!/const BUILD = 'BUILD_ID'/.test(sw) && /const BUILD = '[0-9a-f]{16}'/.test(sw), 'sw.js: each build has its own cache name (the build id written in)');
+  d(swEntries && JSON.stringify(JSON.parse(swEntries[1]).sort()) === JSON.stringify(appLangs().map((l) => '.' + pagePath(l, 'app').replace(/^\/$/, '/')).map((x) => (x === './' ? './' : x)).sort()), `sw.js knows every entry page: ${swEntries && swEntries[1]}`);
   // the images: on the site, 1200×630 PNGs, small; one shared by the app and the site's own pages, one per form page
   for (const [u, used] of images) {
     const f = join(dir, new URL(u).pathname), b = existsSync(f) ? readFileSync(f) : null;
@@ -272,6 +305,49 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
         `fonts requested: none by the ${latin.length} pages in other languages; by the Japanese and Korean pages only the site's own Noto Sans JP / KR (${cjk.length} requests here)` + (bad.length ? ' — unexpected: ' + bad.map((x) => x.page + ' → ' + x.url).join(', ') : ''));
       await ctx.close();
     }
+    // 4. The app's entry pages in other languages (none deployed yet; a test build adds the pseudo-locales): each opens
+    //    in its language and direction, installable with its own manifest; offline, a visited one opens in its language,
+    //    and a page of a language whose entry page was never visited does not fall back to another language's app
+    const others = appLangs().filter((l) => l !== DEFAULT_LANG);
+    if (others.length) {
+      const ctx = await browser.newContext();
+      await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+      await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
+      const p = await ctx.newPage(), errs = [];
+      p.on('pageerror', (e) => errs.push(e.message));
+      const up = () => p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 }).then(() => true, () => false);
+      await p.goto(origin + '/'); await up(); await p.evaluate(() => navigator.serviceWorker.ready);
+      const [first, ...rest] = others;
+      for (const lang of others) {
+        const u = pagePath(lang, 'app');
+        await p.goto(origin + u); const ok = await up();
+        const r = ok && await p.evaluate(() => ({ lang: window.PCV.ui.lang, source: window.PCV.ui.source, html: document.documentElement.lang, dir: document.documentElement.dir, welcome: document.querySelector('#welcome-title').textContent,
+          manifest: (document.querySelector('link[rel=manifest]') || {}).href || '', footer: !!document.querySelector('footer.site-foot a[href="/privacy/"]'), controlled: !!navigator.serviceWorker.controller }));
+        const ui = uiFor(lang);
+        d(r && r.lang === lang && r.source === 'page' && r.html === lang && r.dir === ui.dirOf(lang) && r.welcome === ui.t('welcome.title') && r.manifest === origin + u + 'manifest.webmanifest' && r.footer,
+          `${u} opens the app in ${lang} (${r && r.source}, dir ${r && r.dir}), with its manifest and the site's footer`);
+        if (lang === first) {
+          const cdp = await ctx.newCDPSession(p);
+          const man = await cdp.send('Page.getAppManifest'), inst = await cdp.send('Page.getInstallabilityErrors');
+          d(man.errors.length === 0 && !inst.installabilityErrors.some((x) => /manifest/i.test(x.errorId)), `${u}: its manifest is valid for installing (${JSON.stringify(inst.installabilityErrors.map((x) => x.errorId))})`);
+        }
+      }
+      await ctx.setOffline(true);
+      const u1 = pagePath(first, 'app');
+      await p.goto(origin + u1).catch(() => {});
+      const off = (await up()) && await p.evaluate(() => [window.PCV.ui.lang, document.documentElement.lang]);
+      d(off && off[0] === first && off[1] === first, `offline, ${u1} (visited) still opens in ${first}: ${off}`);
+      if (rest.length) {
+        // its own page never visited and not cached: no other language's app in its place
+        await ctx.clearCookies();
+        await p.evaluate((u) => caches.keys().then((ks) => Promise.all(ks.map((k) => caches.open(k).then((c) => c.delete(u)))), u), origin + pagePath(rest[0], 'app'));
+        const res = await p.goto(origin + pagePath(rest[0], 'app') + '?x=1').then((x) => (x ? x.status() : 0), () => 'error');
+        const shown = await p.evaluate(() => (window.PCV && window.PCV.ui ? window.PCV.ui.lang : null)).catch(() => null);
+        d(shown === null || shown === rest[0], `offline, an uncached ${pagePath(rest[0], 'app')} is not answered with another language's app (${res}, ${shown})`);
+      }
+      d(!errs.length, 'the entry pages run without page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
+      await ctx.close();
+    }
   } finally {
     if (!given) await browser.close();
     server.close();
@@ -292,13 +368,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   const token = expectedToken();
   report([[/^[0-9a-f]{32}$/.test(token), 'tools/build-site.mjs has a Cloudflare Web Analytics token']]);
-  for (const [name, t] of [['on', token], ['off', '']]) {
-    console.log(`# site built with ${t ? 'the analytics token' : "CFWA_TOKEN=''"} (no font mirror): ${join(outDir, name)}`);
+  // the second build also has entry pages in the pseudo-locales (PCV_TEST_APP_LANGS), standing in for the languages the
+  // interface will have: the cluster of entry pages, their tags, manifests, sitemap entries and offline behaviour
+  for (const [name, t, extra] of [['on', token, ''], ['off', '', 'en-XA,ar-XB']]) {
+    console.log(`# site built with ${t ? 'the analytics token' : "CFWA_TOKEN=''"}${extra ? ' and entry pages in ' + extra : ''} (no font mirror): ${join(outDir, name)}`);
+    process.env.PCV_TEST_APP_LANGS = extra;
     const r = spawnSync(process.execPath, [join(root, 'tools', 'build-site.mjs'), 'polyglotcv.atarimae.dev', '--out', join(outDir, name), '--no-fonts'], { cwd: root, env: { ...process.env, CFWA_TOKEN: t }, encoding: 'utf8' });
     if (r.status) { console.log(r.stdout + r.stderr); report([[false, 'tools/build-site.mjs failed']]); continue; }
     report(checkPages(join(outDir, name), { token: t }));
     report(await checkBrowser(join(outDir, name), { token: t }));
+    if (extra) report([[appLangs().length === 3, `the test build has entry pages in ${appLangs().join(', ')}`]]);
   }
+  delete process.env.PCV_TEST_APP_LANGS;
   const dist = readFileSync(join(root, 'dist', 'polyglot-cv.html'), 'utf8'), src = readFileSync(join(root, 'index.html'), 'utf8');
   report([[!dist.includes('cloudflareinsights') && !src.includes('cloudflareinsights'), 'neither index.html (file://) nor dist/polyglot-cv.html loads analytics']]);
   console.log(failed ? `${failed} FAILED` : 'ALL PASSED');

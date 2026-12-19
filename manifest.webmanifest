@@ -2,6 +2,8 @@
   "id": "./",
   "name": "Polyglot CV",
   "short_name": "Polyglot CV",
+  "lang": "en",
+  "dir": "ltr",
   "description": "Write your CV once. Get PDFs that applicant-tracking software reads cleanly, proper national forms and every tailored copy. Free, no account, in your browser.",
   "start_url": "./",
   "scope": "./",

@@ -227,7 +227,7 @@
   /** What the import leaves out and why, for the person to read (one sentence each). */
   function notices(files) {
     const out = [];
-    if (find(files, 'Organizations.csv').length) out.push('Organizations were not imported: JSON Resume has no section for memberships.');
+    if (find(files, 'Organizations.csv').length) out.push(PCV.ui.note('import.linkedinOrganizations'));
     return out;
   }
 

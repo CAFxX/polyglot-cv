@@ -109,9 +109,12 @@
   };
   const findCV = (doc, cvId) => (cvId == null ? null : cvList(doc).find((c) => c.id === cvId) || null);
   const newCvId = (doc) => { let id; do id = 'cv-' + rand8(); while (findCV(doc, id)); return id; };
-  const layoutLabel = (id) => (PCV.layouts && PCV.layouts[id] && PCV.layouts[id].label) || id;
+  // (a CV's default title is the person's data, written in the interface's language when the CV is made)
+  const ui = () => PCV.ui;
+  const layoutLabel = (id) => (ui() && ui().has('layout.' + id + '.label') ? ui().t('layout.' + id + '.label') : (PCV.layouts && PCV.layouts[id] && PCV.layouts[id].label) || id);
   const defaultTitle = (layout, locale, applyingTo) =>
-    applyingTo ? `${applyingTo} · ${layoutLabel(layout)}` : `${layoutLabel(layout)} (${locale})`;
+    ui() ? ui().t(applyingTo ? 'cv.titleApplying' : 'cv.titleDefault', { applyingTo, layout: layoutLabel(layout), locale })
+      : applyingTo ? `${applyingTo} · ${layoutLabel(layout)}` : `${layoutLabel(layout)} (${locale})`;
   const offSwitches = () => Object.fromEntries(SENSITIVE.map((k) => [k, false]));
 
   /** A CV record with every key, in the spec's order; values from `from` where present. */
@@ -143,7 +146,7 @@
     const src = findCV(doc, cvId);
     if (!src) return null;
     const copy = U.deepCopy(src);
-    copy.id = newCvId(doc); copy.title = src.title + ' (copy)'; copy.createdFrom = src.id;
+    copy.id = newCvId(doc); copy.title = ui() ? ui().t('cv.copyTitle', { title: src.title }) : src.title + ' (copy)'; copy.createdFrom = src.id;
     const list = cvList(doc);
     list.splice(list.indexOf(src) + 1, 0, copy);
     return copy.id;

@@ -2157,7 +2157,7 @@ test('LinkedIn: courses, honors, test scores, patents, organizations; private fi
   eq(m.awards.map((a) => [a.title, a.date, a.summary || '']), [['Best Example Award', '2021-03', 'For examples.'], ['Example Language Test', '2018-06', '990']], 'honors and test scores');
   eq(m.publications, [{ name: 'Example widget', publisher: 'Example Patent Office, EX-123', releaseDate: '2022-02-02', summary: 'A widget.', url: 'https://patents.example.com/1' }], 'patent as a publication');
   eq(m.volunteer, [], 'memberships are not passed off as volunteering');
-  eq(PCV.formats.linkedin.notices(files0), ['Organizations were not imported: JSON Resume has no section for memberships.'], 'the import says so');
+  eq(PCV.formats.linkedin.notices(files0).map(String), ['Organizations were not imported: JSON Resume has no section for memberships.'], 'the import says so (in English for agents; the interface shows it in its language)');
   eq(PCV.formats.linkedin.notices(files0.filter((f) => f.name !== 'Organizations.csv')), []);
   const one = PCV.formats.linkedin.importFiles([file('Education.csv', [['School Name', 'Degree Name'], ['Example University', 'BSc']]), file('Courses.csv', [['Name', 'Number'], ['Intro to Examples', '']])]);
   eq(one.education, [{ institution: 'Example University', studyType: 'BSc', courses: ['Intro to Examples'] }], 'with one school the courses belong to it');

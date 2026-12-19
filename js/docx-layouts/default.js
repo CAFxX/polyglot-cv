@@ -24,7 +24,7 @@
     /* Header: name, other name, headline, contact; the photo floats at the end of the margin beside them */
     let photo = null;
     if (b.image && s.showPhoto !== false) {
-      try { photo = await d.image(b.image); } catch (e) { d.warnings.push({ message: 'The photo could not be loaded (it must be a data URL or a CORS-enabled image URL).', path: 'basics.image' }); }
+      try { photo = await d.image(b.image); } catch (e) { d.warnings.push(PCV.ui.note('warn.photo', null, { path: 'basics.image' })); }
     }
     const PHOTO_W = 66, headW = FULL - (photo ? PHOTO_W + 16 : 0);
     let ph = 0, pw = 0;

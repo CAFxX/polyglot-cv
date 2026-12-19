@@ -399,9 +399,12 @@
   function warnings(m) {
     const w = [], blind = !!PCV.model.settings(m).blind, b = m.basics || {};
     if (!blind) (m.education || []).forEach((e, i) => {
-      if (e && e.level !== 'nonFormal' && !T_.levels[e.level]) w.push({ message: `이력서: “${e.institution || e.studyType || e.area || ((e.courses || []).length ? 'Courses: ' + e.courses.join(', ') : '') || 'this entry'}” has no level (고등학교 … 대학원, or training), so the 학력사항 grid leaves it out. Set its Level.`, path: PCV.model.entryPath('education', e, i) + '.level' });
+      if (e && e.level !== 'nonFormal' && !T_.levels[e.level]) {
+        const name = e.institution || e.studyType || e.area, courses = (e.courses || []).join(', ');
+        w.push(PCV.ui.note('warn.korean.noLevel', { kind: name ? 'name' : courses ? 'courses' : 'entry', name: name || '', courses }, { path: PCV.model.entryPath('education', e, i) + '.level' }));
+      }
     });
-    if (blind && /\.(ac\.[a-z]{2}|edu)(\.[a-z]{2})?$/i.test(b.email || '')) w.push({ message: '이력서 (blind): your e-mail address may reveal your school; consider another address.', path: 'basics.email' });
+    if (blind && /\.(ac\.[a-z]{2}|edu)(\.[a-z]{2})?$/i.test(b.email || '')) w.push(PCV.ui.note('warn.korean.blindEmail', null, { path: 'basics.email' }));
     return w;
   }
 

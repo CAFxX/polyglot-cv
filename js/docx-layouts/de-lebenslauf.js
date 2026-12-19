@@ -60,7 +60,7 @@
     /* Title and photo */
     let photo = null;
     if (b.image && s.showPhoto !== false) {
-      try { photo = await d.image(b.image); } catch (e) { d.warnings.push({ message: 'The photo could not be loaded (it must be a data URL or a CORS-enabled image URL).', path: 'basics.image' }); }
+      try { photo = await d.image(b.image); } catch (e) { d.warnings.push(PCV.ui.note('warn.photo', null, { path: 'basics.image' })); }
     }
     const top = out.length; // (with a photo, the title and the personal data go beside it: see below)
     out.push(d.p([Object.assign({ text: T_.title, lang: DE }, st('serifLight', 24, INK))], { heading: 1, line: 33, after: 7 }));

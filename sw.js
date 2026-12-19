@@ -4,6 +4,15 @@
 const BUILD = 'BUILD_ID';
 const APP = 'polyglot-cv-app-' + BUILD, FONTS = 'polyglot-cv-fonts-v1', INBOX = 'polyglot-cv-share-inbox';
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+/** The app's entry pages, one per language of its interface ('./' English; './<lang>/app/'), written in by the build. */
+const ENTRIES = ['./'];
+/** The entry page in the language of a page's address (/<lang>/…), else the English one: offline, a page that was never
+ *  visited falls back to the app in its own language when that entry page is cached, never to another language's. */
+function entryFor(url) {
+  const m = /^\/([a-z]{2,3}(?:-[A-Za-z0-9]+)*)\//.exec(new URL(url).pathname);
+  const own = m && ENTRIES.find((e) => e === './' + m[1] + '/app/');
+  return own || './';
+}
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(APP).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
@@ -41,7 +50,9 @@ self.addEventListener('fetch', (e) => {
   }).catch(async () => {
     const hit = await caches.match(req, { ignoreSearch: true, ignoreVary: true });
     if (hit && !(page && isMarkdown(hit))) return hit;
-    return page ? (await caches.match('./', { ignoreVary: true })) || Response.error() : Response.error();
+    if (!page) return Response.error();
+    // a language's page falls back to that language's app only, never another language's; others to the English one
+    return (await caches.match(entryFor(req.url), { ignoreVary: true })) || Response.error();
   }));
 });
 /** Files shared to the installed app arrive as a POST; keep the first one for the page to import. */
@@ -54,5 +65,5 @@ async function receiveShare(req) {
       await c.put('shared-file', new Response(file, { headers: { 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(file.name || 'shared') } }));
     }
   } catch (err) { /* nothing to import */ }
-  return Response.redirect('./?shared=1', 303);
+  return Response.redirect(new URL('./?shared=1', req.url).href, 303); // (the entry page the share target belongs to)
 }

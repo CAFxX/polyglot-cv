@@ -1,5 +1,9 @@
 // Assembles the deployable site in site/ (run tools/build-single.mjs first):
 //   index.html, polyglot-cv.html      the single-file app (also offered as a download)
+//   <lang>/app/index.html, <lang>/app/manifest.webmanifest   the app's entry page in each other language of its
+//                                     interface (site-pages.mjs appLangs()): the same app, its interface preset to that
+//                                     language (<html lang dir data-ui-lang>, the static text written in it), its own
+//                                     title, description, Open Graph and manifest; one hreflang cluster with / (x-default)
 //   llms.txt, llms-full.txt, agents/, schemas/, skills/, AGENTS.md   agent-facing files
 //   fonts/mirror/<key>/<path>         every font the app can use, verified against its pinned SHA-384, so the
 //                                     deployed app loads fonts from its own origin (CDN mirrors stay as fallback)
@@ -22,7 +26,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strings, langs, pagePath, pageLangs, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, siteFooter, ogImageFile, PAGES, FORM_PAGES, DEFAULT_LANG, PROOF_DIR } from './site-pages.mjs';
+import { strings, langs, pagePath, pageLangs, appLangs, alternates, localizeHtml, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, siteFooter, ogImageFile, PAGES, FORM_PAGES, DEFAULT_LANG, PROOF_DIR } from './site-pages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2), opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args.splice(i, 2)[1]; };
@@ -40,14 +44,8 @@ rmSync(site, { recursive: true, force: true });
 mkdirSync(site, { recursive: true }); mkdirSync(cache, { recursive: true });
 
 /* App and agent files */
-let html = readFileSync(join(root, 'dist', 'polyglot-cv.html'), 'utf8');
-html = html.replace('<link rel="describedby"', '<link rel="ai-catalog" href="/.well-known/ai-catalog.json" type="application/json">\n<link rel="ard" href="/.well-known/ard.json" type="application/json">\n<link rel="describedby"');
-// Fonts only from this origin (the mirror below): the deployed app never contacts a CDN.
-html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="pcv-fonts" content="same-origin">');
-// The Markdown version of this page (written below; also served at / itself for Accept: text/markdown)
-html = html.replace('<link rel="describedby"', '<link rel="alternate" type="text/markdown" href="/index.md">\n<link rel="describedby"');
-if (!html.includes('type="text/markdown" href="/index.md"')) throw new Error('could not link the Markdown version');
-if (!html.includes('name="pcv-fonts"')) throw new Error('could not mark the build as same-origin fonts');
+const dist = readFileSync(join(root, 'dist', 'polyglot-cv.html'), 'utf8');
+let html;
 /* Link previews and search: the images (content-hashed names, so they can be cached for good): one shared by the app and
    the site's own pages, one per form page; then each page's head */
 const origin = `https://${domain}`;
@@ -61,8 +59,29 @@ for (const page of Object.keys(PAGES)) {
 const ogPath = ogPaths.app;
 const analytics = CFWA_TOKEN ? analyticsSnippet(CFWA_TOKEN) : '';
 const seo = (s, page) => headTags(s, page, { origin, ogImageUrl: origin + ogPaths[page] });
-{
-  const s = strings(DEFAULT_LANG), headEnd = html.indexOf('</head>');
+const manifest = JSON.parse(readFileSync(join(root, 'manifest.webmanifest'), 'utf8'));
+/** The app's entry page in `lang` (the English one at /, every other at /<lang>/app/, which the build writes with its
+ *  own manifest next to it; <base href="/"> keeps every other relative address the site's, as at /). */
+function appEntry(lang) {
+  const s = strings(lang);
+  let html = dist;
+  if (lang !== DEFAULT_LANG) {
+    html = localizeHtml(html, lang);
+    const n = html.length;
+    html = html.replace(/^<!DOCTYPE html>\n<html lang="en">/, `<!DOCTYPE html>\n<html lang="${lang}" dir="${s.dir}" data-ui-lang="${lang}" data-manifest="${pagePath(lang, 'app')}manifest.webmanifest">`);
+    if (html.length === n) throw new Error('index.html: no <html lang="en"> to preset the language on');
+    html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<base href="/">');
+    html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(s.title)}</title>`).replace(/<meta name="description" content="[^"]*">/, () => `<meta name="description" content="${esc(s.description)}">`);
+  }
+  html = html.replace('<link rel="describedby"', '<link rel="ai-catalog" href="/.well-known/ai-catalog.json" type="application/json">\n<link rel="ard" href="/.well-known/ard.json" type="application/json">\n<link rel="describedby"');
+  // Fonts only from this origin (the mirror below): the deployed app never contacts a CDN.
+  html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="pcv-fonts" content="same-origin">');
+  // The Markdown version of this page (written below; also served at the page itself for Accept: text/markdown)
+  const md = mdPath(pagePath(lang, 'app'));
+  html = html.replace('<link rel="describedby"', `<link rel="alternate" type="text/markdown" href="${md}">\n<link rel="describedby"`);
+  if (!html.includes(`type="text/markdown" href="${md}"`)) throw new Error('could not link the Markdown version');
+  if (!html.includes('name="pcv-fonts"')) throw new Error('could not mark the build as same-origin fonts');
+  const headEnd = html.indexOf('</head>');
   if (headEnd < 0 || headEnd > html.indexOf('<body')) throw new Error('index.html: no </head> before <body>');
   let head = html.slice(0, headEnd);
   const ld = /<script type="application\/ld\+json">.*?<\/script>/.exec(head);
@@ -73,12 +92,38 @@ const seo = (s, page) => headTags(s, page, { origin, ogImageUrl: origin + ogPath
   // a footer with the site's own pages (crawlable links; the website only: from a file they would be dead links)
   if (!html.includes('\n<nav class="pane-switch"')) throw new Error('index.html: no pane-switch to put the site footer before');
   html = html.replace('\n<nav class="pane-switch"', () => '\n' + siteFooter(s) + '\n<nav class="pane-switch"');
+  return html;
 }
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const mdPath = (u) => (u.endsWith('/') ? u + 'index' : u.replace(/\.html?$/, '')) + '.md';
+html = appEntry(DEFAULT_LANG);
 writeFileSync(join(site, 'index.html'), html);
+const entryUrls = [];
+for (const lang of appLangs().filter((l) => l !== DEFAULT_LANG)) {
+  const u = pagePath(lang, 'app'), s = strings(lang);
+  mkdirSync(join(site, u), { recursive: true });
+  writeFileSync(join(site, u, 'index.html'), appEntry(lang));
+  // its manifest: the same app, started at this page, named and described in this language
+  writeFileSync(join(site, u, 'manifest.webmanifest'), JSON.stringify(Object.assign({}, manifest, {
+    id: u, start_url: u, scope: '/', lang, dir: s.dir, description: s.description,
+    icons: manifest.icons.map((i) => Object.assign({}, i, { src: '/' + i.src })),
+    file_handlers: manifest.file_handlers.map((f) => Object.assign({}, f, { action: u })),
+    share_target: Object.assign({}, manifest.share_target, { action: u + 'share-target' }),
+  }), null, 2) + '\n');
+  entryUrls.push(u);
+}
 cpSync(join(root, 'dist', 'polyglot-cv.html'), join(site, 'polyglot-cv.html'));
 for (const f of ['llms.txt', 'llms-full.txt', 'agents', 'schemas', 'skills', 'AGENTS.md', 'icons', 'manifest.webmanifest']) cpSync(join(root, f), join(site, f), { recursive: true });
-// Service worker: a new cache per build, so a deployment replaces the offline copy.
-writeFileSync(join(site, 'sw.js'), readFileSync(join(root, 'sw.js'), 'utf8').replace('BUILD_ID', createHash('sha256').update(html).digest('hex').slice(0, 16)));
+// Service worker: a new cache per build, so a deployment replaces the offline copy; it knows every entry page (offline,
+// a page of a language falls back to that language's entry page, never another language's).
+const swSrc = readFileSync(join(root, 'sw.js'), 'utf8');
+if (!swSrc.includes("const ENTRIES = ['./'];")) throw new Error("sw.js: no const ENTRIES = ['./'];");
+// (the quoted constant: the header comment names BUILD_ID too, and a bare replace() renamed only that, so every
+// deployment kept the same cache name)
+if (!swSrc.includes("const BUILD = 'BUILD_ID';")) throw new Error("sw.js: no const BUILD = 'BUILD_ID';");
+const buildId = createHash('sha256').update(html + entryUrls.join()).digest('hex').slice(0, 16);
+writeFileSync(join(site, 'sw.js'), swSrc.replace("const BUILD = 'BUILD_ID';", () => `const BUILD = '${buildId}';`)
+  .replace("const ENTRIES = ['./'];", () => `const ENTRIES = ${JSON.stringify(['./', ...entryUrls.map((u) => '.' + u)])};`));
 
 /* Static pages (no JavaScript), from site-strings/<lang>.json, at /privacy/ (English) and /<lang>/privacy/ */
 const staticUrls = [];
@@ -161,7 +206,7 @@ Allow: /
 
 Sitemap: ${origin}/sitemap.xml
 `);
-const urls = ['/', ...staticUrls, '/llms.txt', '/llms-full.txt', '/AGENTS.md'];
+const urls = ['/', ...entryUrls, ...staticUrls, '/llms.txt', '/llms-full.txt', '/AGENTS.md'];
 for (const f of readdirSync(join(site, 'agents')).sort()) if (f.endsWith('.md')) urls.push('/agents/' + f);
 urls.push('/skills/polyglot-cv/SKILL.md', '/schemas/polyglot-cv.schema.json');
 for (const u of urls) if (u !== '/' && !existsSync(join(site, u))) throw new Error('sitemap: not emitted: ' + u);
@@ -193,16 +238,25 @@ ${abs(rest).trim()}
 `;
   },
 };
-const mdPath = (u) => (u.endsWith('/') ? u + 'index' : u.replace(/\.html?$/, '')) + '.md';
+// The app's entry page in another language: the same description for agents (agent-facing text stays English), saying
+// which language its interface starts in.
+for (const u of entryUrls) {
+  const lang = appLangs().find((l) => pagePath(l, 'app') === u);
+  pageMarkdown[u] = () => pageMarkdown['/']().replace(/\n\nThis Markdown describes the page at [^\n]*/, (m) => `${m}\n\nThis page (${origin}${u}) is the same app with its interface in ${new Intl.DisplayNames(['en'], { type: 'language' }).of(lang.replace(/-X[AB]$/, ''))}${/-X[AB]$/.test(lang) ? ' (a pseudo-locale for testing)' : ''} (language tag ${lang}); the English entry page is ${origin}/.`);
+}
 const htmlPages = urls.filter((u) => /(?:\/|\.html?)$/.test(u));
 for (const u of htmlPages) {
   if (staticUrls.includes(u)) continue; // written with the page
   if (!pageMarkdown[u]) throw new Error('no Markdown version for the sitemap page ' + u + ' (add it to pageMarkdown)');
   writeFileSync(join(site, mdPath(u)), pageMarkdown[u]());
 }
+// Each HTML page lists its language versions (the same as its head's hreflang links), xhtml:link per Google's sitemap
+// format for localized versions.
+const pageOf = (u) => (u === '/' || entryUrls.includes(u) ? 'app' : Object.keys(PAGES).find((pg) => pg !== 'app' && pageLangs(pg).some((l) => pagePath(l, pg) === u)));
+const sitemapAlt = (u) => { const pg = pageOf(u); return pg ? alternates(pg).map(([l, p]) => `\n    <xhtml:link rel="alternate" hreflang="${l}" href="${xml(origin + p)}"/>`).join('') : ''; };
 writeFileSync(join(site, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((u) => `  <url><loc>${xml(origin + u)}</loc></url>`).join('\n')}
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+${urls.map((u) => `  <url><loc>${xml(origin + u)}</loc>${sitemapAlt(u)}${sitemapAlt(u) ? '\n  ' : ''}</url>`).join('\n')}
 </urlset>
 `);
 
@@ -228,7 +282,10 @@ writeFileSync(join(site, '_headers'), `/*
 
 /manifest.webmanifest
   Content-Type: application/manifest+json
-
+${entryUrls.map((u) => `
+${u}manifest.webmanifest
+  Content-Type: application/manifest+json
+`).join('')}
 /.well-known/ai-catalog.json
   Content-Type: application/json
   Access-Control-Allow-Origin: *

@@ -110,7 +110,7 @@
     const c = document.createElement('canvas');
     c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
     c.setAttribute('role', 'img');
-    c.setAttribute('aria-label', `Page ${n} of ${count}`);
+    c.setAttribute('aria-label', window.PCV.ui.t('preview.page', { n, count }));
     const ctx = c.getContext('2d', { alpha: false });
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;

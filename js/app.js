@@ -4,10 +4,10 @@
  * and edits the master. */
 (function () {
   'use strict';
-  const PCV = window.PCV, U = PCV.util, M = PCV.model, C = PCV.cvs, { h } = PCV.editor;
+  const PCV = window.PCV, U = PCV.util, M = PCV.model, C = PCV.cvs, { h } = PCV.editor, ui = PCV.ui, t = ui.t;
   const ACTIVE = C.STORAGE_KEY + ':active'; // the CV last viewed in this browser
   const FORMAT_IDS = ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume'];
-  const SAMPLES = [['en', 'English (Vietnamese name, UK)'], ['ar', 'العربية — Arabic (RTL)'], ['ja', '日本語 — Japanese (履歴書)'], ['ko', '한국어 — Korean (표준이력서)'], ['de', 'Deutsch — German (Lebenslauf)'], ['us', 'English — US federal resume'], ['all', 'Everything (shows format warnings)']];
+  const SAMPLES = () => ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all'].map((id) => [id, t('samples.' + id)]);
   const LOCALES = ['en', 'en-GB', 'en-US', 'en-IN', 'en-NG', 'ar', 'ar-EG', 'bn', 'de', 'el', 'es', 'es-MX', 'fa', 'fr', 'he', 'hi', 'id', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'pt-BR', 'ru', 'sv', 'sw', 'ta', 'th', 'tr', 'uk', 'ur', 'vi', 'yo', 'zh-Hans', 'zh-Hant'];
   const $ = (s) => document.querySelector(s);
 
@@ -27,6 +27,15 @@
   /** The CV being viewed (the master when none), as plain JSON Resume: what the preview shows and every export holds. */
   const current = () => cur || (cur = C.materialize(doc, activeCv));
   const layoutLabel = (id) => (PCV.layouts[id] ? PCV.layouts[id].label : id);
+  /** Names in the UI language: a layout and its description, a data format (proper names stay as they are). */
+  const layoutLabel_ = (id) => (ui.has('layout.' + id + '.label') ? t('layout.' + id + '.label') : layoutLabel(id));
+  const layoutDescription = (id) => (ui.has('layout.' + id + '.description') ? t('layout.' + id + '.description') : (PCV.layouts[id] && PCV.layouts[id].description) || '');
+  const formatLabel = (id) => (id === 'hresume' ? t('format.hresume') : PCV.formats[id].label);
+  /** The status above the Preview (a message key: shown again when the UI language changes). */
+  let statusMsg = null;
+  const setStatus = (key, params) => { statusMsg = key ? [key, params] : null; $('#pdf-status').textContent = key ? t(key, params) : ''; };
+  /** Open notices that draw their text again when the UI language changes. */
+  const redraw = {};
   /** Nothing to lose: no CVs and an empty master. */
   function isEmpty() {
     if (cvs().length) return false;
@@ -42,13 +51,20 @@
     }
     const st = document.createElement('style'); st.textContent = PCV.RESUME_CSS; document.head.append(st);
   })();
-  const dn = (t) => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(t); } catch (e) { return t; } };
-  document.body.append(h('datalist', { id: 'locales' }, LOCALES.map((l) => h('option', { value: l }, dn(l)))));
+  /** Suggestions for language fields: codes with their names in the UI language (made again when it changes). */
+  function localeList() {
+    const dn = (x) => { try { return new Intl.DisplayNames([ui.intl, 'en'], { type: 'language' }).of(x); } catch (e) { return x; } };
+    const old = document.getElementById('locales');
+    if (old) old.remove();
+    document.body.append(h('datalist', { id: 'locales' }, LOCALES.map((l) => h('option', { value: l }, dn(l)))));
+  }
+  localeList();
+  ui.setLang(ui.lang); // the page's language, direction and static text (before anything is shown)
 
   /* ---------- toast & warnings ---------- */
   function toast(msg, kind = 'info') {
-    const t = h('div', { class: 'toast ' + kind, role: kind === 'error' ? 'alert' : 'status' }, msg);
-    $('#toasts').append(t); setTimeout(() => t.remove(), kind === 'error' ? 9000 : 4000);
+    const el = h('div', { class: 'toast ' + kind, role: kind === 'error' ? 'alert' : 'status' }, msg);
+    $('#toasts').append(el); setTimeout(() => el.remove(), kind === 'error' ? 9000 : 4000);
   }
   let pdfWarnings = { snap: null, list: [] }; // what typesetting found in the latest PDF of the active CV in its layout, for that content
   const validity = {}; // format id → { snap, r }: latest validation result (js/validate.js), shown while the resume is unchanged
@@ -60,11 +76,11 @@
     const out = [], model = current(), withIds = C.materialize(doc, activeCv, { ids: true });
     FORMAT_IDS.forEach((id) => { const f = PCV.formats[id]; if (f.warnings) f.warnings(withIds).forEach((w) => out.push(note(f.label, w))); });
     const lay = PCV.layouts[M.settings(withIds).layout || 'default'];
-    if (lay && lay.warnings) lay.warnings(withIds).forEach((w) => out.push(note(lay.label, w)));
-    M.phoneWarnings(withIds).forEach((w) => out.push(note('Phone link', w)));
+    if (lay && lay.warnings) lay.warnings(withIds).forEach((w) => out.push(note(layoutLabel_(lay.id), w)));
+    M.phoneWarnings(withIds).forEach((w) => out.push(note(t('warnings.source.phone'), w)));
     const snap = JSON.stringify(model);
-    if (pdfWarnings.snap === snap) pdfWarnings.list.forEach((w) => out.push(note('PDF', w))); // stale once the content changes
-    FORMAT_IDS.forEach((id) => { const v = validity[id]; if (v && !v.r.ok && v.snap === snap) out.push(note(PCV.formats[id].label, `not valid (${v.r.validator}): ${v.r.errors.slice(0, 3).join('; ')}${v.r.errors.length > 3 ? '; …' : ''}`)); });
+    if (pdfWarnings.snap === snap) pdfWarnings.list.forEach((w) => out.push(note(t('warnings.source.pdf'), w))); // stale once the content changes
+    FORMAT_IDS.forEach((id) => { const v = validity[id]; if (v && !v.r.ok && v.snap === snap) out.push(note(formatLabel(id), ui.note('warnings.invalid', { validator: v.r.validator, errors: v.r.errors.slice(0, 3).join('; '), more: v.r.errors.length > 3 ? 'yes' : 'no' }))); });
     return out;
   }
   let warningsOpen = false;
@@ -79,9 +95,9 @@
     if (!w.length) return;
     const go = (path) => { showPane('edit'); PCV.editor.reveal(path); };
     el.append(h('details', { open: warningsOpen, ontoggle: (e) => { warningsOpen = e.target.open; } },
-      h('summary', null, `${w.length} note${w.length > 1 ? 's' : ''} about format limits`),
-      h('ul', null, w.map((x) => h('li', null, h('b', null, x.source + ': '), x.message,
-        x.path && PCV.editor.hasField(x.path) ? [' ', h('button', { type: 'button', class: 'link go-field', 'data-path': x.path, onclick: () => go(x.path) }, 'Go to the field')] : null)))));
+      h('summary', null, t('warnings.summary', { count: w.length })),
+      h('ul', null, w.map((x) => h('li', null, h('b', null, t('warnings.item', { source: x.source })), h('span', { dir: 'auto' }, ui.text(x)),
+        x.path && PCV.editor.hasField(x.path) ? [' ', h('button', { type: 'button', class: 'link go-field', 'data-path': x.path, onclick: () => go(x.path) }, t('warnings.goToField'))] : null)))));
   }
 
   /* ---------- validation of generated files (js/validate.js): on every export and in the Formats tab ---------- */
@@ -92,26 +108,26 @@
     const snap = JSON.stringify(current());
     const res = await Promise.all(Object.entries(texts).filter(([id]) => validatable([id]).length).map(async ([id, text]) => {
       let r;
-      try { r = await PCV.validate(id, text); } catch (e) { console.error(e); r = { ok: false, validator: 'validator', errors: ['the validator itself failed: ' + e.message] }; }
+      try { r = await PCV.validate(id, text); } catch (e) { console.error(e); r = { ok: false, validator: 'validator', errors: [ui.en('validate.selfFailed', { error: e.message })] }; }
       validity[id] = { snap, r };
       return [id, r];
     }));
     renderWarnings();
     const bad = res.filter(([, r]) => !r.ok);
-    if (bad.length && !quiet) toast(`Exported, but not valid: ${bad.map(([id, r]) => `${PCV.formats[id].label} — ${r.errors[0]}${r.errors.length > 1 ? ` (+${r.errors.length - 1} more)` : ''}`).join(' · ')}`, 'error');
+    if (bad.length && !quiet) toast(t('validate.exportedInvalid', { list: bad.map(([id, r]) => t('validate.invalidItem', { format: formatLabel(id), error: r.errors[0], more: r.errors.length - 1 })).join(' · ') }), 'error');
     return res;
   }
   let validToken = 0;
   async function showValidity(id, text) {
     const el = $('#format-valid'), my = ++validToken;
     if (!el) return;
-    el.textContent = 'Validating…'; el.title = ''; el.dataset.state = 'pending';
+    el.textContent = t('formats.validating'); el.title = ''; el.dataset.state = 'pending';
     const [hit] = await checkFiles({ [id]: text }, true);
     if (my !== validToken) return;
     if (!hit) { el.textContent = ''; el.dataset.state = 'none'; return; }
     const r = hit[1];
     el.dataset.state = r.ok ? 'ok' : 'bad';
-    el.textContent = r.ok ? `✓ Valid — ${r.validator}` : `✗ Not valid — ${r.validator}`;
+    el.textContent = r.ok ? t('formats.valid', { validator: r.validator }) : t('formats.invalid', { validator: r.validator });
     el.title = r.ok ? '' : r.errors.join('\n');
     if (!r.ok) $('#format-notes').append(...r.errors.map((e) => h('li', { class: 'invalid' }, e)));
   }
@@ -151,8 +167,9 @@
   let unreadable = !!rawStored && !C.readable(rawStored); // kept aside (…:unreadable) before the first save replaces it
   /** Edits in this tab that are not saved yet (json: the document as JSON, when the caller has it). */
   const dirty = (json) => saveT != null || (json || JSON.stringify(doc)) !== base;
-  const setSaved = (t) => { const n = $('#saved'); if (n.textContent !== t) n.textContent = t; }; // (a live region)
-  const NOT_KEPT = 'Not saved: edits in this load are not kept — reload the page first';
+  let savedKey = null; // the save status on screen (a message key: shown again when the UI language changes)
+  const setSaved = (k) => { savedKey = k; const n = $('#saved'), v = k ? t(k) : ''; if (n.textContent !== v) n.textContent = v; }; // (a live region)
+  const NOT_KEPT = 'save.notKept';
   /** Saves the document, unless another tab saved since this one last read or wrote (its stamp differs): then the
    *  other tab's version is shown when this tab has nothing unsaved, else the person chooses (showConflict).
    *  `keep` ("Keep mine"): the other save the notice offered; this tab's version is written over that one only, never
@@ -176,8 +193,8 @@
       }
       localStorage.setItem(ACTIVE, activeCv || '');
       if (conflict) hideConflict();
-      setSaved('Saved in this browser');
-    } catch (e) { setSaved('Not saved locally (storage full — a large photo?)'); }
+      setSaved('save.saved');
+    } catch (e) { setSaved('save.full'); }
   }
   /** Reads the stored stamp again: another tab's newer save is shown when this tab has nothing unsaved, else the
    *  notice asks. Runs on storage events and whenever the tab comes back (focus, shown, restored from the cache), since
@@ -199,28 +216,33 @@
     if (!cvs().some((c) => c.id === activeCv)) activeCv = null;
     hideConflict();
     refreshViews();
-    setSaved('Updated from another tab');
+    setSaved('save.fromOtherTab');
   }
-  const timeOf = (at) => { const d = new Date(at); return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+  const timeOf = (at) => { const d = new Date(at); return isNaN(d) ? null : d; };
   /** A non-modal notice: another tab saved (`now`: its stamp) while this one has unsaved edits. Nothing is saved here
    *  until the person chooses (edits go on meanwhile). `again`: it saved again since the notice was shown. */
   function showConflict(now, again) {
     conflict = now;
     dropUndo();
-    setSaved('Not saved: changed in another tab');
+    setSaved('save.conflict');
     const when = timeOf(now.at);
-    const text = [h('b', null, again ? 'Your CVs were changed again in another tab' : 'Your CVs were changed in another tab'), when ? ` (saved at ${when}).` : '.',
-      ' This tab saves nothing until you choose which version to keep.'];
+    const text = [h('b', null, t(again ? 'storage.conflictAgain' : 'storage.conflict')), h('span', null, t('storage.conflictDetail', when ? { hasTime: 'yes', time: when } : { hasTime: 'no' }))];
+    redraw.conflict = () => showConflict(now, again);
     const old = $('#storage-conflict');
-    if (old) { old.querySelector('p').replaceChildren(...text); return; }
+    if (old) {
+      old.querySelector('p').replaceChildren(...text);
+      const [a, b] = old.querySelectorAll('.notice-actions button');
+      a.textContent = t('storage.loadTheirs'); b.textContent = t('storage.keepMine');
+      return;
+    }
     $('#notices').append(h('div', { class: 'notice', id: 'storage-conflict' },
       h('p', { role: 'alert' }, text),
       h('div', { class: 'notice-actions' },
-        h('button', { type: 'button', class: 'btn', onclick: loadTheirs }, 'Load the other tab’s version'),
-        h('button', { type: 'button', class: 'btn', onclick: () => save(conflict) }, 'Keep mine'))));
+        h('button', { type: 'button', class: 'btn', onclick: loadTheirs }, t('storage.loadTheirs')),
+        h('button', { type: 'button', class: 'btn', onclick: () => save(conflict) }, t('storage.keepMine')))));
   }
   function hideConflict() {
-    conflict = null;
+    conflict = null; redraw.conflict = null;
     const n = $('#storage-conflict');
     if (n) { const back = n.contains(document.activeElement); n.remove(); if (back) $('#switcher-btn').focus({ preventScroll: true }); }
   }
@@ -230,10 +252,11 @@
     const mine = doc, mineCv = activeCv;
     adoptStored();
     dropUndo();
-    const undo = h('button', { type: 'button', class: 'btn', onclick: () => { setDoc(mine); activeCv = mineCv; refreshAll(); } }, 'Undo');
+    const undo = h('button', { type: 'button', class: 'btn', onclick: () => { setDoc(mine); activeCv = mineCv; refreshAll(); } }, t('storage.undo'));
     $('#notices').append(h('div', { class: 'notice', id: 'storage-undo' },
-      h('p', { role: 'status' }, 'Loaded the other tab’s version. Undo brings yours back, until you edit again.'),
-      h('div', { class: 'notice-actions' }, undo, h('button', { type: 'button', class: 'btn ghost', onclick: () => dropUndo(true) }, 'Dismiss'))));
+      h('p', { role: 'status', 'data-i18n': 'storage.undoText' }, t('storage.undoText')),
+      h('div', { class: 'notice-actions' }, undo, h('button', { type: 'button', class: 'btn ghost', 'data-i18n': 'notice.dismiss', onclick: () => dropUndo(true) }, t('notice.dismiss')))));
+    undo.setAttribute('data-i18n', 'storage.undo');
     undo.focus({ preventScroll: true });
   }
   function dropUndo(refocus) {
@@ -269,12 +292,12 @@
   /** Asks in a dialog.ask; resolves to { value, form } for the button pressed, or null (Cancel, Escape).
    * buttons: [[value, label, class]]; body: extra elements (fields, read from `form`); validate(form, value) → false keeps
    * the dialog open. */
-  function ask({ id, title, text, body, buttons = [], cancel = 'Cancel', list, wide, validate }) {
+  function ask({ id, title, text, body, buttons = [], cancel = t('dialog.cancel'), list, wide, validate }) {
     return new Promise((resolve) => {
       const tid = (id || 'ask') + '-heading';
       const form = h('form', { method: 'dialog' }, h('h2', { id: tid }, title), text ? h('p', null, text) : null, body || null,
         h('div', { class: 'ask-actions' + (list ? ' list' : '') },
-          buttons.map(([value, label, cls]) => h('button', { type: 'submit', value, class: 'btn ' + (cls || '') }, label)),
+          buttons.map(([value, label, cls, attrs]) => h('button', Object.assign({ type: 'submit', value, class: 'btn ' + (cls || '') }, attrs), label)),
           cancel ? h('button', { type: 'submit', value: '', class: 'btn ghost', formnovalidate: true }, cancel) : null));
       const dlg = h('dialog', { class: 'ask' + (wide ? ' wide' : ''), id, 'aria-labelledby': tid }, form);
       if (validate) form.addEventListener('submit', (e) => { if (e.submitter && e.submitter.value && !validate(form, e.submitter.value)) e.preventDefault(); });
@@ -288,64 +311,65 @@
 
   /* ---------- the bar ("Editing: …") and the CV switcher ---------- */
   function renderBar() {
-    const cv = activeRecord(), title = cv ? cv.title : 'Master CV';
-    const bar = $('#editing-title'), text = 'Editing: ' + title;
+    const cv = activeRecord(), title = cv ? cv.title : t('cv.master');
+    const bar = $('#editing-title'), text = t('bar.editing', { title });
     if (bar.textContent !== text) bar.textContent = text; // live region: announced when the CV changes
     $('#open-settings').hidden = !cv;
     labelPreview(title);
     $('#switcher-title').textContent = title;
-    $('#switcher-btn').title = 'Viewing: ' + title + ' — switch CV';
+    if (cv) $('#switcher-title').setAttribute('translate', 'no'); else $('#switcher-title').removeAttribute('translate'); // (the person's title)
+    $('#switcher-btn').title = t('switcher.buttonTitle', { title });
     const counts = new Map(cvs().map((c) => [c.id, C.reviewCount(doc, c.id)]));
     const total = [...counts.values()].reduce((a, b) => a + b, 0), badge = $('#switcher-count');
     badge.hidden = !total;
-    badge.replaceChildren(String(total), h('span', { class: 'sr-only' }, ' to review'));
+    badge.replaceChildren(ui.number(total), h('span', { class: 'sr-only' }, ' ' + t('switcher.toReviewSr', { count: total })));
     const radio = (id, name, detail) => h('button', { type: 'button', role: 'menuitemradio', tabindex: '-1', 'aria-checked': String(id === activeCv), onclick: () => { closeMenus(true); switchTo(id); } },
-      h('b', null, name), h('span', null, detail));
+      h('b', id ? { translate: 'no' } : null, name), h('span', null, detail));
     const act = (label, run, cls) => h('button', { type: 'button', role: 'menuitem', tabindex: '-1', class: cls, onclick: () => { closeMenus(true); run(); } }, label);
     $('#switcher-menu').replaceChildren(
-      radio(null, 'Master CV', 'Everything about you; every CV starts from it'),
-      ...cvs().map((c) => { const n = counts.get(c.id); return radio(c.id, c.title, n ? `${n} to review` : `${layoutLabel(c.settings.layout)} · ${c.settings.locale}`); }),
+      radio(null, t('cv.master'), t('switcher.masterDetail')),
+      ...cvs().map((c) => { const n = counts.get(c.id); return radio(c.id, c.title, n ? t('switcher.toReview', { count: n }) : t('switcher.cvDetail', { layout: layoutLabel_(c.settings.layout), locale: c.settings.locale })); }),
       h('hr', { role: 'separator' }),
-      act('New CV for an application…', newCV),
-      ...(cv ? [h('hr', { role: 'separator' }), h('div', { class: 'menu-group', role: 'presentation' }, 'This CV'),
-        act('Duplicate', () => switchTo(C.duplicateCV(doc, cv.id))), act('Rename…', () => renameCV(cv)), act('Delete…', () => deleteCV(cv), 'danger')] : []));
+      act(t('switcher.newCv'), newCV),
+      ...(cv ? [h('hr', { role: 'separator' }), h('div', { class: 'menu-group', role: 'presentation' }, t('switcher.thisCv')),
+        act(t('switcher.duplicate'), () => switchTo(C.duplicateCV(doc, cv.id))), act(t('switcher.rename'), () => renameCV(cv)), act(t('switcher.delete'), () => deleteCV(cv), 'danger')] : []));
     if (panel && !panel.hidden) renderExport(); // (the CV's title and layout)
   }
 
   /* ---------- CVs: new, rename, delete ---------- */
   async function newCV() {
-    const lay = h('select', { id: 'new-cv-layout' }, Object.values(PCV.layouts).map((l) => h('option', { value: l.id }, l.label)));
+    const lay = h('select', { id: 'new-cv-layout' }, Object.values(PCV.layouts).map((l) => h('option', { value: l.id }, layoutLabel_(l.id))));
     const loc = h('input', { id: 'new-cv-locale', list: 'locales', value: doc.meta.polyglotcv.locale || 'en', autocomplete: 'off', spellcheck: 'false', required: true });
-    const to = h('input', { id: 'new-cv-applying', autocomplete: 'off', placeholder: 'e.g. Acme — data analyst' });
+    const to = h('input', { id: 'new-cv-applying', autocomplete: 'off', placeholder: t('newCv.applyingPlaceholder') });
     const ti = h('input', { id: 'new-cv-title', autocomplete: 'off' });
     const hint = h('small', null);
     const sync = () => {
       ti.placeholder = C.defaultTitle(lay.value, loc.value.trim(), to.value.trim());
-      hint.textContent = (PCV.layouts[lay.value] && PCV.layouts[lay.value].description) || 'One column in the CV’s language; mirrored for right-to-left scripts.';
+      hint.textContent = layoutDescription(lay.value);
     };
     [lay, loc, to].forEach((x) => x.addEventListener('input', sync)); sync();
-    const r = await ask({ id: 'new-cv', title: 'New CV for an application', text: 'It starts from your master CV; fixes you make there reach every CV.',
-      body: h('div', { class: 'fields' }, field('Layout', lay), hint, field('Language', loc, 'BCP 47, e.g. fr, pt-BR, ja — dates, numbers and headings follow it.'), field('Applying to', to, 'Company or role — optional.'), field('Title', ti, 'Optional; shown in the CV switcher.')),
-      buttons: [['create', 'Create CV', 'primary']],
-      validate: () => { const ok = !!canonLocale(loc.value); loc.setCustomValidity(ok ? '' : 'Not a valid BCP 47 language tag'); if (!ok) loc.reportValidity(); return ok; } });
+    const r = await ask({ id: 'new-cv', title: t('newCv.title'), text: t('newCv.text'),
+      body: h('div', { class: 'fields' }, field(t('newCv.layout'), lay), hint, field(t('newCv.language'), loc, t('newCv.languageHint')), field(t('newCv.applying'), to, t('newCv.applyingHint')), field(t('newCv.cvTitle'), ti, t('newCv.cvTitleHint'))),
+      buttons: [['create', t('newCv.create'), 'primary']],
+      validate: () => { const ok = !!canonLocale(loc.value); loc.setCustomValidity(ok ? '' : t('newCv.invalidLanguage')); if (!ok) loc.reportValidity(); return ok; } });
     if (!r) return;
     const id = C.createCV(doc, { layout: lay.value, locale: canonLocale(loc.value), applyingTo: to.value, title: ti.value });
     switchTo(id);
-    toast('Created “' + activeRecord().title + '”');
+    toast(t('toast.created', { title: activeRecord().title }));
   }
   async function renameCV(cv) {
     const ti = h('input', { id: 'rename-cv-title', value: cv.title, autocomplete: 'off' });
-    const r = await ask({ id: 'rename-cv', title: 'Rename this CV', body: field('Title', ti), buttons: [['ok', 'Rename', 'primary']] });
+    const r = await ask({ id: 'rename-cv', title: t('rename.title'), body: field(t('newCv.cvTitle'), ti), buttons: [['ok', t('rename.ok'), 'primary']] });
     if (r && C.renameCV(doc, cv.id, ti.value)) refreshAll();
   }
   async function deleteCV(cv) {
-    const r = await ask({ title: `Delete “${cv.title}”?`, text: 'Only this CV goes: its layout, language, choices and edits for this application. The master CV and your other CVs stay as they are.',
-      buttons: [['delete', 'Delete', 'danger']] });
-    if (r && C.deleteCV(doc, cv.id)) { switchTo(null); toast('Deleted “' + cv.title + '”'); }
+    const r = await ask({ title: t('delete.title', { title: cv.title }), text: t('delete.text'),
+      buttons: [['delete', t('delete.ok'), 'danger']] });
+    if (r && C.deleteCV(doc, cv.id)) { switchTo(null); toast(t('toast.deleted', { title: cv.title })); }
   }
 
   /* ---------- side: the form (the master or the active CV; typing edits the master) and the CV's settings ---------- */
-  function renderEditor() { PCV.editor.render($('#editor'), { doc, cvId: activeCv, lang: document.documentElement.lang || 'en' }, changed); }
+  function renderEditor() { PCV.editor.render($('#editor'), { doc, cvId: activeCv, lang: ui.intl }, changed); }
   /** The "This CV" button of the bar: opens the panel at the end of the form and moves to its first setting. */
   $('#open-settings').addEventListener('click', () => { showPane('edit'); PCV.editor.reveal('settings.layout'); });
 
@@ -395,8 +419,8 @@
   const pdf = { key: null, bytes: null, n: 0, shown: 0, pages: 0 }; // n: PDFs built so far; shown: the one on screen
   /** The Preview's text alternative for screen readers: the CV's title and the page count (the pages are canvases). */
   function labelPreview(title) {
-    const t = title || (activeRecord() ? activeRecord().title : 'Master CV');
-    $('#pdf-view').setAttribute('aria-label', `${t}: PDF preview` + (pdf.pages ? `, ${pdf.pages} page${pdf.pages > 1 ? 's' : ''}` : ''));
+    const tt = title || (activeRecord() ? activeRecord().title : t('cv.master'));
+    $('#pdf-view').setAttribute('aria-label', t('preview.label', { title: tt, pages: pdf.pages || 0 }));
   }
   /** Is the Preview on screen (its tab chosen and, on a phone, the Preview pane shown)? */
   const previewVisible = () => activeTab === 'preview' && $('#pdf-view').getClientRects().length > 0;
@@ -416,14 +440,14 @@
     if (pdfBusy) { schedulePDF(500); return; }
     const key = JSON.stringify(C.materialize(doc, activeCv, { ids: true })) + embedOn(); // everything the PDF is made from
     if (key === pdf.key) { showPDF(); return; }
-    pdfBusy = true; $('#pdf-status').textContent = 'Typesetting…';
+    pdfBusy = true; setStatus('preview.typesetting');
     try {
       const { bytes, pages } = await makePDF({ compress: 'fast' });
       Object.assign(pdf, { key, bytes, n: pdf.n + 1, pages });
       labelPreview();
-      $('#pdf-status').textContent = `${pages} page${pages > 1 ? 's' : ''} · ${(bytes.length / 1024).toFixed(0)} KB · ${embedOn() ? '5 data files embedded' : 'no data files embedded'}`;
+      setStatus('preview.status', { pages, kb: (bytes.length / 1024).toFixed(0), embed: embedOn() ? 'yes' : 'no' });
       showPDF();
-    } catch (e) { console.error(e); pdf.key = null; $('#pdf-status').textContent = 'PDF error: ' + e.message; }
+    } catch (e) { console.error(e); pdf.key = null; setStatus('preview.error', { error: ui.errorText(e) }); }
     finally { pdfBusy = false; }
   }
   /** Puts the latest PDF on screen, if the Preview is visible (else when it becomes visible). */
@@ -431,20 +455,20 @@
     const view = $('#pdf-view');
     if (!pdf.bytes || pdf.shown === pdf.n || !previewVisible()) return;
     pdf.shown = pdf.n;
-    PCV.preview.show(view, pdf.bytes).catch((e) => { console.error(e); pdf.shown = 0; $('#pdf-status').textContent = 'The preview could not be shown (' + e.message + '). Export → PDF still works.'; });
+    PCV.preview.show(view, pdf.bytes).catch((e) => { console.error(e); pdf.shown = 0; setStatus('preview.showFailed', { error: e.message }); });
   }
   let activeFormat = 'jsonresume';
   function renderFormat() {
     const f = PCV.formats[activeFormat], model = current();
     let text;
-    try { text = f.export(model); } catch (e) { text = 'Export error: ' + e.message; console.error(e); }
+    try { text = f.export(model); } catch (e) { text = t('formats.exportError', { error: e.message }); console.error(e); }
     $('#format-code').textContent = text;
     const web = activeFormat === 'hresume'; // the web page is shown as a page
     $('#format-code').hidden = web; $('#page').hidden = !web;
     if (web) fitPage();
     const ws = f.warnings ? f.warnings(model) : [];
     $('#format-notes').innerHTML = '';
-    $('#format-notes').append(...ws.map((w) => h('li', null, typeof w === 'string' ? w : w.message)));
+    $('#format-notes').append(...ws.map((w) => h('li', { dir: 'auto' }, ui.text(w))));
     showValidity(activeFormat, text);
   }
   document.querySelectorAll('[data-tab]').forEach((btn) => btn.addEventListener('click', () => {
@@ -461,9 +485,13 @@
     document.querySelector('[data-tab="formats"]').click();
     $('#format-select').focus();
   });
-  FORMAT_IDS.forEach((id) => fmtSel.append(h('option', { value: id }, (id === 'hresume' ? 'Web page (hResume)' : PCV.formats[id].label) + ' — ' + PCV.formats[id].filename)));
+  function formatOptions() {
+    fmtSel.replaceChildren(...FORMAT_IDS.map((id) => h('option', { value: id }, t('formats.option', { format: formatLabel(id), file: PCV.formats[id].filename }))));
+    fmtSel.value = activeFormat;
+  }
+  formatOptions();
   fmtSel.addEventListener('change', (e) => { activeFormat = e.target.value; renderFormat(); });
-  $('#format-copy').addEventListener('click', async () => { await navigator.clipboard.writeText($('#format-code').textContent); toast('Copied'); });
+  $('#format-copy').addEventListener('click', async () => { await navigator.clipboard.writeText($('#format-code').textContent); toast(t('toast.copied')); });
   $('#format-download').addEventListener('click', () => downloadFormat(activeFormat));
 
   /* ---------- export: always the CV being viewed ---------- */
@@ -519,11 +547,11 @@
   /** Every package the Export panel offers: id, name, what it is, MIME type, extension; make(embed) → { data, name, texts? }
    *  (data: bytes or text). `embeds`: carries the machine-readable data unless left out. */
   const PACKAGES = [
-    { id: 'pdf', name: 'PDF', noun: 'PDF', mime: 'application/pdf', ext: '.pdf', embeds: true, busy: 'Typesetting PDF…', make: async (e) => { const r = await exportedPDF(e); return { data: r.bytes, name: r.name }; } },
-    { id: 'docx', name: 'Word', noun: 'Word document', mime: PCV.docx.mime, ext: '.docx', embeds: true, busy: 'Writing the Word document…', make: async (e) => { const r = await exportedDOCX(e); return { data: r.bytes, name: r.name }; } },
-    { id: 'md', name: 'Markdown', noun: 'Markdown file', mime: PCV.markdown.mime, ext: '.md', embeds: true, text: true, make: async (e) => { await PCV.markdown.ready; const r = exportedMD(e); return { data: r.text, name: r.name }; } },
-    { id: 'zip', name: 'All files', noun: 'ZIP', mime: 'application/zip', ext: '.zip', busy: 'Preparing all files…', make: async (e) => { const r = await exportedZip(e); return { data: r.bytes, name: r.name, texts: r.texts }; } },
-    ...FORMAT_IDS.map((id) => ({ id, name: id === 'hresume' ? 'Web page (hResume)' : PCV.formats[id].label, noun: (id === 'hresume' ? 'web page' : PCV.formats[id].label + ' file'), mime: PCV.formats[id].mime, ext: '.' + PCV.formats[id].filename.split('.').pop(), text: true, data: true,
+    { id: 'pdf', get name() { return t('export.pdf.name'); }, get noun() { return t('export.pdf.noun'); }, mime: 'application/pdf', ext: '.pdf', embeds: true, get busy() { return t('export.pdf.busy'); }, make: async (e) => { const r = await exportedPDF(e); return { data: r.bytes, name: r.name }; } },
+    { id: 'docx', get name() { return t('export.docx.name'); }, get noun() { return t('export.docx.noun'); }, mime: PCV.docx.mime, ext: '.docx', embeds: true, get busy() { return t('export.docx.busy'); }, make: async (e) => { const r = await exportedDOCX(e); return { data: r.bytes, name: r.name }; } },
+    { id: 'md', get name() { return t('export.md.name'); }, get noun() { return t('export.md.noun'); }, mime: PCV.markdown.mime, ext: '.md', embeds: true, text: true, make: async (e) => { await PCV.markdown.ready; const r = exportedMD(e); return { data: r.text, name: r.name }; } },
+    { id: 'zip', get name() { return t('export.zip.name'); }, get noun() { return t('export.zip.noun'); }, mime: 'application/zip', ext: '.zip', get busy() { return t('export.zip.busy'); }, make: async (e) => { const r = await exportedZip(e); return { data: r.bytes, name: r.name, texts: r.texts }; } },
+    ...FORMAT_IDS.map((id) => ({ id, get name() { return formatLabel(id); }, get noun() { return id === 'hresume' ? t('export.hresume.noun') : t('export.data.noun', { format: formatLabel(id) }); }, mime: PCV.formats[id].mime, ext: '.' + PCV.formats[id].filename.split('.').pop(), text: true, data: true,
       make: async () => { const text = PCV.formats[id].export(current()); return { data: text, name: fileBase() + '-' + PCV.formats[id].filename, texts: { [id]: text } }; } })),
   ];
   const pkg = (id) => PACKAGES.find((p) => p.id === id);
@@ -561,19 +589,19 @@
     if (p.busy) toast(p.busy);
     let file;
     try { file = await p.make(embed); }
-    catch (e) { toast(`${p.name} failed: ${e.message}`, 'error'); if (rethrow) throw e; console.error(e); return; }
+    catch (e) { toast(t('export.failed', { name: p.name, error: ui.errorText(e) }), 'error'); if (rethrow) throw e; console.error(e); return; }
     if (how === 'share') await shareFile(p, file);
     else U.download(file.name, file.data, mimeOf(p));
     await checkFiles(file.texts || exportsOf(FORMAT_IDS), how === 'share');
   }
   async function shareFile(p, file) {
-    const title = M.displayName(current().basics) || 'Resume';
+    const title = M.displayName(current().basics) || t('share.untitled');
     const mode = shareMode(p), lean = mode === 'text' && p.id === 'md' && shareTextOf(p).noPhoto;
     const data = mode === 'file' ? { files: [new File([file.data], file.name, { type: p.mime })], title } : { text: lean ? shareTextOf(p).text : file.data, title };
-    if (lean) toast('The shared text leaves out your photo: with it, the text is too long to share. Download the Markdown file to keep it.');
-    const share = async () => { try { await navigator.share(data); return true; } catch (e) { if (e.name === 'NotAllowedError') return false; if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message, 'error'); return true; } };
+    if (lean) toast(t('share.noPhoto'));
+    const share = async () => { try { await navigator.share(data); return true; } catch (e) { if (e.name === 'NotAllowedError') return false; if (e.name !== 'AbortError') toast(t('share.failed', { error: e.message }), 'error'); return true; } };
     // Making the file can outlast the tap that allows sharing: then one more tap shares the ready file.
-    if (!await share() && await ask({ id: 'share-ready', title: `Your ${p.noun} is ready`, text: file.name, buttons: [['share', `Share ${p.noun}`, 'primary']] })) await share();
+    if (!await share() && await ask({ id: 'share-ready', title: t('share.ready', { noun: p.noun }), text: file.name, buttons: [['share', t('share.button', { noun: p.noun }), 'primary']] })) await share();
   }
   const downloadFormat = (id) => deliver(id, 'download');
 
@@ -585,34 +613,34 @@
     if (!panel) return;
     const keep = document.activeElement && panel.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     const embed = embedOn(), layout = layoutLabel(layoutOf(PCV.layouts));
-    const cv = activeRecord(), title = cv ? cv.title : 'Master CV';
-    const inside = embed ? '5 data files inside' : 'no data inside';
-    const detail = { pdf: `${layout} layout, ${inside}`, docx: `${layout} layout, ${inside}`, md: `Plain text, ${inside}`,
-      zip: embed ? 'PDF, Word, Markdown and the 5 data files' : 'PDF, Word and Markdown without data, and the 5 data files on their own' };
+    const cv = activeRecord(), title = cv ? cv.title : t('cv.master');
+    const inside = embed ? 'yes' : 'no';
+    const detail = { pdf: t('export.detail.layout', { layout, inside }), docx: t('export.detail.layout', { layout, inside }), md: t('export.detail.md', { inside }),
+      zip: t('export.detail.zip', { inside }) };
     const row = (p) => {
       const mode = shareMode(p), did = 'export-d-' + p.id;
       return h('li', { class: 'pkg', 'data-pkg': p.id },
-        h('div', { class: 'pkg-text' }, h('span', { class: 'pkg-name' }, p.name, h('span', { class: 'pkg-ext' }, p.ext)), h('span', { class: 'pkg-detail', id: did }, detail[p.id] || PCV.formats[p.id].filename)),
+        h('div', { class: 'pkg-text' }, h('span', { class: 'pkg-name' }, p.data && p.id !== 'hresume' ? h('span', { translate: 'no' }, p.name) : p.name, h('span', { class: 'pkg-ext', translate: 'no' }, p.ext)), detail[p.id] ? h('span', { class: 'pkg-detail', id: did }, detail[p.id]) : h('span', { class: 'pkg-detail', id: did, translate: 'no' }, PCV.formats[p.id].filename)),
         h('div', { class: 'pkg-actions' },
-          mode ? h('button', { type: 'button', class: 'btn ghost pkg-share', 'data-key': 'share-' + p.id, id: 'export-share-' + p.id, 'aria-label': mode === 'file' ? `Share ${p.name}` : `Share ${p.name} as text`, 'aria-describedby': did, onclick: () => { closeExport(true); deliver(p.id, 'share'); } }, mode === 'file' ? 'Share' : 'Share text') : null,
-          h('button', { type: 'button', class: 'btn pkg-download', 'data-key': 'download-' + p.id, id: 'export-' + p.id, 'aria-label': `Download ${p.name}`, 'aria-describedby': did, onclick: () => { closeExport(true); deliver(p.id, 'download'); } }, 'Download')));
+          mode ? h('button', { type: 'button', class: 'btn ghost pkg-share', 'data-key': 'share-' + p.id, id: 'export-share-' + p.id, 'aria-label': t(mode === 'file' ? 'export.shareLabel' : 'export.shareTextLabel', { name: p.name }), 'aria-describedby': did, onclick: () => { closeExport(true); deliver(p.id, 'share'); } }, t(mode === 'file' ? 'export.share' : 'export.shareText')) : null,
+          h('button', { type: 'button', class: 'btn pkg-download', 'data-key': 'download-' + p.id, id: 'export-' + p.id, 'aria-label': t('export.downloadLabel', { name: p.name }), 'aria-describedby': did, onclick: () => { closeExport(true); deliver(p.id, 'download'); } }, t('export.download'))));
     };
     const docs = PACKAGES.filter((p) => p.embeds), data = PACKAGES.filter((p) => p.data);
     const toggle = h('input', { type: 'checkbox', role: 'switch', id: 'export-embed', 'data-key': 'embed', checked: embed, 'aria-describedby': 'export-embed-note', onchange: (e) => setEmbed(e.target.checked) });
     panel.replaceChildren(
-      h('div', { class: 'export-head' }, h('h2', { id: 'export-title' }, 'Export ', h('span', { class: 'export-cv' }, `“${title}”`)),
-        h('button', { type: 'button', class: 'icon export-close', 'data-key': 'close', 'aria-label': 'Close', onclick: () => closeExport(true) }, '✕')),
+      h('div', { class: 'export-head' }, h('h2', { id: 'export-title' }, t('export.title'), ' ', h('span', { class: 'export-cv', translate: cv ? 'no' : null }, t('export.cvTitle', { title }))),
+        h('button', { type: 'button', class: 'icon export-close', 'data-key': 'close', 'aria-label': t('dialog.close'), onclick: () => closeExport(true) }, '✕')),
       h('section', { class: 'export-docs', 'aria-labelledby': 'export-docs-h' },
-        h('h3', { id: 'export-docs-h', class: 'export-group' }, 'Documents'),
+        h('h3', { id: 'export-docs-h', class: 'export-group' }, t('export.documents')),
         h('ul', { class: 'pkgs' }, docs.map(row)),
-        h('label', { class: 'embed', for: 'export-embed' }, toggle, h('span', { class: 'embed-text' }, h('b', null, 'Include machine-readable data'),
-          h('span', { id: 'export-embed-note' }, 'JSON Resume, Europass, HR Open, schema.org and hResume inside the PDF, Word and Markdown files, so they can be imported again without loss. Applies to every CV.')))),
+        h('label', { class: 'embed', for: 'export-embed' }, toggle, h('span', { class: 'embed-text' }, h('b', null, t('export.embed')),
+          h('span', { id: 'export-embed-note' }, t('export.embedNote'))))),
       h('section', { class: 'export-all', 'aria-labelledby': 'export-all-h' },
-        h('h3', { id: 'export-all-h', class: 'export-group' }, 'Everything'),
+        h('h3', { id: 'export-all-h', class: 'export-group' }, t('export.everything')),
         h('ul', { class: 'pkgs' }, row(pkg('zip')))),
       h('section', { class: 'export-data' },
         h('h3', { class: 'export-group' }, h('button', { type: 'button', class: 'export-more', id: 'export-data-btn', 'data-key': 'data', 'aria-expanded': String(dataOpen), 'aria-controls': 'export-data',
-          onclick: () => { dataOpen = !dataOpen; renderExport(); } }, h('span', { class: 'caret', 'aria-hidden': 'true' }), 'Data files', h('span', { class: 'export-count' }, ` (${data.length})`))),
+          onclick: () => { dataOpen = !dataOpen; renderExport(); } }, h('span', { class: 'caret', 'aria-hidden': 'true' }), t('export.dataFiles'), h('span', { class: 'export-count' }, ' ' + t('export.count', { count: data.length })))),
         h('ul', { class: 'pkgs', id: 'export-data', hidden: !dataOpen }, data.map(row))));
     const back = keep && panel.querySelector(`[data-key="${keep}"]`);
     if (back) back.focus();
@@ -643,36 +671,42 @@
   // a non-modal dialog: leaving it (Tab past its end, a click elsewhere) closes it
   panel.addEventListener('focusout', (e) => { if (e.relatedTarget && !panel.contains(e.relatedTarget) && e.relatedTarget !== exportBtn) closeExport(false); });
 
-  const item = (title, detail, run, id) => h('button', { type: 'button', role: 'menuitem', tabindex: '-1', id, onclick: () => { closeMenus(true); run(); } }, h('b', null, title), h('span', null, detail));
+  const item = (title, detail, run, id, attrs) => h('button', Object.assign({ type: 'button', role: 'menuitem', tabindex: '-1', id, onclick: () => { closeMenus(true); run(); } }, attrs), h('b', null, title), h('span', null, detail));
 
-  /* ---------- ⋯: import, backup, samples, source, about ---------- */
-  $('#more-menu').append(
-    item('Import…', 'JSON Resume, Europass, HR Open, JSON-LD, hResume, a PDF, Word document or ZIP made here, a LinkedIn export, or a backup', () => $('#import-input').click()),
-    item('Back up everything', 'The master CV with every CV and translation, as one JSON file', backupAll),
-    item('Samples…', 'Example resumes in several languages and layouts', samples),
-    item('Edit source (JSON)', 'The master file itself (all CVs included), for advanced edits', editSource),
-    item('About & agents', 'What this is, privacy, and how AI agents can use it', about),
-  );
+  /* ---------- ⋯: import, backup, samples, source, language, about ---------- */
+  function moreMenu() {
+    const cur = ui.languages().find((l) => l.tag === ui.lang);
+    $('#more-menu').replaceChildren(
+      item(t('more.import'), t('more.importDetail'), () => $('#import-input').click()),
+      item(t('more.backup'), t('more.backupDetail'), backupAll),
+      item(t('more.samples'), t('more.samplesDetail'), samples),
+      item(t('more.source'), t('more.sourceDetail'), editSource),
+      item(t('more.language'), cur ? cur.name : ui.lang, chooseLanguage, 'more-language', { 'data-lang-detail': '' }),
+      item(t('more.about'), t('more.aboutDetail'), about),
+    );
+    const d = $('#more-language span'); if (d) { d.lang = ui.lang; d.dir = ui.dir; d.setAttribute('translate', 'no'); }
+  }
+  moreMenu();
   function backupAll() {
     U.download(`polyglot-cv-backup-${new Date().toISOString().slice(0, 10)}.json`, C.backup(doc), 'application/json;charset=utf-8');
-    toast('Backed up the master CV and ' + cvs().length + ' CV' + (cvs().length === 1 ? '' : 's'));
+    toast(t('toast.backedUp', { count: cvs().length }));
   }
   /** "Replace everything?" — true when the app is empty or the person agrees. */
   async function replaceOk(what) {
     if (isEmpty()) return true;
     const n = cvs().length;
-    return !!(await ask({ title: 'Replace everything?', text: `${what} replaces your master CV${n ? ` and all ${n} of your CVs` : ''}. Back up everything first (⋯ → Back up everything) if you may need them again.`,
-      buttons: [['replace', 'Replace everything', 'danger']] }));
+    return !!(await ask({ title: t('replace.title'), text: t('replace.text', { what, count: n }),
+      buttons: [['replace', t('replace.ok'), 'danger']] }));
   }
   async function samples() {
-    const r = await ask({ title: 'Samples', text: 'Example resumes to look around with: several languages, scripts and national layouts.', buttons: SAMPLES, list: true });
-    if (!r || !(await replaceOk('The sample'))) return;
+    const r = await ask({ title: t('samples.title'), text: t('samples.text'), buttons: SAMPLES(), list: true });
+    if (!r || !(await replaceOk(t('replace.what.sample')))) return;
     replaceAll(M.sample(r.value), true);
   }
   /** The whole doc as JSON. Nothing applies while typing: Apply applies a JSON object that is a resume or a doc (asking
    * first when that would remove CVs); Cancel leaves everything as it was. */
   function editSource() {
-    const ta = h('textarea', { id: 'json-edit', spellcheck: 'false', 'aria-label': 'Source of the master CV (JSON)' });
+    const ta = h('textarea', { id: 'json-edit', spellcheck: 'false', translate: 'no', 'aria-label': t('source.label') });
     ta.value = C.backup(doc);
     const st = h('span', { id: 'json-status', role: 'status' });
     const say = (text, ok) => { st.textContent = text; st.className = ok ? 'ok' : 'bad'; };
@@ -680,25 +714,25 @@
     const parse = () => {
       let j;
       try { j = JSON.parse(ta.value); } catch (e) { return { error: e.message }; }
-      if (!U.isObj(j)) return { error: 'Not applied: the source must be a JSON object (the master CV), not ' + (Array.isArray(j) ? 'a list' : j === null ? 'null' : 'a ' + typeof j) + '.' };
-      if (!U.isObj(j.basics) && !(U.isObj(j.meta) && U.isObj(j.meta.polyglotcv))) return { error: 'Not applied: this object has no basics and no meta.polyglotcv, so it is not a resume.' };
+      if (!U.isObj(j)) return { error: t('source.notObject', { kind: Array.isArray(j) ? 'list' : j === null ? 'null' : typeof j }) };
+      if (!U.isObj(j.basics) && !(U.isObj(j.meta) && U.isObj(j.meta.polyglotcv))) return { error: t('source.notResume') };
       return { next: C.migrate(j) };
     };
-    let t;
+    let tm;
     ta.addEventListener('input', () => {
-      clearTimeout(t);
-      t = setTimeout(() => { const r = parse(); if (r.error) say(r.error, false); else say('Valid — press Apply to use it', true); }, 250);
+      clearTimeout(tm);
+      tm = setTimeout(() => { const r = parse(); if (r.error) say(r.error, false); else say(t('source.valid'), true); }, 250);
     });
-    ask({ id: 'json-dialog', title: 'Source (JSON) of the master CV', wide: true,
-      body: [h('p', { class: 'hint' }, 'JSON Resume v1.0.0 plus a few optional extensions; your CVs and translations are in meta.polyglotcv. Nothing changes until you press Apply; Cancel leaves everything as it was. ', st), ta],
-      buttons: [['apply', 'Apply', 'primary']],
+    ask({ id: 'json-dialog', title: t('source.title'), wide: true,
+      body: [h('p', { class: 'hint' }, t('source.hint'), ' ', st), ta],
+      buttons: [['apply', t('source.apply'), 'primary']],
       validate: () => {
-        clearTimeout(t);
+        clearTimeout(tm);
         const r = parse();
         if (r.error) { say(r.error, false); ta.focus(); return false; }
         const keep = new Set((r.next.meta.polyglotcv.cvs || []).map((c) => c.id)), gone = cvs().filter((c) => !keep.has(c.id));
-        if (gone.length && !confirm(`Applying this removes ${gone.length} CV${gone.length === 1 ? '' : 's'} (${gone.map((c) => '“' + c.title + '”').join(', ')}) with ${gone.length === 1 ? 'its' : 'their'} tailoring. Remove ${gone.length === 1 ? 'it' : 'them'}?`)) {
-          say('Not applied: your CVs are kept.', false); return false;
+        if (gone.length && !confirm(t('source.removesCvs', { count: gone.length, titles: ui.list(gone.map((c) => t('export.cvTitle', { title: c.title }))) }))) {
+          say(t('source.kept'), false); return false;
         }
         setDoc(r.next);
         if (!cvs().some((c) => c.id === activeCv)) activeCv = null;
@@ -708,15 +742,17 @@
   }
   function about() {
     const a = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
-    ask({ title: 'About Polyglot CV', cancel: 'Close', body: [
-      h('p', null, 'Write your resume once as a master CV, then make a CV for each application — in any layout and language — and export it as a PDF that embeds JSON Resume, Europass XML, HR Open, schema.org JSON-LD and hResume, or as each of those files.'),
-      h('p', null, 'Everything stays in this browser: nothing is uploaded. Back up everything (⋯) to keep a copy or move to another device.',
+    // (relative: the site's own pages; a localized entry page /<lang>/app/ has <base href="/">)
+    const root = '';
+    ask({ title: t('about.title'), cancel: t('dialog.close'), body: [
+      h('p', null, t('about.what')),
+      h('p', null, t('about.privacy'),
         // the privacy page exists on the website (tools/build-site.mjs), not next to a file opened from disk
-        /^https?:$/.test(location.protocol) ? [' ', a('privacy/', 'Privacy')] : null),
+        /^https?:$/.test(location.protocol) ? [' ', a(root + 'privacy/', t('about.privacyLink'))] : null),
       // so do the pages on what résumé software reads from a CV
-      /^https?:$/.test(location.protocol) ? h('p', null, 'Why résumé parsers misread CVs: ', a('ats-friendly-resume/', 'ATS-friendly résumés'), ' and ', a('proof/', 'see what résumé software reads'), '.') : null,
-      h('p', null, 'For AI agents: ', a('llms.txt', 'llms.txt'), ', the ', a('agents/guide.md', 'agent guide'), ', the in-page ', a('agents/webmcp.md', 'WebMCP tools'), ' and an ', a('skills/polyglot-cv/SKILL.md', 'Agent Skill'), '.'),
-      h('p', { class: 'hint' }, PCV.GENERATOR),
+      /^https?:$/.test(location.protocol) ? h('p', null, ui.parts('about.parsers', { ats: a(root + 'ats-friendly-resume/', t('about.atsLink')), proof: a(root + 'proof/', t('about.proofLink')) })) : null,
+      h('p', null, ui.parts('about.agents', { llms: h('a', { href: root + 'llms.txt', target: '_blank', rel: 'noopener', translate: 'no' }, 'llms.txt'), guide: a(root + 'agents/guide.md', t('about.agentGuide')), webmcp: a(root + 'agents/webmcp.md', t('about.webmcp')), skill: a(root + 'skills/polyglot-cv/SKILL.md', t('about.skill')) })),
+      h('p', { class: 'hint', translate: 'no' }, PCV.GENERATOR),
     ] });
   }
 
@@ -726,17 +762,17 @@
     const head = U.dec(bytes.subarray(0, 8));
     if (head.startsWith('%PDF')) {
       const files = await PCV.pdf.extract(bytes);
-      if (!files.length) throw new Error('This PDF carries no embedded resume data. (Only PDFs exported by this app, or Europass PDFs, can be re-imported.)');
+      if (!files.length) throw ui.error('import.pdfNoData');
       return importFrom(files, 'PDF');
     }
     if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
       const files = await U.unzip(bytes);
       if (PCV.docx.isDocx(files)) { // a Word document: the files it carries as Custom XML parts (ours: lossless)
         const parts = PCV.docx.extractParts(files);
-        if (!parts.length) throw new Error('This Word document carries no embedded resume data. (Only .docx files exported by this app can be re-imported; to use another document, copy its text into the form.)');
+        if (!parts.length) throw ui.error('import.docxNoData');
         return importFrom(parts.map((f) => ({ name: f.name, data: U.enc(f.data) })), 'DOCX');
       }
-      if (PCV.formats.linkedin && PCV.formats.linkedin.detectFiles(files)) return { model: PCV.formats.linkedin.importFiles(files), source: 'LinkedIn data export', notices: PCV.formats.linkedin.notices(files) };
+      if (PCV.formats.linkedin && PCV.formats.linkedin.detectFiles(files)) return { model: PCV.formats.linkedin.importFiles(files), source: 'LinkedIn data export', sourceText: t('import.source.linkedin'), notices: PCV.formats.linkedin.notices(files) };
       return importFrom(files, 'ZIP');
     }
     return importText(U.dec(bytes).replace(/^﻿/, ''), name);
@@ -745,60 +781,60 @@
     const rank = (f) => { const base = f.name.split('/').pop(); const i = PREFER.indexOf(base); return i < 0 ? (/\.pdf$/i.test(base) ? 50 : /\.docx$/i.test(base) ? 51 : /\.(md|markdown)$/i.test(base) ? 52 : 99) : i; };
     const sorted = files.slice().sort((a, b) => rank(a) - rank(b));
     for (const f of sorted) {
-      try { const r = await importFile(f.name, f.data); return Object.assign({}, r, { source: `${r.source} (from ${container}: ${f.name})` }); }
+      try { const r = await importFile(f.name, f.data); return Object.assign({}, r, { source: `${r.source} (from ${container}: ${f.name})`, sourceText: t('import.source.inside', { source: r.sourceText || r.source, container, file: f.name }) }); }
       catch (e) { /* try the next file */ }
     }
-    throw new Error(`No importable resume found in this ${container}.`);
+    throw ui.error('import.nothingIn', { container });
   }
   /** { model, source } — `backup: true` (model = the backup's JSON) for a backup made by "Back up everything". */
   function importText(text, name) {
     let json = null;
     try { json = JSON.parse(text); } catch (e) { /* not JSON */ }
-    if (json && C.isBackup(json)) return { model: json, source: 'Polyglot CV backup', backup: true };
+    if (json && C.isBackup(json)) return { model: json, source: 'Polyglot CV backup', sourceText: t('import.source.backup'), backup: true };
     if (!json && PCV.markdown.detect(text, name)) return importMarkdown(text);
     const order = json ? ['jsonld', 'hropen', 'jsonresume'] : /^\s*(<\?xml|<(\w+:)?Candidate)/.test(text) ? ['europass', 'hresume'] : ['hresume', 'europass'];
     for (const id of order) {
       const f = PCV.formats[id];
       if (f.detect(text, json)) return { model: f.import(text, json), source: f.label };
     }
-    if (json) return { model: PCV.formats.jsonresume.import(text, json), source: 'JSON (treated as JSON Resume)' };
-    throw new Error(`Unrecognised file${name ? ' “' + name + '”' : ''}. Supported: JSON Resume, Europass XML, HR Open JSON, JSON-LD, hResume HTML, PDF/DOCX/Markdown/ZIP exported by this app.`);
+    if (json) return { model: PCV.formats.jsonresume.import(text, json), source: 'JSON (treated as JSON Resume)', sourceText: t('import.source.json') };
+    throw ui.error('import.unrecognised', { name: name || '', named: name ? 'yes' : 'no' });
   }
   /** A Markdown file: the data files it carries in link reference definitions (fenced code blocks before; ours: lossless from resume.json). Its text is not
    *  read: a CV cannot be told apart from any other text there. */
   async function importMarkdown(text) {
     const files = await PCV.markdown.extract(text);
-    if (!files.length) throw new Error('This Markdown file carries no embedded resume data. (Only Markdown files exported by this app with “Include machine-readable data” on can be imported; to use another file, copy its text into the form.)');
+    if (!files.length) throw ui.error('import.mdNoData');
     const r = await importFrom(files.map((f) => ({ name: f.name, data: U.enc(f.data) })), 'Markdown');
-    return Object.assign(r, { notices: (r.notices || []).concat('Read from the data at the end of the Markdown file; changes made to its text are not imported.') });
+    return Object.assign(r, { notices: (r.notices || []).concat(ui.note('import.mdNotice')) });
   }
   async function doImport(file) {
     let r;
-    try { r = await importFile(file.name, new Uint8Array(await file.arrayBuffer())); } catch (e) { console.error(e); toast(e.message, 'error'); return; }
+    try { r = await importFile(file.name, new Uint8Array(await file.arrayBuffer())); } catch (e) { console.error(e); toast(ui.errorText(e), 'error'); return; }
     try {
       if (r.backup) {
-        if (!(await replaceOk(`The backup “${file.name}”`))) return;
+        if (!(await replaceOk(t('replace.what.backup', { file: file.name })))) return;
         replaceAll(r.model);
-        toast(`Restored the backup: the master CV and ${cvs().length} CV${cvs().length === 1 ? '' : 's'}`);
+        toast(t('import.restored', { count: cvs().length }));
         return;
       }
-      const name = M.displayName(M.normalize(r.model).basics) || file.name;
+      const name = M.displayName(M.normalize(r.model).basics) || file.name, source = r.sourceText || r.source;
       let how = 'replace';
       if (!isEmpty()) {
-        const a = await ask({ title: `Import “${name}”`, text: `Read from ${r.source}. What should it become?`, list: true,
+        const a = await ask({ title: t('import.title', { name }), text: t('import.question', { source }), list: true,
           body: h('ul', { class: 'hint import-choices' },
-            h('li', null, 'Use as master: the file’s content replaces your master CV’s entries — entries it lacks are removed from the master (your CVs and their tailoring stay).'),
-            h('li', null, 'Add as a new CV: one more CV that prints what the file holds; your master keeps its entries.'),
-            h('li', null, 'Replace everything: the file replaces your master CV and all your CVs.')),
-          buttons: [['master', 'Use as master (keep my CVs)'], ['cv', 'Add as a new CV'], ['replace', 'Replace everything', 'danger']] });
+            h('li', null, t('import.masterHint')),
+            h('li', null, t('import.cvHint')),
+            h('li', null, t('import.replaceHint'))),
+          buttons: [['master', t('import.master')], ['cv', t('import.cv')], ['replace', t('replace.ok'), 'danger']] });
         if (!a) return;
         how = a.value;
       }
       if (how === 'master') { const x = C.useAsMaster(doc, r.model); setDoc(x.doc); switchTo(x.cvId || activeCv); }
-      else if (how === 'cv') switchTo(C.addAsCV(doc, r.model, { title: 'Imported · ' + name }));
+      else if (how === 'cv') switchTo(C.addAsCV(doc, r.model, { title: t('import.cvTitle', { name }) }));
       else replaceAll(r.model, true);
-      toast('Imported from ' + r.source + (/JSON Resume|PDF|DOCX|ZIP|Markdown/.test(r.source) ? '' : ' — check the result: other formats carry less detail than JSON Resume.') + (r.notices || []).map((n) => ' ' + n).join(''));
-    } catch (e) { console.error(e); toast(e.message, 'error'); }
+      toast([t('import.done', { source, lossy: /JSON Resume|PDF|DOCX|ZIP|Markdown/.test(r.source) ? 'no' : 'yes' }), ...(r.notices || []).map(ui.text)].join(' '));
+    } catch (e) { console.error(e); toast(ui.errorText(e), 'error'); }
   }
   $('#import-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) doImport(f); e.target.value = ''; });
   window.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drop'); });
@@ -854,26 +890,28 @@
   })();
   /** A notice: the link asked for layout `id`; the stored CVs stay as they are unless the person picks an action. */
   function offerLayout(id) {
-    const cv = activeRecord(), label = layoutLabel(id);
+    const cv = activeRecord(), label = layoutLabel_(id);
     if (cv ? cv.settings.layout === id : id === 'default') return; // already shown in it
     const done = () => { const n = $('#layout-offer'); if (n) { const back = n.contains(document.activeElement); n.remove(); if (back) $('#switcher-btn').focus({ preventScroll: true }); } };
-    const newCv = () => { done(); const nid = C.createCV(doc, { layout: id }); switchTo(nid); toast('Created “' + activeRecord().title + '”'); };
+    const newCv = () => { done(); const nid = C.createCV(doc, { layout: id }); switchTo(nid); toast(t('toast.created', { title: activeRecord().title })); };
     const switchCv = () => {
       done();
       const rec = cvs().find((c) => c.id === cv.id);
       if (!rec) return;
       rec.settings.layout = id;
       switchTo(rec.id);
-      toast('“' + rec.title + '” now uses ' + label);
+      toast(t('layoutOffer.switched', { title: rec.title, layout: label }));
     };
-    const text = cv ? ` You are viewing “${cv.title}” (${layoutLabel(cv.settings.layout || 'default')}); nothing changes unless you choose.`
-      : ' You are viewing your master CV; nothing changes unless you choose.';
-    $('#notices').append(h('div', { class: 'notice', id: 'layout-offer' },
-      h('p', { role: 'status' }, h('b', null, `This link is for the ${label} layout.`), text),
+    const text = cv ? t('layoutOffer.viewingCv', { title: cv.title, layout: layoutLabel_(cv.settings.layout || 'default') }) : t('layoutOffer.viewingMaster');
+    const old = $('#layout-offer');
+    const n = h('div', { class: 'notice', id: 'layout-offer' },
+      h('p', { role: 'status' }, h('b', null, t('layoutOffer.title', { layout: label })), ' ', h('span', null, text)),
       h('div', { class: 'notice-actions' },
-        cv ? h('button', { type: 'button', class: 'btn primary', 'data-act': 'switch', onclick: switchCv }, `Switch “${cv.title}” to ${label}`) : null,
-        h('button', { type: 'button', class: 'btn' + (cv ? '' : ' primary'), 'data-act': 'new', onclick: newCv }, `New CV in ${label}`),
-        h('button', { type: 'button', class: 'btn ghost', 'data-act': 'dismiss', onclick: done }, 'Dismiss'))));
+        cv ? h('button', { type: 'button', class: 'btn primary', 'data-act': 'switch', onclick: switchCv }, t('layoutOffer.switch', { title: cv.title, layout: label })) : null,
+        h('button', { type: 'button', class: 'btn' + (cv ? '' : ' primary'), 'data-act': 'new', onclick: newCv }, t('layoutOffer.new', { layout: label })),
+        h('button', { type: 'button', class: 'btn ghost', 'data-act': 'dismiss', onclick: done }, t('notice.dismiss'))));
+    if (old) old.replaceWith(n); else $('#notices').append(n);
+    redraw.layoutOffer = () => { if ($('#layout-offer')) offerLayout(id); };
   }
 
   /* ---------- installed app: offline cache, files opened with the app, files shared to it ---------- */
@@ -916,13 +954,13 @@
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'p' || document.querySelector('dialog[open]')) return;
     e.preventDefault();
     const win = window.open('', '_blank'); // opened now, while the key press still counts as a user action
-    toast('Typesetting PDF to print…');
+    toast(t('print.busy'));
     try {
       const { bytes } = await exportedPDF();
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       if (win) win.location = url; else U.download(fileBase() + '.pdf', bytes, 'application/pdf');
       setTimeout(() => URL.revokeObjectURL(url), 120000);
-    } catch (err) { console.error(err); if (win) win.close(); toast('PDF failed: ' + err.message, 'error'); }
+    } catch (err) { console.error(err); if (win) win.close(); toast(t('export.failed', { name: t('export.pdf.name'), error: ui.errorText(err) }), 'error'); }
   });
 
   /* ---------- opened from a local file (file://) ---------- */
@@ -937,18 +975,18 @@
     if (blankLoad) return;
     blankLoad = true;
     setSaved(NOT_KEPT);
-    const reload = h('button', { type: 'button', class: 'btn primary', onclick: reloadBlank }, 'Reload page');
+    const reload = h('button', { type: 'button', class: 'btn primary', 'data-i18n': 'storage.reload', onclick: reloadBlank }, t('storage.reload'));
     $('#notices').append(h('div', { class: 'notice', id: 'storage-blank' },
-      h('p', { role: 'alert' }, h('b', null, 'Your saved CV didn’t load this time.'), ' Chrome, Edge and similar browsers sometimes open a local file with empty storage. Reload the page to get your CV back, before you edit.'),
-      h('div', { class: 'notice-actions' }, reload, h('button', { type: 'button', class: 'btn', onclick: startFresh }, 'Start fresh here'))));
+      h('p', { role: 'alert' }, h('b', { 'data-i18n': 'storage.blankTitle' }, t('storage.blankTitle')), ' ', h('span', { 'data-i18n': 'storage.blankText' }, t('storage.blankText'))),
+      h('div', { class: 'notice-actions' }, reload, h('button', { type: 'button', class: 'btn', 'data-i18n': 'storage.fresh', onclick: startFresh }, t('storage.fresh')))));
     const w = $('#welcome');
     if (w && w.open) { w.close(); reload.focus(); }
   }
   /** "Start fresh here": the storage is taken as really empty (site data cleared, or no CV was ever saved): the notice
    *  goes and this tab saves again. */
   async function startFresh() {
-    const a = await ask({ id: 'fresh-ask', title: 'Start fresh in this tab?', text: 'Use this only if you cleared this browser’s data or never saved a CV here: this tab then saves your edits. If your saved CV just didn’t load, it is not loaded here and edits made here may not be kept: reload the page instead.',
-      buttons: [['fresh', 'Start fresh here', 'primary']] });
+    const a = await ask({ id: 'fresh-ask', title: t('storage.freshTitle'), text: t('storage.freshText'),
+      buttons: [['fresh', t('storage.fresh'), 'primary']] });
     if (!a) return;
     tryStore(() => sessionStorage.removeItem(HAD));
     blankLoad = false;
@@ -960,8 +998,8 @@
   /** Reload from an empty-storage load: edits made in it are lost, so with edits it asks first. */
   async function reloadBlank() {
     if (dirty()) {
-      const a = await ask({ id: 'reload-ask', title: 'Reload and lose your edits?', text: 'Edits made in this tab will be lost: this load didn’t use your saved storage. To keep them, back up everything (or export) first, then reload and import the backup.',
-        buttons: [['backup', 'Back up everything first', 'primary'], ['reload', 'Reload and lose my edits', 'danger']] });
+      const a = await ask({ id: 'reload-ask', title: t('storage.reloadTitle'), text: t('storage.reloadText'),
+        buttons: [['backup', t('storage.backupFirst'), 'primary'], ['reload', t('storage.reloadLose'), 'danger']] });
       if (!a) return;
       if (a.value === 'backup') { backupAll(); return; }
     }
@@ -1016,6 +1054,27 @@
     dlg.showModal(); show();
   })();
 
+  /* ---------- the interface language (js/ui.js): ⋯ → Language; applied at once, kept in this browser ---------- */
+  async function chooseLanguage() {
+    const langs = ui.languages(), stored = ui.stored;
+    const mark = (on) => (on ? { 'aria-current': 'true' } : {});
+    const r = await ask({ id: 'ui-language', title: t('lang.title'), text: t('lang.text'), list: true,
+      buttons: [['auto', t('lang.auto'), stored ? '' : 'current', mark(!stored && !ui.isPseudo(ui.lang))],
+        ...langs.map((l) => [l.tag, l.name, l.tag === ui.lang && (stored || ui.isPseudo(l.tag)) ? 'current' : '', Object.assign({ lang: l.tag, dir: l.dir, translate: 'no' }, mark(l.tag === ui.lang && (stored || ui.isPseudo(l.tag))))])] });
+    if (!r) return;
+    if (r.value === 'auto') ui.setLang(null, { store: true, force: true });
+    else ui.setLang(r.value, { store: !ui.isPseudo(r.value), force: true });
+    const m = $('#more-btn'); if (m) m.focus({ preventScroll: true });
+  }
+  /** Everything drawn by script is drawn again in the new language (the static text: PCV.ui.apply). */
+  ui.onChange(() => {
+    localeList(); moreMenu(); formatOptions();
+    if (savedKey) setSaved(savedKey);
+    if (statusMsg) setStatus(statusMsg[0], statusMsg[1]);
+    Object.values(redraw).forEach((fn) => { if (fn) fn(); });
+    refreshViews();
+    if (panel && !panel.hidden) renderExport();
+  });
   renderBar(); renderEditor(); renderPreview(); renderPDF();
   PCV.app = {
     /** The CV being viewed, as plain JSON Resume (a copy). */

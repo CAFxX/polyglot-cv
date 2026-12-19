@@ -5,8 +5,10 @@
 // <link rel="alternate" hreflang>, every language it exists in plus x-default (the English page, or the page itself when
 // it exists in one language only). A page exists in the languages whose catalog has it: the form pages (FORM_PAGES) are
 // written natively for one audience each (/ja/rirekisho/, /de/lebenslauf/, /us-federal-resume/ …), so each has one
-// language. The app page itself (`/`) is English only until the app's own interface is translated (APP_LANGS); pages
-// in other languages link to it there.
+// language. The app has one entry page per language of its interface (appLangs(): a UI catalog js/i18n/ui-<lang>.js and
+// a site-strings/<lang>.json with the app's pitch): `/` in English (also x-default), `/<lang>/app/` in every other
+// language, each the whole app with its interface preset to that language (tools/build-site.mjs), all in one hreflang
+// cluster; pages in a language without an entry page link to the English app.
 //
 // Used by tools/build-agent-files.mjs (syncSources: the pitch in index.html, manifest.webmanifest, llms.txt and
 // README.md, checked by CI to be up to date) and tools/build-site.mjs (the head of every deployed page, the static pages,
@@ -14,10 +16,18 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_LANG = 'en';
-export const APP_LANGS = ['en'];
+/** What a site-strings catalog needs for the app's entry page in its language. */
+export const APP_KEYS = ['title', 'description', 'headline', 'ogImageAlt', 'featureList', 'locale', 'dir', 'name'];
+/** Pseudo-locales (js/ui.js) a test build may add as entry pages (PCV_TEST_APP_LANGS=en-XA,ar-XB): never deployed. */
+export const PSEUDO_LANGS = ['en-XA', 'ar-XB'];
+const testLangs = () => String(process.env.PCV_TEST_APP_LANGS || '').split(',').map((x) => x.trim()).filter((x) => PSEUDO_LANGS.includes(x));
+/** The languages of the app's interface that have an entry page: a UI catalog and the app's pitch in site-strings/. */
+export const appLangs = () => langs().filter((l) => (l === DEFAULT_LANG || existsSync(join(root, 'js', 'i18n', `ui-${l}.js`))) && APP_KEYS.every((k) => strings(l)[k] != null))
+  .concat(testLangs());
 /** page id → path below the language prefix */
 export const PAGES = {
   app: '/', privacy: '/privacy/', 'ats-friendly-resume': '/ats-friendly-resume/', proof: '/proof/',
@@ -36,14 +46,65 @@ export const OG_IMAGE = { file: 'assets/og-image-en.png', width: 1200, height: 6
 export const ogImageFile = (page) => (FORM_PAGES.includes(page) ? `assets/og-image-${page}.png` : OG_IMAGE.file);
 export const BEACON_SRC = 'https://static.cloudflareinsights.com/beacon.min.js';
 
-export const langs = () => readdirSync(join(root, 'site-strings')).filter((f) => /^[a-z]{2,3}(-[A-Za-z0-9]+)*\.json$/.test(f)).map((f) => f.slice(0, -5)).sort((a, b) => (a === DEFAULT_LANG ? -1 : b === DEFAULT_LANG ? 1 : a < b ? -1 : 1));
-export const strings = (lang = DEFAULT_LANG) => JSON.parse(readFileSync(join(root, 'site-strings', lang + '.json'), 'utf8'));
-/** The path of a page in a language: `/` and `/privacy/` for English, `/de/`, `/de/privacy/` for German. */
-export const pagePath = (lang, page) => (lang === DEFAULT_LANG ? '' : '/' + lang) + PAGES[page];
+const realLangs = () => readdirSync(join(root, 'site-strings')).filter((f) => /^[a-z]{2,3}(-[A-Za-z0-9]+)*\.json$/.test(f)).map((f) => f.slice(0, -5)).sort((a, b) => (a === DEFAULT_LANG ? -1 : b === DEFAULT_LANG ? 1 : a < b ? -1 : 1));
+export const langs = () => realLangs().concat(testLangs());
+/** A language's site catalog. A pseudo-locale's (test builds) is the English one with the app's pitch pseudo-localized. */
+export function strings(lang = DEFAULT_LANG) {
+  if (PSEUDO_LANGS.includes(lang)) {
+    const en = strings(DEFAULT_LANG), ui = uiFor(lang), ps = (x) => ui.t ? ui.pseudo(lang, x) : x;
+    return Object.assign({}, en, { lang, locale: lang.replace('-', '_'), dir: ui.dirOf(lang), pages: {}, nav: en.nav,
+      title: ps(en.title), description: ps(en.description), headline: ps(en.headline), ogImageAlt: ps(en.ogImageAlt) });
+  }
+  return JSON.parse(readFileSync(join(root, 'site-strings', lang + '.json'), 'utf8'));
+}
+/** The path of a page in a language: `/` and `/privacy/` for English, `/de/privacy/` for German; the app's entry page in
+ *  another language is `/<lang>/app/` (`/de/` stays free for a German home page). */
+export const pagePath = (lang, page) => (page === 'app' && lang !== DEFAULT_LANG ? `/${lang}/app/` : (lang === DEFAULT_LANG ? '' : '/' + lang) + PAGES[page]);
 /** The languages a page exists in. */
-export const pageLangs = (page) => (page === 'app' ? APP_LANGS : langs().filter((l) => strings(l).pages && strings(l).pages[page]));
-/** The app's address from a page in `lang` (the app exists in APP_LANGS only). */
-export const appPath = (lang) => pagePath(APP_LANGS.includes(lang) ? lang : DEFAULT_LANG, 'app');
+export const pageLangs = (page) => (page === 'app' ? appLangs() : realLangs().filter((l) => strings(l).pages && strings(l).pages[page]));
+/** The app's address from a page in `lang`: its own entry page once the interface exists in that language, else `/`. */
+export const appPath = (lang) => pagePath(appLangs().includes(lang) ? lang : DEFAULT_LANG, 'app');
+/** A page's hreflang alternates: [[hreflang, path]] for every language it exists in, then x-default (the English page,
+ *  or the page itself when it exists in one language only). The head's <link rel="alternate"> and the sitemap's
+ *  <xhtml:link> both list exactly these. */
+export function alternates(page) {
+  const ls = pageLangs(page), out = ls.map((l) => [l, pagePath(l, page)]);
+  const xDefault = ls.includes(DEFAULT_LANG) ? DEFAULT_LANG : ls.length === 1 ? ls[0] : null;
+  if (xDefault) out.push(['x-default', pagePath(xDefault, page)]);
+  return out;
+}
+
+/* ---------- the app's interface catalogs (js/ui.js) in Node: words of the entry pages ---------- */
+const uiCache = new Map();
+/** PCV.ui with every catalog, set to `lang` (a fresh context per language). */
+export function uiFor(lang = DEFAULT_LANG) {
+  if (uiCache.has(lang)) return uiCache.get(lang);
+  const window = {}; window.window = window;
+  const ctx = vm.createContext({ window, Intl, console, URLSearchParams });
+  vm.runInContext(readFileSync(join(root, 'js', 'ui.js'), 'utf8'), ctx);
+  for (const f of readdirSync(join(root, 'js', 'i18n')).filter((x) => /^ui-[\w-]+\.js$/.test(x)).sort()) vm.runInContext(readFileSync(join(root, 'js', 'i18n', f), 'utf8'), ctx);
+  const ui = window.PCV.ui;
+  ui.setLang(lang);
+  uiCache.set(lang, ui);
+  return ui;
+}
+const attrEsc = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const textEsc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** The app's static HTML (index.html) with its [data-i18n] text and [data-i18n-attr] attributes in `lang`, as js/ui.js's
+ *  apply() writes them at run time (the elements hold only text). */
+export function localizeHtml(html, lang) {
+  const ui = uiFor(lang);
+  let out = html.replace(/(<(\w+)\b[^>]*\sdata-i18n="([^"]+)"[^>]*>)([^<]*)(<\/\2>)/g, (m, open, tag, key, text, close) => open + textEsc(ui.t(key)) + close);
+  out = out.replace(/<\w+\b[^>]*\sdata-i18n-attr="([^"]+)"[^>]*>/g, (tag, spec) => {
+    for (const pair of spec.split(';').map((x) => x.trim()).filter(Boolean)) {
+      const i = pair.indexOf(':'), name = pair.slice(0, i).trim(), key = pair.slice(i + 1).trim();
+      const re = new RegExp(`(\\s${name}=")[^"]*(")`);
+      tag = re.test(tag) ? tag.replace(re, (x, a, b) => a + attrEsc(ui.t(key)) + b) : tag.replace(/>$/, ` ${name}="${attrEsc(ui.t(key))}">`);
+    }
+    return tag;
+  });
+  return out;
+}
 /** A form page: { page, lang, s (its catalog), p (its texts), path, layout } (each exists in one language). */
 export function formPage(page) {
   const [lang, ...more] = pageLangs(page);
@@ -54,10 +115,11 @@ export function formPage(page) {
 /** The app opened ready for a layout (js/app.js reads ?layout= once and removes it from the address). */
 export const layoutHref = (lang, layout) => `${appPath(lang)}?layout=${encodeURIComponent(layout)}`;
 /** Every static page of every language: [lang, page, path], in footer order. */
-export const staticPaths = () => langs().flatMap((l) => Object.keys(PAGES).filter((p) => p !== 'app' && pageLangs(p).includes(l)).map((p) => [l, p, pagePath(l, p)]));
+export const staticPaths = () => realLangs().flatMap((l) => Object.keys(PAGES).filter((p) => p !== 'app' && pageLangs(p).includes(l)).map((p) => [l, p, pagePath(l, p)]));
 /** The language and page id of a site path ('/' → app), or null. */
 export function pageAt(path) {
-  if (path === '/') return { lang: DEFAULT_LANG, page: 'app' };
+  const app = appLangs().find((l) => pagePath(l, 'app') === path);
+  if (app) return { lang: app, page: 'app' };
   const hit = staticPaths().find(([, , u]) => u === path);
   return hit ? { lang: hit[0], page: hit[1] } : null;
 }
@@ -97,10 +159,8 @@ export function analyticsSnippet(token) {
 /** canonical, hreflang alternates, Open Graph and Twitter tags of a deployed page. */
 export function headTags(s, page, { origin, ogImageUrl, ogImageAlt = (page !== 'app' && s.pages[page].ogImageAlt) || s.ogImageAlt }) {
   const t = pageText(s, page), url = origin + pagePath(s.lang, page), others = pageLangs(page);
-  const alt = others.map((l) => `<link rel="alternate" hreflang="${l}" href="${origin + pagePath(l, page)}">`);
-  // x-default: the English page; a page in one language only is its own default
-  const xDefault = others.includes(DEFAULT_LANG) ? DEFAULT_LANG : others.length === 1 ? others[0] : null;
-  if (xDefault) alt.push(`<link rel="alternate" hreflang="x-default" href="${origin + pagePath(xDefault, page)}">`);
+  // every language of the page, then x-default: the English page; a page in one language only is its own default
+  const alt = alternates(page).map(([l, u]) => `<link rel="alternate" hreflang="${l}" href="${origin + u}">`);
   const meta = (k, v, attr = 'property') => `<meta ${attr}="${k}" content="${esc(v)}">`;
   return [
     `<link rel="canonical" href="${url}">`, ...alt,

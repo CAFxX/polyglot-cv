@@ -90,7 +90,7 @@
     let photo = null;
     if (b.image && s.showPhoto !== false) {
       try { const im = await loadImage(b.image); photo = im.type === 'png' ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes); }
-      catch (e) { warnings.push({ message: 'The photo could not be loaded (it must be a data URL or a CORS-enabled image URL).', path: 'basics.image' }); }
+      catch (e) { warnings.push(PCV.ui.note('warn.photo', null, { path: 'basics.image' })); }
     }
     const top0 = f.y;
     f.rows([{ h: 40, draw: (pg, top) => tag.el('H1', DE, () => ctx.textBox(pg, T_.title, { x0, x1, top }, { style: st('serifLight', 24, INK), lead: 1.2 })) }]);
@@ -153,7 +153,7 @@
     f.note({ x0, x1 }, st('sans', 6.8, MUTED), mm(14));
     const n = ctx.pages.length;
     if (n > 1) tag.pagination(() => ctx.pages.forEach((pg, i) => ctx.textBox(pg, `${i + 1} / ${n}`, { x0, x1, top: mm(11) }, { style: st('sans', 7.5, MUTED), align: 'end' })));
-    if (n > 2) warnings.push(`Lebenslauf: ${n} pages. The Bundesagentur für Arbeit recommends at most two.`);
+    if (n > 2) warnings.push(PCV.ui.note('warn.lebenslauf.pages', { pages: n }));
   }
 
   PCV.layouts = PCV.layouts || {};

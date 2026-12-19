@@ -37,7 +37,7 @@
     const cols = COLS.slice(1).map((x, i) => mm(x - COLS[i]));
     let photo = null;
     if (b.image && s.showPhoto !== false) {
-      try { photo = await d.image(b.image); } catch (e) { d.warnings.push({ message: 'The photo could not be loaded (it must be a data URL or a CORS-enabled image URL).', path: 'basics.image' }); }
+      try { photo = await d.image(b.image); } catch (e) { d.warnings.push(PCV.ui.note('warn.photo', null, { path: 'basics.image' })); }
     }
     // title and 年月日現在 (numbers right-aligned before their 年 月 日, as on the form)
     // (a number on a right tab, its unit on a left tab just after it: a right tab aligns everything up to the next tab)
@@ -180,15 +180,14 @@
 
     /* ---- Anything that did not fit continues on an extra sheet (never dropped, never squeezed) ---- */
     if (hist.length || lics.length || motRest || reqRest) {
-      const extra = 'did not fit the official form and continue on an extra sheet. Consider shortening them.';
       const rowsNote = (list, what) => {
         if (!list.length) return;
         const at = list.find((r) => r.src);
-        d.warnings.push(Object.assign({ message: `履歴書: ${list.length} ${what} row(s)${at ? (at.text ? `, from “${at.text}” on,` : ', from this entry on,') : ''} ${extra}` }, at ? { path: at.src } : {}));
+        d.warnings.push(PCV.ui.note('warn.rirekisho.rows', { rows: list.length, box: what, from: at ? (at.text ? 'text' : 'entry') : 'none', text: (at && at.text) || '' }, at ? { path: at.src } : {}));
       };
       rowsNote(hist, '学歴・職歴'); rowsNote(lics, '免許・資格');
-      if (motRest) d.warnings.push({ message: `履歴書: the end of 志望の動機 ${extra.replace('continue', 'continues')}`, path: 'basics.application.' + (app.selfPR ? 'selfPR' : 'motivation') });
-      if (reqRest) d.warnings.push({ message: `履歴書: the end of 本人希望記入欄 ${extra.replace('continue', 'continues')}`, path: 'basics.application.requests' });
+      if (motRest) d.warnings.push(PCV.ui.note('warn.rirekisho.boxEnd', { box: '志望の動機' }, { path: 'basics.application.' + (app.selfPR ? 'selfPR' : 'motivation') }));
+      if (reqRest) d.warnings.push(PCV.ui.note('warn.rirekisho.boxEnd', { box: '本人希望記入欄' }, { path: 'basics.application.requests' }));
       let first = true;
       const next = () => { out.push(gap(first ? 0.3 : 3.8, first ? { pageBreakBefore: true } : {})); first = false; };
       if (hist.length) { next(); out.push(d.table({ cols: ccols, rows: [headRow([ja(T_.history.join('').replace('（各別にまとめて書く）', '') + T_.more, LBL)], 7.62), ...hist.map((r) => row(r, 9.08))] })); }
