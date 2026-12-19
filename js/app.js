@@ -535,8 +535,9 @@
     return mdMemo.text;
   };
   /** Text larger than this is not offered for sharing as text: an Android share intent carries at most about 1 MB, and
-   *  messaging apps cut long texts (a photo makes resume.json and the Markdown file 100 KB and more). */
-  const SHARE_TEXT_MAX = 64 * 1024;
+   *  messaging apps cut long texts (a photo makes resume.json and the Markdown file 100 KB and more). A Markdown file
+   *  of a full CV with its data in Base64, without a photo, is about 80 KB. */
+  const SHARE_TEXT_MAX = 128 * 1024;
   /** How a package can be shared on this device: 'file' (Web Share with files of its type), 'text' (its text, where
    *  only text can be shared: phones that refuse .md or .json files; up to SHARE_TEXT_MAX bytes), or null. */
   function shareMode(p) {
@@ -754,7 +755,7 @@
     if (json) return { model: PCV.formats.jsonresume.import(text, json), source: 'JSON (treated as JSON Resume)' };
     throw new Error(`Unrecognised file${name ? ' “' + name + '”' : ''}. Supported: JSON Resume, Europass XML, HR Open JSON, JSON-LD, hResume HTML, PDF/DOCX/Markdown/ZIP exported by this app.`);
   }
-  /** A Markdown file: the data files it carries in HTML comments (fenced code blocks before; ours: lossless from resume.json). Its text is not
+  /** A Markdown file: the data files it carries in link reference definitions (fenced code blocks before; ours: lossless from resume.json). Its text is not
    *  read: a CV cannot be told apart from any other text there. */
   async function importMarkdown(text) {
     const files = PCV.markdown.extract(text);
