@@ -3211,9 +3211,9 @@ const validatedEnough = (n, fail) => {
 
 // Seconds each group (and each task of CI's pool) takes on the CI runner, 3 at a time (measured; only used to start long
 // ones first and to balance --shard).
-const EST = { 'ui': 192, 'markdown': 105, 'pdf-extract': 74, 'share': 69, 'docx-1': 68, 'docx-3': 63, 'import-misc': 62, 'storage': 60,
-  'docx-4': 54, 'docx-2': 40, 'samples': 37, 'pdf-text': 37, 'tel': 36, 'layouts': 31, 'a11y': 29, 'samples-ui': 23,
-  'phones': 13, 'layout-link': 15, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 };
+const EST = { 'ui': 192, 'docx-read': 160, 'markdown': 105, 'docx-1': 80, 'pdf-extract': 75, 'share': 69, 'docx-3': 66, 'import-misc': 62, 'storage': 60,
+  'layouts': 50, 'docx-4': 48, 'samples': 47, 'docx-2': 39, 'pdf-text': 39, 'tel': 37, 'a11y': 29, 'samples-ui': 30,
+  'phones': 13, 'layout-link': 15, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
 const TASK_EST = { parity: 93, unit: 16 };
 // A --jobs task running longer than this is stopped and fails: 3× the longest seen on the CI runner (ui, 339 s).
 const TASK_TIMEOUT = +process.env.E2E_TASK_TIMEOUT || 3 * 340;
