@@ -2515,6 +2515,8 @@ test('markdown: the photo travels in resume.json only; the other files leave it 
   assert(!/photo/.test(r.text.split('\n* * *\n')[1].split('[polyglot-cv:')[0]), 'the end note says nothing of it (as in the PDF)');
   const attPdf = PCV.pdf.attachmentsFor(m);
   assert(attPdf.filter((f) => f.data.includes('QUJDQUJD')).length >= 3, 'the PDF/DOCX attachments are unchanged');
+  const lean = md.build(m, { photo: false });
+  assert(lean.text.split('\n* * *\n')[0] === r.text.split('\n* * *\n')[0] && md.extract(lean.text).every((f) => !f.data.includes('QUJDQUJD')) && !/the photo is|with the photo/.test(lean.text) && md.extract(lean.text).length === 5, 'photo: false: the same CV and five files, none with the photo');
   m.basics.image = '';
   assert(!/the photo is|with the photo/.test(md.build(m).text), 'no photo, no remark');
 });

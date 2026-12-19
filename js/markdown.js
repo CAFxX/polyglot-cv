@@ -523,16 +523,19 @@
   /** The end note's words: the PDF's and the Word document's ("This document contains …", in the CV's language). */
   const noteLabel = (L) => String(L.embedded || '');
   /** model: the CV (plain JSON Resume, materialised); opts: { layout, data (the model whose files are embedded; default
-   *  `model`), embed (false: no machine-readable data) } → { text, files: [names embedded] } */
+   *  `model`), embed (false: no machine-readable data), photo (false: the data without the photo) } → { text, files: [names
+   *  embedded] } */
   function build(model, opts = {}) {
     const m = U.clean(U.deepCopy(model)) || {};
     const s = M.settings(model), L = PCV.i18n.labels(model), locale = s.locale || 'en';
     const id = LAYOUTS[opts.layout || s.layout] ? (opts.layout || s.layout) : 'default';
     const md = new Doc();
     LAYOUTS[id](md, { m, b: m.basics || {}, s: Object.assign({ order: M.defaults().order }, s), L, locale });
-    // The photo (a data URL, often 100 KB) travels in resume.json only, the file import reads: once, not five times
-    const data = opts.data || model, photo = !!(data.basics && data.basics.image);
-    const noPhoto = photo ? Object.assign(U.deepCopy(data), { basics: Object.assign(U.deepCopy(data.basics), { image: undefined }) }) : data;
+    // The photo (a data URL, often 100 KB) travels in resume.json only, the file import reads: once, not five times;
+    // opts.photo false leaves it out of the data altogether (the text shared where a file cannot be: app.js)
+    const given = opts.data || model, had = !!(given.basics && given.basics.image);
+    const noPhoto = had ? Object.assign(U.deepCopy(given), { basics: Object.assign(U.deepCopy(given.basics), { image: undefined }) }) : given;
+    const data = opts.photo === false ? noPhoto : given, photo = had && opts.photo !== false;
     const without = opts.embed !== false && photo ? PCV.pdf.attachmentsFor(noPhoto) : null;
     const files = opts.embed === false ? [] : PCV.pdf.attachmentsFor(data).map((f, i) => (without && f.id !== 'jsonresume' ? without[i] : f));
     if (files.length) {
