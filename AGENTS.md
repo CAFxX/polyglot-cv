@@ -49,7 +49,9 @@ into `dist/polyglot-cv.html`.
   hResume `p-tel`. Links come from phone fields only; never build a `tel:` URI by hand or from other text.
 - Word documents stay plain and robust: paragraphs, tab stops, simple tables, real lists; line and row heights are minimums
   (`atLeast`), never exact, except for empty spacer paragraphs; no text boxes, frames, floating objects, alternate
-  content, complex fields, hidden text or no-break spaces; document order is reading order.
+  content, complex fields, hidden text or no-break spaces; document order is reading order. For readers without the
+  embedded fonts: each language in its script's `w:lang` slot (`langSlot`), the font table names substitutes (`w:altName`,
+  `w:panose1`, `w:sig` …); `tools/lo-matrix.sh` renders them in LibreOffice 24.2 / 26.2 with a runner's and a desktop's fonts.
 - Vertical spacing is optical: equal gaps of a kind (text → section rule, rule → next line, between entries, between
   paragraphs / around a list / before a meta line, URL or attribution, an entry's head → its text) look equal on the page
   whatever the lines' sizes. The default layout lays gaps from the ink above (`T.inkBottom`) to the capitals below

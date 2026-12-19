@@ -151,6 +151,17 @@ G('samples', async () => {
  *  only shifts whole lines); text stays ragged, so no font expansion (Tz) is ever written. */
 /** The PDF readers of tests/extract.mjs (found once). */
 let pdfReaders = null;
+/** The font environments LibreOffice renders the Word documents without their embedded fonts in: the system's fonts (in
+ *  CI the runner's: DejaVu, Liberation, WenQuanYi Zen Hei, IPA Gothic …), and a typical Linux desktop's (Noto, Noto CJK,
+ *  Nanum, DejaVu, Liberation) when NOFONTS_DESKTOP names its fontconfig configuration (tests/validators/desktop-fonts.sh;
+ *  required in CI). → [{ id, dir (the output folder, and the documents' prefix in EXEMPT), label, fontconfig }] */
+const nofontsEnvs = (report) => {
+  const fc = process.env.NOFONTS_DESKTOP, envs = [{ id: 'system', dir: 'nofonts', label: '', fontconfig: null }];
+  if (fc && existsSync(fc)) envs.push({ id: 'desktop', dir: 'desktop', label: ', a desktop\'s fonts', fontconfig: resolve(fc) });
+  else if (process.env.GITHUB_ACTIONS) report(false, 'CI: NOFONTS_DESKTOP names a fontconfig configuration with a desktop\'s fonts (tests/validators/desktop-fonts.sh)');
+  else console.log('  (NOFONTS_DESKTOP not set: the Word documents without their fonts are rendered with this system\'s fonts only; CI also renders them with a desktop\'s)');
+  return envs;
+};
 const readersOf = async () => (pdfReaders = pdfReaders || (await import('./extract.mjs')).tools(check));
 async function microChecks(sample, file, model) {
   const zlib = createRequire(import.meta.url)('node:zlib');
@@ -605,7 +616,8 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
     /** LibreOffice, one process per file (it keeps the first embedded copy of a font family for a whole session, so a
      *  process must not convert two documents), with one profile for the whole run (made once: much faster). */
     const prof = join(out, 'lo-profile-' + (part + 1)); rmSync(prof, { recursive: true, force: true }); // (a profile per part: LibreOffice locks it)
-    const lo = (file, to, outDir) => spawnSync(soffice, [`-env:UserInstallation=file://${prof}`, '--headless', '--convert-to', to, '--outdir', outDir, file], { encoding: 'utf8', timeout: 180000 });
+    const lo = (file, to, outDir, env) => spawnSync(soffice, [`-env:UserInstallation=file://${env ? prof + '-' + env.id : prof}`, '--headless', '--convert-to', to, '--outdir', outDir, file], { encoding: 'utf8', timeout: 180000, env: env ? Object.assign({}, process.env, { FONTCONFIG_FILE: env.fontconfig }) : process.env });
+    const fontEnvs = nofontsEnvs(check);
     const plusOne = [], t0 = Date.now();
     const pagesOf = (pdf) => +((/Pages:\s+(\d+)/.exec(spawnSync('pdfinfo', [pdf], { encoding: 'utf8' }).stdout || '') || [])[1] || 0);
     const fontsOf = (pdf) => (spawnSync('pdffonts', [pdf], { encoding: 'utf8' }).stdout || '').split('\n').slice(2).map((l) => l.split(/\s+/)[0]).filter(Boolean).map((n) => n.replace(/^[A-Z]{6}\+/, ''));
@@ -696,14 +708,14 @@ for (let part = 0; part < DOCX_PARTS; part++) G('docx-' + (part + 1), async () =
         }
         const foreign = fontsOf(lpdf).filter((x) => !/^(SourceSerif4|SourceSans3|Noto)/.test(x));
         check(n > 0 && !foreign.length, `${name}: LibreOffice uses the embedded fonts only` + (foreign.length ? ' — substituted: ' + foreign.join(' ') : ''));
-        if (!lay) { // fallback fonts: still every value, and no more than a page longer
-          const nf = join(dir, 'nofonts'); mkdirSync(nf, { recursive: true });
+        if (!lay) for (const env of fontEnvs) { // fallback fonts: still every value, and no more than two pages longer
+          const nf = join(dir, env.dir); mkdirSync(nf, { recursive: true });
           writeFileSync(join(nf, name + '.docx'), Buffer.from(r.noFonts));
-          rmSync(join(nf, name + '.pdf'), { force: true }); lo(join(nf, name + '.docx'), 'pdf', nf);
+          rmSync(join(nf, name + '.pdf'), { force: true }); lo(join(nf, name + '.docx'), 'pdf', nf, env.fontconfig ? env : null);
           const pdfNf = join(nf, name + '.pdf'), m2 = existsSync(pdfNf) ? pagesOf(pdfNf) : 0;
           // (a substitute CJK font gets Word's and LibreOffice 25.8+'s 27 % taller lines: a Korean form may run two pages
           // longer; what every PDF reader gets from that rendering: the docx-read group)
-          check(m2 > 0 && m2 <= r.pdfPages + 2, `${name}: without its embedded fonts (substitutes) LibreOffice still renders it, ${m2} page(s)`);
+          check(m2 > 0 && m2 <= r.pdfPages + 2, `${name}: without its embedded fonts (substitutes${env.label}) LibreOffice still renders it, ${m2} page(s), the PDF ${r.pdfPages}`);
         }
         if (sample === 'en' && !lay || sample === 'ja' && !lay) { // a LibreOffice re-save keeps the data
           const rs = join(dir, 'resaved'); mkdirSync(rs, { recursive: true });
@@ -737,7 +749,8 @@ G('docx-read', async () => {
     if (!soffice) { if (process.env.GITHUB_ACTIONS) check(false, 'CI: LibreOffice is installed'); else console.log('  (LibreOffice not installed: its readings are skipped here; CI requires it)'); }
     const dir = join(out, 'docx-read'); mkdirSync(dir, { recursive: true });
     const prof = join(out, 'lo-profile-read'); rmSync(prof, { recursive: true, force: true });
-    const lo = (file, to, outDir) => spawnSync(soffice, [`-env:UserInstallation=file://${prof}`, '--headless', '--convert-to', to, '--outdir', outDir, file], { encoding: 'utf8', timeout: 180000 });
+    const lo = (file, to, outDir, env) => spawnSync(soffice, [`-env:UserInstallation=file://${env ? prof + '-' + env.id : prof}`, '--headless', '--convert-to', to, '--outdir', outDir, file], { encoding: 'utf8', timeout: 180000, env: env ? Object.assign({}, process.env, { FONTCONFIG_FILE: env.fontconfig }) : process.env });
+    const fontEnvs = nofontsEnvs(check);
     const ALL = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
     for (const sample of ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all']) for (const lay of ALL) {
       const own = await page.evaluate((smp) => window.PCV.model.settings(window.PCV.model.sample(smp)).layout || 'default', sample) === lay;
@@ -756,14 +769,14 @@ G('docx-read', async () => {
         const values = xs.spare(id, 'values', doc, checkText(text, r.exp, {})), all = checkEntries(text, r.exp, {}), order = xs.spare(id, 'order', doc, all);
         check(text.length > 0 && !values.length && !order.length, `${name}: ${id}: every value whole, in order, with real spaces; all ${all.expected} entries whole and in order, their title and dates before their text` + (values.length || order.length ? ' — ' + [...values, ...order].slice(0, 6).join(' | ') : ''));
       }
-      if (own && soffice) { // LibreOffice's rendering with substitute fonts, read by every PDF reader
-        const nf = join(dir, 'nofonts'); mkdirSync(nf, { recursive: true });
-        writeFileSync(join(nf, name + '.docx'), Buffer.from(r.noFonts)); rmSync(join(nf, name + '.pdf'), { force: true }); lo(join(nf, name + '.docx'), 'pdf', nf);
-        const nd = { sample: 'nofonts-' + sample, layout: lay };
+      if (own && soffice) for (const env of fontEnvs) { // LibreOffice's rendering with substitute fonts, read by every PDF reader
+        const nf = join(dir, env.dir); mkdirSync(nf, { recursive: true });
+        writeFileSync(join(nf, name + '.docx'), Buffer.from(r.noFonts)); rmSync(join(nf, name + '.pdf'), { force: true }); lo(join(nf, name + '.docx'), 'pdf', nf, env.fontconfig ? env : null);
+        const nd = { sample: env.dir + '-' + sample, layout: lay }; // (EXEMPT names these documents nofonts-… and desktop-…)
         for (const { id, text, error } of existsSync(join(nf, name + '.pdf')) ? await X.readPdf(join(nf, name + '.pdf'), pt, { page }) : [{ id: 'LibreOffice', error: 'no PDF' }]) {
-          if (error != null) { check(false, `${name} without fonts: ${id} reads LibreOffice's PDF: ${error}`); continue; }
+          if (error != null) { check(false, `${name} without fonts${env.label}: ${id} reads LibreOffice's PDF: ${error}`); continue; }
           const problems = xs.spare(id, 'values', nd, checkText(text, Object.assign({}, r.exp, { labels: [] }), { rtl: r.rtl })); // (letter-spaced labels: LibreOffice sets their glyphs apart)
-          check(!problems.length, `${name} without its embedded fonts: ${id}: LibreOffice's PDF holds every value whole, in order` + (problems.length ? ' — ' + problems.slice(0, 4).join(' | ') : ''));
+          check(!problems.length, `${name} without its embedded fonts${env.label}: ${id}: LibreOffice's PDF holds every value whole, in order` + (problems.length ? ' — ' + problems.slice(0, 4).join(' | ') : ''));
         }
       }
     }

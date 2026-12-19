@@ -227,6 +227,18 @@
     return out;
   }
 
+  /* ---------------- Languages: each in the slot of its script ---------------- */
+  // A run has three languages (ECMA-376 Part 1 §17.3.2.20): w:val for Latin-script (and other "ASCII / high ANSI")
+  // characters, w:eastAsia for Chinese, Japanese and Korean characters, w:bidi for complex-script characters (Arabic,
+  // Hebrew, Thai, the Indic scripts …). An engine picks a substitute for a missing font by the language of the characters'
+  // own slot (LibreOffice asks fontconfig for a font of that language), so a language goes only in its script's slot: with
+  // ko-KR in w:val, LibreOffice draws Latin text in a Korean font (and Word-compatible engines then give its lines a CJK
+  // font's 27 % extra height).
+  const CJK_LANG = /^(ja|ko|zh)$/i, COMPLEX_LANG = /^(ar|he|iw|fa|ur|ps|sd|ug|yi|dv|ckb|syr|th|lo|km|my|bo|hi|mr|ne|sa|bn|as|pa|gu|or|ta|te|kn|ml|si)$/i;
+  const primaryLang = (t) => String(t || '').split('-')[0];
+  /** The w:lang attribute that holds a language tag: w:eastAsia, w:bidi or w:val. */
+  const langSlot = (t) => (CJK_LANG.test(primaryLang(t)) ? 'w:eastAsia' : COMPLEX_LANG.test(primaryLang(t)) ? 'w:bidi' : 'w:val');
+
   /* ---------------- Fonts: the PDF's faces, picked per character as the PDF does ---------------- */
   const BASE = { serifLight: 'serif-light', serif: 'serif-regular', serifItalic: 'serif-italic', serifSemi: 'serif-semibold', sans: 'sans-regular', sansSemi: 'sans-semibold' };
   const BOLD = new Set(['serifSemi', 'sansSemi']);
@@ -330,7 +342,7 @@
       if (sp.tracking) p.push(`<w:spacing w:val="${tw(sp.tracking)}"/>`);
       p.push(`<w:sz w:val="${Math.max(2, Math.round(size * 2))}"/><w:szCs w:val="${Math.max(2, Math.round(size * 2))}"/>`);
       if (rtl) p.push('<w:rtl/>');
-      if (sp.lang) p.push(`<w:lang w:val="${X(sp.lang)}" w:eastAsia="${X(sp.lang)}" w:bidi="${X(sp.lang)}"/>`);
+      if (sp.lang) p.push(`<w:lang ${langSlot(sp.lang)}="${X(sp.lang)}"/>`);
       p.push('</w:rPr>');
       return p.join('');
     }
@@ -602,6 +614,39 @@
     } catch (e) { return ''; }
   }
   const familyOf = (name) => (/serif|naskh|mincho/i.test(name) && !/sans/i.test(name) ? 'roman' : 'swiss');
+  /** w:altName: the fonts a reader without the embedded one should use instead, most common first (Windows, then macOS,
+   *  then Linux): ECMA-376 Part 1 §17.8.3.1, "alternative names which can be used to locate the font". Word reads it
+   *  (with w:panose1, w:charset, w:family and w:sig, by which it chooses a substitute when no name is installed);
+   *  LibreOffice ignores it (and w:panose1 and w:sig) and asks fontconfig for the font's name with the run's language for
+   *  that script (w:lang, see langSlot) and, for Latin text, a generic serif or sans (w:family). For the Latin faces a
+   *  font of about the same width (Calibri is 2 % narrower than Source Sans 3, Georgia about as wide as Source Serif 4),
+   *  so that a document keeps its page count. */
+  const ALT_NAMES = [
+    [/^Source Sans 3\b/, 'Calibri,Helvetica Neue,Arial'], [/^Source Serif 4\b/, 'Georgia,Cambria'],
+    [/^Noto Sans KR$/, 'Malgun Gothic,Apple SD Gothic Neo,Noto Sans CJK KR,NanumGothic'],
+    [/^Noto Sans JP$/, 'Yu Gothic,Meiryo,Hiragino Sans,Noto Sans CJK JP'], [/^Noto Serif JP$/, 'Yu Mincho,MS Mincho,Hiragino Mincho ProN,Noto Serif CJK JP'],
+    [/^Noto Sans SC$/, 'Microsoft YaHei,PingFang SC,Noto Sans CJK SC'], [/^Noto Sans TC$/, 'Microsoft JhengHei,PingFang TC,Noto Sans CJK TC'],
+    [/^Noto Sans HK$/, 'Microsoft JhengHei,PingFang HK,Noto Sans CJK HK'],
+    [/^Noto (Naskh|Sans|Kufi) Arabic$/, 'Simplified Arabic,Arial,Geeza Pro'], [/^Noto (Sans|Serif) Hebrew$/, 'Arial,Arial Hebrew'],
+    [/^Noto Sans (Devanagari|Bengali|Gujarati|Gurmukhi|Kannada|Malayalam|Oriya|Tamil|Telugu|Sinhala)$/, 'Nirmala UI'],
+    [/^Noto Sans (Thai|Lao|Khmer)$/, 'Leelawadee UI,Tahoma'], [/^Noto Sans Myanmar$/, 'Myanmar Text'],
+    [/^Noto Sans (Georgian|Armenian)$/, 'Sylfaen'], [/^Noto Sans (Ethiopic|NKo|Tifinagh|Vai|Osmanya)$/, 'Ebrima'],
+    [/^Noto Sans (Cherokee|Canadian Aboriginal)$/, 'Gadugi'], [/^Noto Sans Thaana$/, 'MV Boli'], [/^Noto Serif Tibetan$/, 'Microsoft Himalaya'],
+    [/^Noto Sans Mongolian$/, 'Mongolian Baiti'], [/^Noto Sans Yi$/, 'Microsoft Yi Baiti'], [/^Noto Sans Syriac$/, 'Estrangelo Edessa'],
+    [/^Noto Sans$/, 'Segoe UI,Arial'],
+  ];
+  const altNameOf = (family) => ((ALT_NAMES.find(([re]) => re.test(family)) || [])[1] || '');
+  /** w:panose1: the font's PANOSE classification (OS/2), its weight digit taken from the face's weight class (the static
+   *  faces of Source Serif 4, Source Sans 3 and the Noto CJK fonts all say "very light" there); none when the font gives
+   *  none (Noto Naskh Arabic). Word matches a missing font's substitute by it. */
+  function panoseOf(bytes) {
+    try {
+      const o = window.fontkit.create(bytes)['OS/2'], p = arr(o.panose);
+      if (p.length !== 10 || !p[0]) return '';
+      p[2] = Math.min(11, Math.max(2, Math.round((o.usWeightClass || 400) / 100) + 1));
+      return `<w:panose1 w:val="${p.map((v) => v.toString(16).toUpperCase().padStart(2, '0')).join('')}"/>`;
+    } catch (e) { return ''; }
+  }
 
   /* ---------------- Build ---------------- */
   /** A copy of `model` without entries that hold nothing but internal ids (as the PDF engine does). */
@@ -639,7 +684,10 @@
     const otherLang = (t) => (t && primary(t) !== primary(docLang || 'und') ? t : undefined);
     const labelLang = otherLang(PCV.i18n.labelLang ? PCV.i18n.labelLang(s.locale) : null);
     const isCJK = /^(ja|zh|ko)$/.test(primary(docLang)), isRTL = /^(ar|he|fa|ur|ps|sd|ug|yi|dv|ckb)$/.test(primary(docLang));
-    const langs = { val: docLang || 'en-US', eastAsia: isCJK ? docLang : (pdfLayout.lang && /^(ja|ko)$/.test(pdfLayout.lang) ? (pdfLayout.lang === 'ja' ? 'ja-JP' : 'ko-KR') : 'zh-CN'), bidi: isRTL ? docLang : 'ar-SA' };
+    // the document's languages, each in its script's slot (langSlot): a Chinese, Japanese or Korean CV's Latin-script
+    // text gets en-US, as Word's own East Asian and complex-script templates have it
+    const slot = langSlot(docLang || 'en-US');
+    const langs = { val: slot === 'w:val' ? docLang || 'en-US' : 'en-US', eastAsia: isCJK ? docLang : (pdfLayout.lang && /^(ja|ko)$/.test(pdfLayout.lang) ? (pdfLayout.lang === 'ja' ? 'ja-JP' : 'ko-KR') : 'zh-CN'), bidi: slot === 'w:bidi' ? docLang : 'ar-SA' };
     const INK = [0.11, 0.12, 0.14], MUTED = [0.38, 0.40, 0.45], RULE = [0.83, 0.84, 0.87];
     const hex = (h) => { const x = /^#?([0-9a-f]{6})$/i.exec(h || '') || [0, '1f5f6b']; const n = parseInt(x[1], 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
     // the document's default face (docDefaults, empty paragraphs): the layout's text face, always embedded
@@ -718,7 +766,7 @@
     let fn = 0;
     for (const [family, faces] of families) {
       const embeds = [];
-      let sig = '';
+      let sig = '', panose = '';
       for (const kind of ['regular', 'bold', 'italic']) {
         const u = faces.find((x) => x.style === kind); if (!u) continue;
         const key = guid(), rid = 'rId' + (++fn);
@@ -726,12 +774,13 @@
         // so an engine that keeps the first embedded copy of a family for a whole session (LibreOffice does) still has
         // every glyph; the per-script Noto fonts (CJK ones are megabytes) are subset to the document's characters.
         const fontBytes = u.whole ? u.bytes : subsetFont(u.bytes, u.cps);
-        if (!sig) sig = sigOf(u.bytes); // (the font as published: what it covers, for font matching; the subset only drops the CJK code-page bits that change line heights)
+        if (!sig) { sig = sigOf(u.bytes); panose = panoseOf(u.bytes); } // (the font as published: what it covers, for font matching; the subset only drops the CJK code-page bits that change line heights)
         add(`word/fonts/font${fn}.odttf`, obfuscate(fontBytes, key));
         fontRels.push(`<Relationship Id="${rid}" Type="${RT.font}" Target="fonts/font${fn}.odttf"/>`);
         embeds.push(`<w:embed${kind[0].toUpperCase() + kind.slice(1)} r:id="${rid}" w:fontKey="${key}"${u.whole ? '' : ' w:subsetted="1"'}/>`);
       }
-      fontEntries.push(`<w:font w:name="${X(family)}"><w:charset w:val="${charsetOf(family)}"/><w:family w:val="${familyOf(family)}"/><w:pitch w:val="variable"/>${sig}${embeds.join('')}</w:font>`);
+      const alt = altNameOf(family);
+      fontEntries.push(`<w:font w:name="${X(family)}">${alt ? `<w:altName w:val="${X(alt)}"/>` : ''}${panose}<w:charset w:val="${charsetOf(family)}"/><w:family w:val="${familyOf(family)}"/><w:pitch w:val="variable"/>${sig}${embeds.join('')}</w:font>`);
     }
     add('word/fontTable.xml', HEAD + `<w:fonts xmlns:w="${NS.w}" xmlns:r="${NS.r}">${fontEntries.join('')}</w:fonts>`);
     if (fontRels.length) add('word/_rels/fontTable.xml.rels', HEAD + `<Relationships xmlns="${NS.rel}">${fontRels.join('')}</Relationships>`);

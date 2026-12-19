@@ -69,8 +69,8 @@ jobs:
           key: validators-${{ runner.os }}-${{ hashFiles('tests/validators/verapdf-pom.xml', 'tests/validators/docx-check/*') }}
 
       - name: Install tools
-        # Independent installs side by side (apt, Chromium, Python packages, veraPDF, the second pdftotext, the DOCX
-        # validator's build), each logged on its own; the step fails if any of them fails.
+        # Independent installs side by side (apt and then a desktop's fonts, Chromium, Python packages, veraPDF, the second
+        # pdftotext, the DOCX validator's build), each logged on its own; the step fails if any of them fails.
         run: |
           npm ci
           L=$RUNNER_TEMP/install; mkdir -p "$L"; pids=()
@@ -87,7 +87,10 @@ jobs:
             [ -n "$n" ] && [ "$(wc -w <<<"$pw")" = "$n" ] || { echo "playwright install-deps --dry-run (exit $rc) gave no list of $n packages:"; cat "$out"; return 1; }
             echo "Chromium needs: $pw"; apt_install $pw; echo "[$SECONDS s] Chromium's libraries installed"
           }
-          lane apt apt_tools
+          # then a typical desktop's fonts, unpacked beside the runner's (not installed), for LibreOffice's renderings of the
+          # Word documents without their fonts (NOFONTS_DESKTOP; after apt, as the configuration takes the system's rules)
+          desktop_fonts() { apt_tools && tests/validators/desktop-fonts.sh "$(. /etc/os-release && echo "$VERSION_CODENAME")" "$RUNNER_TEMP/desktop-fonts" > "$RUNNER_TEMP/desktop-fonts.path"; }
+          lane apt desktop_fonts
           lane chromium npx playwright install chromium
           lane pip python -m pip install --quiet -r tests/validators/requirements.txt
           if [ "${{ steps.validators.outputs.cache-hit }}" != true ]; then
@@ -104,6 +107,7 @@ jobs:
           done
           [ $bad = 0 ]
           echo "PDFTOTEXT_ALT=$(cat "$RUNNER_TEMP/poppler-alt.path")" >> "$GITHUB_ENV"
+          echo "NOFONTS_DESKTOP=$(cat "$RUNNER_TEMP/desktop-fonts.path")" >> "$GITHUB_ENV"
           pdftotext -v; "$(cat "$RUNNER_TEMP/poppler-alt.path")" -v
 
       - name: Generated files are up to date
