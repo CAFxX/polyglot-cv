@@ -100,6 +100,6 @@ Khai combines rigorous analysis with a rare talent for explaining it to clients.
 
 — Ingrid Bakker, Technical Director, Example Bridgeworks
 
-Machine-readable versions embedded in this DOCX: JSON Resume  ·  Europass  ·  HR Open  ·  schema.org  ·  hResume
+This document contains machine-readable versions: JSON Resume  ·  Europass  ·  HR Open  ·  schema.org  ·  hResume
 
 Page 1 / 1

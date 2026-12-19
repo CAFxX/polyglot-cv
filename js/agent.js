@@ -90,7 +90,7 @@
         description: 'Lists exportable data formats (id, label, file name, MIME type), import-only formats and PDF layouts.',
         inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true },
         execute: async () => ({
-          export: DATA_FORMATS().map((id) => ({ id, label: PCV.formats[id].label, filename: PCV.formats[id].filename, mime: PCV.formats[id].mime })).concat([{ id: 'pdf', label: 'PDF/A-3a + PDF/UA-1 (tagged) with every format attached', mime: 'application/pdf' }, { id: 'docx', label: 'Word document (.docx, ISO/IEC 29500) in the same layout, with every format as a Custom XML part', mime: PCV.docx.mime }, { id: 'md', label: 'Markdown (CommonMark + GFM) with the same content and order, every format in a fenced code block at the end', mime: PCV.markdown.mime }]),
+          export: DATA_FORMATS().map((id) => ({ id, label: PCV.formats[id].label, filename: PCV.formats[id].filename, mime: PCV.formats[id].mime })).concat([{ id: 'pdf', label: 'PDF/A-3a + PDF/UA-1 (tagged) with every format attached', mime: 'application/pdf' }, { id: 'docx', label: 'Word document (.docx, ISO/IEC 29500) in the same layout, with every format as a Custom XML part', mime: PCV.docx.mime }, { id: 'md', label: 'Markdown (CommonMark + GFM) with the same content and order, every format hidden in an HTML comment at the end', mime: PCV.markdown.mime }]),
           importOnly: Object.values(PCV.formats).filter((f) => f.importOnly).map((f) => ({ id: f.id, label: f.label })),
           layouts: LAYOUTS().map((id) => ({ id, label: PCV.layouts[id].label })),
         }),
@@ -219,7 +219,7 @@
         name: 'export_format', title: 'Export (returns the file)',
         description: 'Generates one format from the resume that is open (the master or the derived CV; a CV file holds only that CV) and returns it (text, or base64 for "pdf" and "docx"), with format warnings and the validation result. Does not download anything.',
         inputSchema: { type: 'object', properties: { format: { type: 'string', description: 'A format id from list_formats, "pdf", "docx" or "md" (Markdown)' }, layout: { type: 'string', description: 'Layout id (pdf, docx and md only)' },
-          embed: { type: 'boolean', description: 'pdf, docx and md: true = with the five machine-readable files embedded, false = without (no attachments, parts, data blocks or end note); default: the person\'s choice in the app' } }, required: ['format'] },
+          embed: { type: 'boolean', description: 'pdf, docx and md: true = with the five machine-readable files embedded, false = without (no attachments, parts, data comments or end note); default: the person\'s choice in the app' } }, required: ['format'] },
         annotations: { readOnlyHint: true, untrustedContentHint: true },
         execute: async ({ format, layout, embed }) => { if (!fmtEnum().includes(format)) throw new Error('Unknown format: ' + format); return exportOne(format, layout, embed); },
       },

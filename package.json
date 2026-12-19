@@ -8,8 +8,10 @@
     "test": "node tests/e2e.mjs test-out"
   },
   "devDependencies": {
+    "commonmark": "^0.31.2",
     "mammoth": "^1.13.1",
     "markdown-it": "^14.3.4",
+    "marked": "^18.4.2",
     "playwright": "1.63.0",
     "resume-schema": "1.0.1",
     "vnu-jar": "26.11.28"

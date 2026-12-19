@@ -2414,7 +2414,7 @@ test('markdown: escaping keeps every Markdown-significant character literal, and
   eq(md.esc('line\nbreak\ttab'), 'line break tab');
   eq(md.esc('a﷐b'), 'ab', 'noncharacters are dropped');
 });
-test('markdown: a fenced code block is longer than any backtick run inside, and extract() reads every block back exactly', () => {
+test('markdown: a fenced code block is longer than any backtick run inside, and extract() reads every block back exactly (files from earlier versions)', () => {
   const md = PCV.markdown;
   for (const t of ['plain', 'a ` b', '```', 'x\n````\ny', '`'.repeat(9) + '\n```json resume.json\n``````````']) {
     const f = md.fence(t, 'json resume.json'), fence = f.split('\n')[0].match(/^`+/)[0];
@@ -2425,14 +2425,56 @@ test('markdown: a fenced code block is longer than any backtick run inside, and 
   eq(md.extract('```json resume.json\n{} never closed\n'), [], 'an unclosed block is not data');
   eq(md.extract('```json\n{}\n```\n'), [], 'a block that names no file is not data');
 });
+test('markdown: hide() leaves no "-->", "--!>" or "-- >" in a file, and unhide() gives it back exactly', () => {
+  const md = PCV.markdown;
+  eq(md.hide('a-->b'), 'a--\\>b'); eq(md.hide('a--!>b'), 'a--!\\>b'); eq(md.hide('a-- >b'), 'a-- \\>b'); eq(md.hide('a--\n>b'), 'a--\n\\>b');
+  eq(md.hide('a--\\b'), 'a--\\\\b', 'a backslash there is doubled, so that unhide can tell'); eq(md.hide('a--->b'), 'a---\\>b');
+  eq(md.hide('{"a":"<!-- x -> y - > z <- -"}'), '{"a":"<!-- x -> y - > z <- -"}', 'everything else as it is');
+  eq(md.hide('a\r\nb\rc'), 'a\nb\nc', 'LF line breaks');
+  const bad = /--!?\s*>/;
+  // every string of up to 6 of these characters, then random longer ones
+  const A = ['-', '!', '>', '\\', '<', ' ', '\n', 'a'];
+  const all = [''];
+  for (let n = 1; n <= 6; n++) for (let i = all.length - 1; i >= 0 && all[i].length === n - 1; i--) A.forEach((c) => all.push(all[i] + c));
+  let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let k = 0; k < 20000; k++) { let t = ''; for (let i = 0, n = 7 + Math.floor(rnd() * 20); i < n; i++) t += A[Math.floor(rnd() * A.length)]; all.push(t); }
+  for (const t of all) {
+    const h = md.hide(t);
+    if (bad.test(h) || md.unhide(h) !== t) { eq([t, h, md.unhide(h)], [t, '(no -->)', t]); break; }
+  }
+});
+test('markdown: the data are hidden in HTML comments, one per file, read back exactly; a file cannot end its comment early', () => {
+  const md = PCV.markdown, m = PCV.model.sample('en');
+  m.basics.summary = 'evil --> end <!-- start --!> x <!--> y <!---> z -- > w --\\> v\n\n-->\n<!-- a.json (b, c/d)\n```json x.json';
+  m.work[0].highlights = ['--', '->', '-->', '<!--', '--!>', '<!-->', '--->', '-->\\'];
+  const r = md.build(m), tail = r.text.slice(r.text.indexOf('\n* * *\n'));
+  const att = PCV.pdf.attachmentsFor(m), back = md.extract(r.text), T = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, '').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, '');
+  eq(T(back), T(att.map((f) => ({ name: f.name, data: f.data }))), 'the five files exactly');
+  // the comments: each starts at a line's start and ends at the first "-->", which is its own closing line
+  const blocks = tail.split(/\n\n(?=<!--|\[\/\/\]: )/).filter((b) => b.startsWith('<!--'));
+  eq(blocks.length, 6, 'the explanation and one comment per file');
+  for (const b of blocks) {
+    const first = b.search(/--!?\s*>/);
+    eq(first, b.length - 3, 'nothing ends the comment before its end: ' + b.slice(0, 60));
+  }
+  eq(blocks.slice(1).map((b) => b.split('\n')[0]), att.map((f) => `<!-- ${f.name} (${f.description}, ${f.mime})`), 'first lines: name, description, media type');
+  assert(!/```/.test(tail.split(/\n\n(?=<!--|\[\/\/\]: )/).filter((b) => !b.startsWith('<!--')).join('\n\n')), 'no code block');
+  eq(back.filter((f) => f.name === 'x.json').length, 0, 'a fence line inside a file is not read as one');
+  eq(md.extract(md.build(PCV.model.sample('en'), { embed: false }).text), [], 'without the data, nothing');
+  eq(md.extract('# x\n\n<!-- resume.json (JSON Resume, application/json)\n{} never closed\n'), [], 'an unclosed comment is not data');
+  eq(md.extract('<!-- just a remark -->\n<!-- resume.json (a, application/json)\n{"a":"--\\>"}\n-->\n'), [{ name: 'resume.json', data: '{"a":"-->"}' }], 'other comments are not data');
+  eq(md.extract('<!-- resume.json (a, application/json)\r\n{}\r\n-->\r\n')[0].data, '{}', 'CRLF files read too');
+});
 test('markdown: the data at the end are the five files the PDF attaches; without them, nothing but the CV', () => {
   const md = PCV.markdown, m = PCV.model.sample('all'), T = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, '').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, '');
   const withData = md.build(m), without = md.build(m, { embed: false });
   eq(T(md.extract(withData.text)), T(PCV.pdf.attachmentsFor(m).map((f) => ({ name: f.name, data: f.data }))));
   eq(withData.files, ['resume.json', 'attachment.xml', 'hr-open-candidate.json', 'schema-org-person.jsonld', 'hresume.html']);
   assert(withData.text.startsWith(without.text.trimEnd() + '\n\n* * *\n\n'), 'the same CV, then a thematic break');
-  assert(!/```|\[\/\/\]|\* \* \*/.test(without.text) && md.extract(without.text).length === 0 && without.files.length === 0, 'no data, no end note, no generator line');
-  assert(/\n\[\/\/\]: # "Polyglot CV [^"]+"\n$/.test(withData.text), 'the generator as a link reference definition at the very end');
+  const note = String(PCV.i18n.labels(m).embedded);
+  assert(withData.text.slice(without.text.length).startsWith(`\n* * *\n\n${note}: JSON Resume · Europass · HR Open · schema.org · hResume\n\n<!-- `), 'the end note, then the comments');
+  assert(!/<!--|\[\/\/\]|\* \* \*/.test(without.text) && md.extract(without.text).length === 0 && without.files.length === 0, 'no data, no end note, no generator line');
+  assert(/\n-->\n\n\[\/\/\]: # "Polyglot CV [^"]+"\n$/.test(withData.text), 'the generator as a link reference definition at the very end');
   assert(!/\r/.test(withData.text) && withData.text.endsWith('\n'), 'LF line ends, a final newline');
 });
 test('markdown: every layout renders the same sections as its PDF, in its order, and the national forms in their own words', () => {
@@ -2474,23 +2516,27 @@ test('markdown: a web address in the text is an autolink, written without escape
   eq(md.esc('https://x.example/(a)(b)).'), '<https://x.example/(a)(b)>).');
   eq(md.esc('a_b https://e.example/_x_ c_d'), 'a\ufdd1b <https://e.example/_x_> c\ufdd1d', 'underscores outside it still count as pairs');
 });
-test('markdown: detect() knows the data block line without a heading or a file name', () => {
+test('markdown: detect() knows a data comment or block line without a heading or a file name', () => {
   const md = PCV.markdown;
-  assert(md.detect('Some text\n\n```json resume.json\n{}\n```\n', ''), 'a data block line');
+  assert(md.detect('Some text\n\n```json resume.json\n{}\n```\n', ''), 'a data block line (earlier versions)');
+  assert(md.detect('Some text\n\n<!-- resume.json (JSON Resume 1.0.0, application/json)\n{}\n-->\n', ''), 'a data comment line');
+  assert(!md.detect('<!DOCTYPE html><html>\n<!-- resume.json (JSON Resume 1.0.0, application/json)\n-->\n', ''), 'not an HTML file');
   assert(md.detect('x', 'cv.markdown') && md.detect('x', 'CV.MD'), 'the file name');
 });
-test('markdown: the photo travels in resume.json only; the other blocks leave it out and the end note says so', () => {
+test('markdown: the photo travels in resume.json only; the other files leave it out and their comments say so', () => {
   const md = PCV.markdown, m = PCV.model.sample('en'), img = 'data:image/png;base64,' + 'QUJD'.repeat(5000);
   m.basics.image = img;
   const r = md.build(m), files = md.extract(r.text), count = r.text.split(img).length - 1;
   eq(count, 1, 'the photo once');
   assert(files.find((f) => f.name === 'resume.json').data.includes(img), 'in resume.json');
   assert(files.filter((f) => f.name !== 'resume.json').every((f) => !f.data.includes('QUJDQUJD')), 'not in the others');
-  assert(/photo kept in resume\.json only/.test(r.text.split('```')[0]), 'the end note says so');
+  const heads = r.text.split('\n').filter((l) => /^<!-- \S+\.\w+ \(/.test(l));
+  assert(/; the only file with the photo, application\/json\)$/.test(heads[0]) && heads.slice(1).every((l) => /; the photo is in resume\.json only, /.test(l)), 'the comments say so: ' + heads.join(' | '));
+  assert(!/photo/.test(r.text.split('<!--')[0].split('\n* * *\n')[1]), 'the end note says nothing of it (as in the PDF)');
   const attPdf = PCV.pdf.attachmentsFor(m);
   assert(attPdf.filter((f) => f.data.includes('QUJDQUJD')).length >= 3, 'the PDF/DOCX attachments are unchanged');
   m.basics.image = '';
-  assert(!/photo kept/.test(md.build(m).text), 'no photo, no remark');
+  assert(!/photo/.test(md.build(m).text.split('\n* * *\n')[1].split('<!--')[0]) && !/the photo is|with the photo/.test(md.build(m).text), 'no photo, no remark');
 });
 test('embedData: the export choice is kept with the document (backups too) and never in a CV export', () => {
   const C = PCV.cvs, doc = C.migrate(PCV.model.sample('en'));

@@ -718,7 +718,7 @@
        *  the PDF; here it names this document's format. */
       note(style, o = {}) {
         if (!files.length) return '';
-        const label = String(L.embedded || '').replace(/\bPDF\b/g, 'DOCX');
+        const label = String(L.embedded || ''); // (the same words as the PDF's and the Markdown file's: "This document contains …")
         const spans = [Object.assign({ text: label + ': ', lang: ctx.labelLang('embedded') }, style)];
         files.forEach((f, i) => { if (i) spans.push(Object.assign({ text: '  ·  ' }, style)); spans.push(Object.assign({ text: f.standard }, style)); });
         return d.p(spans, Object.assign({ bidi: dir === 'rtl' }, o));

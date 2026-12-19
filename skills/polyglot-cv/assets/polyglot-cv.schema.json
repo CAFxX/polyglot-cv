@@ -553,7 +553,7 @@
                 },
                 "embedData": {
                   "type": "boolean",
-                  "description": "Export choice of the document: false = the PDF, Word document and Markdown file carry no machine-readable data (no attachments, Custom XML parts, data blocks or end note); absent or true = they carry all five files. Only in the master document, never in a CV's exports."
+                  "description": "Export choice of the document: false = the PDF, Word document and Markdown file carry no machine-readable data (no attachments, Custom XML parts, data comments or end note); absent or true = they carry all five files. Only in the master document, never in a CV's exports."
                 },
                 "nameSplit": {
                   "type": "object",

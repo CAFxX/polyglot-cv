@@ -44,4 +44,4 @@ Skills
 Security: NIST SP 800-53, FedRAMP, Splunk, Zero Trust
 Cloud: AWS, Azure, Terraform
 
-Machine-readable versions embedded in this PDF: JSON Resume · Europass · HR Open · schema.org · hResume
+This document contains machine-readable versions: JSON Resume · Europass · HR Open · schema.org · hResume
