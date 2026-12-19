@@ -508,6 +508,7 @@
   async function exportedZip(embed = embedOn()) {
     const files = FORMAT_IDS.map((id) => ({ name: PCV.formats[id].filename, data: PCV.formats[id].export(current()) }));
     const texts = Object.fromEntries(FORMAT_IDS.map((id, i) => [id, files[i].data]));
+    await PCV.markdown.ready;
     const pdfFile = await exportedPDF(embed), word = await exportedDOCX(embed), md = exportedMD(embed);
     files.unshift({ name: pdfFile.name, data: pdfFile.bytes }, { name: word.name, data: word.bytes }, { name: md.name, data: md.text });
     await window.zopfli.ready;
@@ -520,7 +521,7 @@
   const PACKAGES = [
     { id: 'pdf', name: 'PDF', noun: 'PDF', mime: 'application/pdf', ext: '.pdf', embeds: true, busy: 'Typesetting PDF…', make: async (e) => { const r = await exportedPDF(e); return { data: r.bytes, name: r.name }; } },
     { id: 'docx', name: 'Word', noun: 'Word document', mime: PCV.docx.mime, ext: '.docx', embeds: true, busy: 'Writing the Word document…', make: async (e) => { const r = await exportedDOCX(e); return { data: r.bytes, name: r.name }; } },
-    { id: 'md', name: 'Markdown', noun: 'Markdown file', mime: PCV.markdown.mime, ext: '.md', embeds: true, text: true, make: async (e) => { const r = exportedMD(e); return { data: r.text, name: r.name }; } },
+    { id: 'md', name: 'Markdown', noun: 'Markdown file', mime: PCV.markdown.mime, ext: '.md', embeds: true, text: true, make: async (e) => { await PCV.markdown.ready; const r = exportedMD(e); return { data: r.text, name: r.name }; } },
     { id: 'zip', name: 'All files', noun: 'ZIP', mime: 'application/zip', ext: '.zip', busy: 'Preparing all files…', make: async (e) => { const r = await exportedZip(e); return { data: r.bytes, name: r.name, texts: r.texts }; } },
     ...FORMAT_IDS.map((id) => ({ id, name: id === 'hresume' ? 'Web page (hResume)' : PCV.formats[id].label, noun: (id === 'hresume' ? 'web page' : PCV.formats[id].label + ' file'), mime: PCV.formats[id].mime, ext: '.' + PCV.formats[id].filename.split('.').pop(), text: true, data: true,
       make: async () => { const text = PCV.formats[id].export(current()); return { data: text, name: fileBase() + '-' + PCV.formats[id].filename, texts: { [id]: text } }; } })),
@@ -765,7 +766,7 @@
   /** A Markdown file: the data files it carries in link reference definitions (fenced code blocks before; ours: lossless from resume.json). Its text is not
    *  read: a CV cannot be told apart from any other text there. */
   async function importMarkdown(text) {
-    const files = PCV.markdown.extract(text);
+    const files = await PCV.markdown.extract(text);
     if (!files.length) throw new Error('This Markdown file carries no embedded resume data. (Only Markdown files exported by this app with “Include machine-readable data” on can be imported; to use another file, copy its text into the form.)');
     const r = await importFrom(files.map((f) => ({ name: f.name, data: U.enc(f.data) })), 'Markdown');
     return Object.assign(r, { notices: (r.notices || []).concat('Read from the data at the end of the Markdown file; changes made to its text are not imported.') });

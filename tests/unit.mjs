@@ -2414,46 +2414,56 @@ test('markdown: escaping keeps every Markdown-significant character literal, and
   eq(md.esc('line\nbreak\ttab'), 'line break tab');
   eq(md.esc('a﷐b'), 'ab', 'noncharacters are dropped');
 });
-test('markdown: a fenced code block is longer than any backtick run inside, and extract() reads every block back exactly (files from earlier versions)', () => {
+test('markdown: a fenced code block is longer than any backtick run inside, and extract() reads every block back exactly (files from earlier versions)', async () => {
   const md = PCV.markdown;
   for (const t of ['plain', 'a ` b', '```', 'x\n````\ny', '`'.repeat(9) + '\n```json resume.json\n``````````']) {
     const f = md.fence(t, 'json resume.json'), fence = f.split('\n')[0].match(/^`+/)[0];
     assert(fence.length >= 3 && !(t.match(/`+/g) || []).some((r) => r.length >= fence.length), 'fence longer than every run: ' + JSON.stringify(t));
-    eq(md.extract('# CV\n\n' + f + '\n')[0], { name: 'resume.json', data: t });
+    eq((await md.extract('# CV\n\n' + f + '\n'))[0], { name: 'resume.json', data: t });
   }
-  eq(md.extract('```json resume.json\n{}\n```\n'.replace(/\n/g, '\r\n'))[0].data, '{}', 'CRLF files read too');
-  eq(md.extract('```json resume.json\n{} never closed\n'), [], 'an unclosed block is not data');
-  eq(md.extract('```json\n{}\n```\n'), [], 'a block that names no file is not data');
+  eq((await md.extract('```json resume.json\n{}\n```\n'.replace(/\n/g, '\r\n')))[0].data, '{}', 'CRLF files read too');
+  eq((await md.extract('```json resume.json\n{} never closed\n')), [], 'an unclosed block is not data');
+  eq((await md.extract('```json\n{}\n```\n')), [], 'a block that names no file is not data');
 });
-test('markdown: the data are hidden in link reference definitions, one line per file, read back exactly; the person\'s text cannot use their labels', () => {
+test('markdown: the data are hidden in link reference definitions, one line per file, read back exactly; the person\'s text cannot use their labels', async () => {
   const md = PCV.markdown, m = PCV.model.sample('en');
   m.basics.name = '[polyglot-cv:resume.json] [Polyglot-CV: about] [ polyglot-cv:generator ]';
   m.basics.summary = 'evil --> end <!-- start "quoted" \\ back\\slash\n\n[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "x; application/json; base64,e30="\n```json x.json\n😀 日本語 ‮';
   m.work[0].highlights = ['[polyglot-cv:resume.json]: urn:x "y"', '[polyglot-cv:about]', '-->'];
   const r = md.build(m), tail = r.text.slice(r.text.indexOf('\n* * *\n'));
-  const att = PCV.pdf.attachmentsFor(m), back = md.extract(r.text), T = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, '').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, '');
+  const att = PCV.pdf.attachmentsFor(m), back = (await md.extract(r.text)), T = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, '').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, '');
   eq(T(back), T(att.map((f) => ({ name: f.name, data: f.data }))), 'the five files exactly (the person\'s look-alike lines are not read)');
   const defs = tail.split('\n').filter((l) => l.startsWith('[polyglot-cv:'));
   eq(defs.map((l) => l.slice(0, l.indexOf(']:') + 1)), ['[polyglot-cv:about]', ...att.map((f) => `[polyglot-cv:${f.name}]`), '[polyglot-cv:generator]'], 'about, one per file, the generator');
   assert(tail.endsWith('\n\n' + defs.join('\n') + '\n'), 'the definitions are one block at the very end');
-  att.forEach((f, i) => assert(defs[i + 1].startsWith(`[polyglot-cv:${f.name}]: urn:polyglot-cv:${f.name} "${f.description}; ${f.mime}; base64,`) && /base64,[A-Za-z0-9+/]*={0,2}"$/.test(defs[i + 1]), 'name, description, media type, Base64: ' + f.name));
+  att.forEach((f, i) => assert(defs[i + 1].startsWith(`[polyglot-cv:${f.name}]: urn:polyglot-cv:${f.name} "${f.description}; ${f.mime}; deflate+base64,`) && /deflate\+base64,[A-Za-z0-9+/]*={0,2}"$/.test(defs[i + 1]), 'name, description, media type, raw DEFLATE in Base64: ' + f.name));
+  assert(defs.slice(1, 6).join('').length < att.reduce((n, f) => n + PCV.util.enc(f.data).length, 0) / 2, 'compressed: less than half the files\' size');
   // the person's text: every "[" before polyglot-cv: is escaped, so no label of ours is defined or referenced there
   const cv = r.text.slice(0, r.text.indexOf('\n* * *\n'));
   assert(!/(^|[^\\])\[\s*polyglot-cv:/im.test(cv), 'escaped in the CV: ' + cv.split('\n').filter((l) => /polyglot-cv:/i.test(l)).join(' | '));
-  eq(md.extract(md.build(PCV.model.sample('en'), { embed: false }).text), [], 'without the data, nothing');
-  eq(md.extract('[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "a; application/json; base64,/w=="\n'), [], 'not UTF-8: not data');
-  eq(md.extract('[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "a; application/json; base64,e30="\r\n')[0], { name: 'resume.json', data: '{}' }, 'CRLF files read too');
-  eq(md.extract('[polyglot-cv:resume.json]: urn:polyglot-cv:other.json "a; application/json; base64,e30="\n'), [], 'the label and the destination name the same file');
+  eq((await md.extract(md.build(PCV.model.sample('en'), { embed: false }).text)), [], 'without the data, nothing');
+  eq((await md.extract('[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "a; application/json; base64,/w=="\n')), [], 'not UTF-8: not data');
+  eq((await md.extract('[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "a; application/json; base64,e30="\r\n'))[0], { name: 'resume.json', data: '{}' }, 'CRLF files read too');
+  // tolerant reading: indented, the title in '…' or (…), on the next line, the Base64 spread over lines; uncompressed
+  const z = defs[1].slice(defs[1].indexOf('deflate+base64,') + 15, -1), want = back[0].data;
+  for (const [text, what] of [
+    [`   [polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "a; application/json; deflate+base64,${z}"`, 'indented'],
+    [`[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json 'a; application/json; deflate+base64,${z}'`, 'single quotes'],
+    [`[polyglot-cv:resume.json]: <urn:polyglot-cv:resume.json> (Europass CV \\(XML\\); application/json; deflate+base64,${z})`, 'parentheses, escaped ones inside'],
+    [`[polyglot-cv:resume.json]:\n  urn:polyglot-cv:resume.json\n  "a; application/json;\n deflate+base64,${z.replace(/(.{76})/g, '$1\n')}"`, 'over several lines'],
+    [`[polyglot-cv:resume.json]: urn:x "a; application/json; base64,${btoa(String.fromCharCode(...PCV.util.enc(want)))}"`, 'uncompressed'],
+  ]) eq((await md.extract('# CV\n\n' + text + '\n')).map((f) => f.name + ':' + (f.data === want)), ['resume.json:true'], what);
+  eq((await md.extract(`[polyglot-cv:resume.json]: urn:x "a; application/json;\n\n deflate+base64,${z}"`)), [], 'a blank line ends a definition');
 });
-test('markdown: the data at the end are the five files the PDF attaches; without them, nothing but the CV', () => {
+test('markdown: the data at the end are the five files the PDF attaches; without them, nothing but the CV', async () => {
   const md = PCV.markdown, m = PCV.model.sample('all'), T = (x) => JSON.stringify(x).replace(/pcv-[a-z0-9]+/g, '').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, '');
   const withData = md.build(m), without = md.build(m, { embed: false });
-  eq(T(md.extract(withData.text)), T(PCV.pdf.attachmentsFor(m).map((f) => ({ name: f.name, data: f.data }))));
+  eq(T((await md.extract(withData.text))), T(PCV.pdf.attachmentsFor(m).map((f) => ({ name: f.name, data: f.data }))));
   eq(withData.files, ['resume.json', 'attachment.xml', 'hr-open-candidate.json', 'schema-org-person.jsonld', 'hresume.html']);
   assert(withData.text.startsWith(without.text.trimEnd() + '\n\n* * *\n\n'), 'the same CV, then a thematic break');
   const note = String(PCV.i18n.labels(m).embedded);
   assert(withData.text.slice(without.text.length).startsWith(`\n* * *\n\n${note}: JSON Resume · Europass · HR Open · schema.org · hResume\n\n[polyglot-cv:about]: `), 'the end note, then the definitions');
-  assert(!/polyglot-cv:|\* \* \*/.test(without.text) && md.extract(without.text).length === 0 && without.files.length === 0, 'no data, no end note, no generator line');
+  assert(!/polyglot-cv:|\* \* \*/.test(without.text) && (await md.extract(without.text)).length === 0 && without.files.length === 0, 'no data, no end note, no generator line');
   assert(/\n\[polyglot-cv:generator\]: urn:polyglot-cv:generator "Polyglot CV [^"]+"\n$/.test(withData.text), 'the generator as a link reference definition at the very end');
   assert(!/\r/.test(withData.text) && withData.text.endsWith('\n'), 'LF line ends, a final newline');
 });
@@ -2503,20 +2513,20 @@ test('markdown: detect() knows a data definition or block line without a heading
   assert(!md.detect('<!DOCTYPE html><html>\n[polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "a; application/json; base64,e30="\n', ''), 'not an HTML file');
   assert(md.detect('x', 'cv.markdown') && md.detect('x', 'CV.MD'), 'the file name');
 });
-test('markdown: the photo travels in resume.json only; the other files leave it out and their descriptions say so', () => {
+test('markdown: the photo travels in resume.json only; the other files leave it out and their descriptions say so', async () => {
   const md = PCV.markdown, m = PCV.model.sample('en'), img = 'data:image/png;base64,' + 'QUJD'.repeat(5000);
   m.basics.image = img;
-  const r = md.build(m), files = md.extract(r.text), count = files.filter((f) => f.data.includes(img)).length;
+  const r = md.build(m), files = (await md.extract(r.text)), count = files.filter((f) => f.data.includes(img)).length;
   eq(count, 1, 'the photo once');
   assert(files.find((f) => f.name === 'resume.json').data.includes(img), 'in resume.json');
   assert(files.filter((f) => f.name !== 'resume.json').every((f) => !f.data.includes('QUJDQUJD')), 'not in the others');
-  const heads = r.text.split('\n').filter((l) => /^\[polyglot-cv:\S+\.\w+\]/.test(l)).map((l) => l.slice(0, l.indexOf('base64,')));
+  const heads = r.text.split('\n').filter((l) => /^\[polyglot-cv:\S+\.\w+\]/.test(l)).map((l) => l.slice(0, l.indexOf('deflate+base64,')));
   assert(/; the only file with the photo; application\/json; $/.test(heads[0]) && heads.slice(1).every((l) => /; the photo is in resume\.json only; /.test(l)), 'the descriptions say so: ' + heads.join(' | '));
   assert(!/photo/.test(r.text.split('\n* * *\n')[1].split('[polyglot-cv:')[0]), 'the end note says nothing of it (as in the PDF)');
   const attPdf = PCV.pdf.attachmentsFor(m);
   assert(attPdf.filter((f) => f.data.includes('QUJDQUJD')).length >= 3, 'the PDF/DOCX attachments are unchanged');
   const lean = md.build(m, { photo: false });
-  assert(lean.text.split('\n* * *\n')[0] === r.text.split('\n* * *\n')[0] && md.extract(lean.text).every((f) => !f.data.includes('QUJDQUJD')) && !/the photo is|with the photo/.test(lean.text) && md.extract(lean.text).length === 5, 'photo: false: the same CV and five files, none with the photo');
+  assert(lean.text.split('\n* * *\n')[0] === r.text.split('\n* * *\n')[0] && (await md.extract(lean.text)).every((f) => !f.data.includes('QUJDQUJD')) && !/the photo is|with the photo/.test(lean.text) && (await md.extract(lean.text)).length === 5, 'photo: false: the same CV and five files, none with the photo');
   m.basics.image = '';
   assert(!/the photo is|with the photo/.test(md.build(m).text), 'no photo, no remark');
 });
@@ -2735,6 +2745,7 @@ await page.addInitScript(() => {
 });
 await page.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html')));
 await page.waitForFunction(() => window.PCV && window.PCV.app);
+await page.evaluate(() => window.PCV.markdown.ready); // (the Markdown file's data are compressed from then on)
 
 let failures = 0;
 for (const t of tests) {

@@ -13,14 +13,16 @@
  * escapes it (an HTML comment shows as text where raw HTML is escaped: markdown-it's and micromark's defaults, many
  * sites and forums). One line each, in one block:
  *   [polyglot-cv:about]: urn:polyglot-cv:about "…how the files are written…"
- *   [polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "JSON Resume 1.0.0; application/json; base64,eyJ…"
+ *   [polyglot-cv:resume.json]: urn:polyglot-cv:resume.json "JSON Resume 1.0.0; application/json; deflate+base64,jVd…"
  *   … one per file the PDF attaches (byte for byte the same text, PCV.pdf.attachmentsFor; line breaks as LF) …
  *   [polyglot-cv:generator]: urn:polyglot-cv:generator "Polyglot CV x.y.z"
- * The title is the file's description, media type, then its UTF-8 bytes in Base64 (RFC 4648; no line breaks): nothing
- * in a file can end the title or the line, and no escaping is needed. (Not a data: URI as the destination: markdown-it
+ * The title is the file's description, media type, then its UTF-8 bytes, raw DEFLATE-compressed (RFC 1951, Zopfli), in
+ * Base64 (RFC 4648; no line breaks; "base64," alone: uncompressed, until Zopfli has started): nothing in a file can end
+ * the title or the line, and no escaping is needed. (Not a data: URI as the destination: markdown-it
  * refuses data: links other than images, and would then show the line as text. Not the file's text as the title: a
- * title cannot hold a blank line, and the file's quotes, backslashes and line starts would need escaping.) Base64 makes
- * the data a third larger and unreadable as it stands; the CV above it is the readable part. The person's text cannot
+ * title cannot hold a blank line, and the file's quotes, backslashes and line starts would need escaping.) The data are
+ * not readable as they stand (the CV above them is); compressed, the five files, which repeat one another, take a third
+ * to a quarter of their size even in Base64 (the English sample's file: 24 KB). The person's text cannot
  * define or use these labels: a "[" before "polyglot-cv:" is escaped (resolve), as are "[" at a line's start and "]:".
  * No YAML front matter: renderers without front-matter support (CommonMark's own, markdown-it, many viewers) turn it into
  * a rule and a heading above the name; the CV comes first and the data stays clearly apart at the end.
@@ -134,16 +136,35 @@
     return `${f}${info}\n${text}\n${f}`;
   }
 
-  /** Text → its UTF-8 bytes in Base64 (RFC 4648), and back. */
-  function b64(text) {
-    const bytes = U.enc(String(text)); let bin = '';
+  /** Bytes → Base64 (RFC 4648), and back. */
+  function b64(bytes) {
+    let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(bin);
   }
-  const unb64 = (s) => new TextDecoder('utf-8', { fatal: true }).decode(U.b64ToBytes(s));
-  /** A data file as a link reference definition: its name in the label, description, media type and Base64 in the title. */
-  const define = (f) => `[polyglot-cv:${f.name}]: urn:polyglot-cv:${f.name} "${f.description.replace(/["\\]/g, '')}; ${f.mime}; base64,${b64(String(f.data).replace(/\r\n?/g, '\n'))}"`;
-  const ABOUT = '[polyglot-cv:about]: urn:polyglot-cv:about "Machine-readable versions of this CV, not shown by Markdown renderers: one definition per file below, labelled polyglot-cv: and the file name; its title is the file description, its media type, then base64, and the file text as UTF-8 in Base64"';
+  /** Raw DEFLATE (RFC 1951) of the data files, once the vendored Zopfli has started (js/vendor/zopfli.js; WebAssembly, also
+   *  from file:// and in the single-file build): until then (`ready`), build() writes them uncompressed. */
+  let deflate = null;
+  const ready = (window.zopfli ? window.zopfli.ready : Promise.reject(new Error('no Zopfli'))).then(() => { deflate = (b) => window.zopfli.deflateRawSync(b, b.length > 50000 ? 3 : 15); }, () => {});
+  /** A data file as a link reference definition: its name in the label; its description, media type and the file in its
+   *  title: its UTF-8 bytes, raw DEFLATE-compressed, in Base64 ("deflate+base64,…"; "base64,…" when uncompressed). */
+  function define(f) {
+    const bytes = U.enc(String(f.data).replace(/\r\n?/g, '\n')), z = deflate && deflate(bytes);
+    const body = z && z.length < bytes.length ? 'deflate+base64,' + b64(z) : 'base64,' + b64(bytes);
+    return `[polyglot-cv:${f.name}]: urn:polyglot-cv:${f.name} "${f.description.replace(/["\\]/g, '')}; ${f.mime}; ${body}"`;
+  }
+  const ABOUT = '[polyglot-cv:about]: urn:polyglot-cv:about "Machine-readable versions of this CV, not shown by Markdown renderers: one definition per file below, labelled polyglot-cv: and the file name. Its title: the file description; its media type; then deflate+base64, and the file as UTF-8, compressed with raw DEFLATE (RFC 1951), in Base64 (base64, alone: not compressed)"';
+  /** The file in a definition's title ("…; deflate+base64,…" or "…; base64,…"; whitespace and line breaks in the Base64
+   *  ignored) → its text, or null. */
+  async function undefine(title) {
+    const m = /;\s*(deflate\+)?base64\s*,([A-Za-z0-9+/=\s]*)$/.exec(title);
+    if (!m) return null;
+    try {
+      let bytes = U.b64ToBytes(m[2].replace(/\s+/g, ''));
+      if (m[1]) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch (e) { return null; } // not Base64 (of DEFLATE) of UTF-8: not ours
+  }
 
   /* ---------------- Blocks ---------------- */
   /** Collects blocks (each a string of one or more lines); blank lines between them. */
@@ -547,16 +568,20 @@
     }
     return { text: md.text(), files: files.map((f) => f.name), layout: id };
   }
-  /** The files a Markdown file carries: every link reference definition [polyglot-cv:<file name>] (its title's Base64,
-   *  decoded as UTF-8), and, in files from earlier versions, every fenced code block whose info string names a file
-   *  ("```json resume.json"), its text exactly. → [{ name, data }] */
-  const DEFINED = /^\[polyglot-cv:([\w.-]+\.\w+)\]: urn:polyglot-cv:\1 "(?:[^"\\]*; )?[\w.+-]+\/[\w.+-]+; base64,([A-Za-z0-9+/]*={0,2})"[ \t]*$/;
-  function extract(text) {
-    const lines = String(text || '').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').split('\n');
-    const out = [];
+  /** The files a Markdown file carries (async): every link reference definition [polyglot-cv:<file name>] (the file in
+   *  its title, `undefine`; also indented up to 3 spaces, with the destination or the title on the next line, the title in
+   *  "…", '…' or (…) and spread over lines), and, in files from earlier versions, every fenced code block whose info
+   *  string names a file ("```json resume.json"), its text exactly. → Promise<[{ name, data }]> */
+  const DEFINED = /^ {0,3}\[polyglot-cv:([\w.-]+\.\w+)\]:[ \t]*\n?[ \t]*(?:<[^<>\n]*>|[^\s<>]+)(?:[ \t]*\n?[ \t]*|[ \t]+)("(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|\((?:[^()\\]|\\[\s\S])*\))[ \t]*$/gm;
+  async function extract(text) {
+    const t = String(text || '').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'), out = [];
+    for (const d of t.matchAll(DEFINED)) {
+      if (/\n[ \t]*\n/.test(d[0])) continue; // (a blank line ends a definition)
+      const data = await undefine(d[2].slice(1, -1).replace(/\\([!-/:-@[-`{-~])/g, '$1'));
+      if (data != null) out.push({ name: d[1], data });
+    }
+    const lines = t.split('\n');
     for (let i = 0; i < lines.length; i++) {
-      const def = DEFINED.exec(lines[i]);
-      if (def) { try { out.push({ name: def[1], data: unb64(def[2]) }); } catch (e) { /* not Base64 of UTF-8: not ours */ } continue; }
       const open = /^ {0,3}(`{3,})[ \t]*([\w+-]+)[ \t]+([\w.-]+\.[\w]+)[ \t]*$/.exec(lines[i]);
       if (!open) continue;
       const n = open[1].length, body = [];
@@ -570,7 +595,7 @@
   }
   /** Does this text look like a Markdown file (rather than JSON, XML or HTML)? */
   const detect = (text, name) => /\.(md|markdown)$/i.test(name || '') || /^ {0,3}`{3,}[\w+-]+[ \t]+[\w.-]+\.\w+[ \t]*$/m.test(text)
-    || ((/^\s*#{1,6} \S/m.test(text) || new RegExp(DEFINED.source, 'm').test(text)) && !/^\s*</.test(text));
+    || ((/^\s*#{1,6} \S/m.test(text) || /^ {0,3}\[polyglot-cv:[\w.-]+\.\w+\]:/m.test(text)) && !/^\s*</.test(text));
 
-  PCV.markdown = { build, extract, detect, esc, fence, mime: MIME, layouts: Object.keys(LAYOUTS) };
+  PCV.markdown = { build, extract, detect, esc, fence, ready, mime: MIME, layouts: Object.keys(LAYOUTS) };
 })();

@@ -77,7 +77,8 @@ Headless Chromium via Playwright; CDN font requests are served from the local pa
 when these are set: `PDFA_CHECK=<veraPDF wrapper>` (exit 0 = PDF/A-3a and PDF/UA-1 conformant;
 `tests/validators/pdfa-check.sh` with `VERAPDF_HOME`) and the validator variables
 documented in README.md (`DOCX_CHECK=tests/validators/docx-check.sh` validates every DOCX with the Open XML SDK; LibreOffice,
-pandoc, python-docx, docx2txt and mammoth are used where installed). Every change must keep `ALL PASSED`.
+pandoc, python-docx, docx2txt and mammoth are used where installed; the Markdown file is rendered with the npm dev
+dependencies markdown-it, commonmark, marked, micromark and micromark-extension-gfm, and pandoc). Every change must keep `ALL PASSED`.
 Test saving across loads or tabs over http (the test serves the app for that): Chromium's `file://` storage now and
 then gives a load an empty area of its own, so such checks over `file://` fail at random.
 
