@@ -27,7 +27,8 @@ const MINER_RANGE = 'import sys\nfrom pdfminer.high_level import extract_text\ns
  *  document, check and text; every other reading of every sample in every layout is held to every check. The rows are
  *  exact: a row that spares nothing in a run, or that names a document on which its check passes, fails the run
  *  (Exemptions.done), unless the row lists the document in mayPass (a reading that passes there for some of the row's
- *  readers and fails for others). Listed in README.md (Tests) too; the ATS page (site-strings/en.json) says the same. */
+ *  readers, or with some versions of the tools, and fails for others; a row whose documents are all in mayPass may
+ *  also go unused in a run). Listed in README.md (Tests) too; the ATS page (site-strings/en.json) says the same. */
 const docs = (layouts, samples) => layouts.flatMap((l) => samples.map((s) => `${s}-${l}`));
 const LTR = ['en', 'ja', 'ko', 'de', 'us', 'all'], ALL_SAMPLES = ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all'], FORMS = ['jp-rirekisho', 'jp-shokumu', 'kr-standard'];
 const RTL_LAYOUTS = ['default', 'us-federal', 'de-lebenslauf', 'jp-shokumu', 'jp-rirekisho', 'kr-standard'];
@@ -55,6 +56,8 @@ export const EXEMPT = [
     reason: "LibreOffice's own PDF of the Arabic Word document with substitute fonts (its embedded fonts left out on purpose): every reader loses or reorders words there (PDF.js finds a control character); the same document with its fonts, and the app's PDF, read whole" },
   { id: 'nofonts-pdfminer-columns', readers: /^pdfminer/, docs: ['nofonts-ko-kr-standard', 'nofonts-de-de-lebenslauf'], checks: { values: /./ },
     reason: "pdfminer.six reads the columns of the form's table in LibreOffice's rendering apart from its rows, as in ours" },
+  { id: 'nofonts-kr-grid', readers: DEFAULT_MODE, docs: ['nofonts-ko-kr-standard'], checks: { values: /missing|header value after the first entry|interleaved|the name is not at the start/ }, mayPass: ['nofonts-ko-kr-standard'],
+    reason: "LibreOffice's PDF of the Korean form's Word document with a substitute Korean font: the Word table is a plain grid (the app's PDF adds a reading line per row; a Word document has none), and pdftotext's default mode reads that grid column by column with LibreOffice 26.2 (CI) and row by row with 24.2; stored order, PDF.js and every Word reader read its rows in order" },
   { id: 'nofonts-letterspaced', readers: /^(pdftotext(?! .*-raw$).*|pdfminer.*|PDF\.js)$/, docs: ['nofonts-all-default'], checks: { values: /without real spaces between its words: “Urban Data Analyst”/ },
     reason: "LibreOffice sets the letter-spaced headline's letters apart with substitute fonts, and these readers lose its word spaces (-raw keeps them)" },
   { id: 'docx-pandoc-grid', readers: /^pandoc -t plain$/, docs: docs(FORMS, ALL_SAMPLES), checks: { values: /./ },
@@ -96,7 +99,10 @@ export class Exemptions {
   /** → [[ok, message]] for the rows with these ids */
   done(ids) {
     const out = [[!this.stale.length, 'every exemption is needed where it applies (tests/extract.mjs EXEMPT)' + (this.stale.length ? ' — stale: ' + [...new Set(this.stale)].slice(0, 8).join(' | ') : '')]];
-    for (const id of ids) out.push([this.used.has(id), `exemption ${id} spares a real problem in this run (${this.used.get(id) || 0} readings)` + (this.used.has(id) ? '' : ': unused, remove it')]);
+    for (const id of ids) {
+      const row = EXEMPT.find((e) => e.id === id), may = row && row.mayPass && row.docs.every((d) => row.mayPass.includes(d)); // (a row that may pass everywhere it applies: needed with another tool version)
+      out.push([this.used.has(id) || may, `exemption ${id} spares a real problem in this run (${this.used.get(id) || 0} readings)` + (this.used.has(id) ? '' : may ? ' (none here: it may pass, see its reason)' : ': unused, remove it')]);
+    }
     return out;
   }
 }
