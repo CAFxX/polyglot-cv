@@ -234,7 +234,7 @@
   // own slot (LibreOffice asks fontconfig for a font of that language), so a language goes only in its script's slot: with
   // ko-KR in w:val, LibreOffice draws Latin text in a Korean font (and Word-compatible engines then give its lines a CJK
   // font's 27 % extra height).
-  const CJK_LANG = /^(ja|ko|zh)$/i, COMPLEX_LANG = /^(ar|he|iw|fa|ur|ps|sd|ug|yi|dv|ckb|syr|th|lo|km|my|bo|hi|mr|ne|sa|bn|as|pa|gu|or|ta|te|kn|ml|si)$/i;
+  const CJK_LANG = /^(ja|ko|zh|yue)$/i, COMPLEX_LANG = /^(ar|he|iw|fa|ur|ps|sd|ug|yi|dv|ckb|syr|th|lo|km|my|bo|hi|mr|ne|sa|bn|as|pa|gu|or|ta|te|kn|ml|si)$/i;
   const primaryLang = (t) => String(t || '').split('-')[0];
   /** The w:lang attribute that holds a language tag: w:eastAsia, w:bidi or w:val. */
   const langSlot = (t) => (CJK_LANG.test(primaryLang(t)) ? 'w:eastAsia' : COMPLEX_LANG.test(primaryLang(t)) ? 'w:bidi' : 'w:val');
@@ -336,6 +336,9 @@
     rPr(sp, f, rtl) {
       const size = sp.size || 10, p = ['<w:rPr>'];
       if (f) p.push(`<w:rFonts w:ascii="${X(f.family)}" w:hAnsi="${X(f.family)}" w:eastAsia="${X(f.family)}" w:cs="${X(f.family)}"${f.cjk ? ' w:hint="eastAsia"' : rtl ? ' w:hint="cs"' : ''}/>`);
+      // (no w:b for the Source faces' SemiBold, a family of its own: with the font embedded, an engine may embolden it
+      // again (LibreOffice 26.2 does not, Word synthesises bold for a family without a bold face); without it, LibreOffice
+      // draws such runs regular, and Word picks the substitute by w:panose1's weight digit)
       if (f && f.bold) p.push('<w:b/><w:bCs/>');
       if (f && f.italic) p.push('<w:i/><w:iCs/>');
       p.push(`<w:color w:val="${hexOf(sp.color || this.INK)}"/>`);
@@ -614,26 +617,24 @@
     } catch (e) { return ''; }
   }
   const familyOf = (name) => (/serif|naskh|mincho/i.test(name) && !/sans/i.test(name) ? 'roman' : 'swiss');
-  /** w:altName: the fonts a reader without the embedded one should use instead, most common first (Windows, then macOS,
-   *  then Linux): ECMA-376 Part 1 §17.8.3.1, "alternative names which can be used to locate the font". Word reads it
-   *  (with w:panose1, w:charset, w:family and w:sig, by which it chooses a substitute when no name is installed);
-   *  LibreOffice ignores it (and w:panose1 and w:sig) and asks fontconfig for the font's name with the run's language for
-   *  that script (w:lang, see langSlot) and, for Latin text, a generic serif or sans (w:family). For the Latin faces a
-   *  font of about the same width (Calibri is 2 % narrower than Source Sans 3, Georgia about as wide as Source Serif 4),
-   *  so that a document keeps its page count. */
+  /** w:altName: one font a reader without the embedded one should use instead (ECMA-376 Part 1 §17.8.3.1). Word reads one
+   *  name of at most 31 characters and replaces it with the font it substitutes (MS-OI29500 §2.1.262), so this is a single
+   *  Windows family of about the same width (Calibri is 2 % narrower than Source Sans 3, Georgia about as wide as Source
+   *  Serif 4) or of the script's standard Windows font. Other engines and platforms go by the rest of the entry: w:panose1,
+   *  w:charset, w:family, w:sig, and the runs' languages (langSlot); LibreOffice ignores altName, panose1 and sig and asks
+   *  fontconfig for the font's name with the language of the characters' slot and, for Latin text, a generic serif or
+   *  sans (w:family). */
   const ALT_NAMES = [
-    [/^Source Sans 3\b/, 'Calibri,Helvetica Neue,Arial'], [/^Source Serif 4\b/, 'Georgia,Cambria'],
-    [/^Noto Sans KR$/, 'Malgun Gothic,Apple SD Gothic Neo,Noto Sans CJK KR,NanumGothic'],
-    [/^Noto Sans JP$/, 'Yu Gothic,Meiryo,Hiragino Sans,Noto Sans CJK JP'], [/^Noto Serif JP$/, 'Yu Mincho,MS Mincho,Hiragino Mincho ProN,Noto Serif CJK JP'],
-    [/^Noto Sans SC$/, 'Microsoft YaHei,PingFang SC,Noto Sans CJK SC'], [/^Noto Sans TC$/, 'Microsoft JhengHei,PingFang TC,Noto Sans CJK TC'],
-    [/^Noto Sans HK$/, 'Microsoft JhengHei,PingFang HK,Noto Sans CJK HK'],
-    [/^Noto (Naskh|Sans|Kufi) Arabic$/, 'Simplified Arabic,Arial,Geeza Pro'], [/^Noto (Sans|Serif) Hebrew$/, 'Arial,Arial Hebrew'],
+    [/^Source Sans 3\b/, 'Calibri'], [/^Source Serif 4\b/, 'Georgia'],
+    [/^Noto Sans KR$/, 'Malgun Gothic'], [/^Noto Sans JP$/, 'Yu Gothic'], [/^Noto Serif JP$/, 'Yu Mincho'],
+    [/^Noto Sans SC$/, 'Microsoft YaHei'], [/^Noto Sans (TC|HK)$/, 'Microsoft JhengHei'],
+    [/^Noto (Naskh|Sans|Kufi) Arabic$/, 'Arial'], [/^Noto (Sans|Serif) Hebrew$/, 'Arial'],
     [/^Noto Sans (Devanagari|Bengali|Gujarati|Gurmukhi|Kannada|Malayalam|Oriya|Tamil|Telugu|Sinhala)$/, 'Nirmala UI'],
-    [/^Noto Sans (Thai|Lao|Khmer)$/, 'Leelawadee UI,Tahoma'], [/^Noto Sans Myanmar$/, 'Myanmar Text'],
+    [/^Noto Sans (Thai|Lao|Khmer)$/, 'Leelawadee UI'], [/^Noto Sans Myanmar$/, 'Myanmar Text'],
     [/^Noto Sans (Georgian|Armenian)$/, 'Sylfaen'], [/^Noto Sans (Ethiopic|NKo|Tifinagh|Vai|Osmanya)$/, 'Ebrima'],
     [/^Noto Sans (Cherokee|Canadian Aboriginal)$/, 'Gadugi'], [/^Noto Sans Thaana$/, 'MV Boli'], [/^Noto Serif Tibetan$/, 'Microsoft Himalaya'],
     [/^Noto Sans Mongolian$/, 'Mongolian Baiti'], [/^Noto Sans Yi$/, 'Microsoft Yi Baiti'], [/^Noto Sans Syriac$/, 'Estrangelo Edessa'],
-    [/^Noto Sans$/, 'Segoe UI,Arial'],
+    [/^Noto Sans$/, 'Segoe UI'],
   ];
   const altNameOf = (family) => ((ALT_NAMES.find(([re]) => re.test(family)) || [])[1] || '');
   /** w:panose1: the font's PANOSE classification (OS/2), its weight digit taken from the face's weight class (the static
@@ -683,7 +684,7 @@
     const primary = (t) => String(t || '').split('-')[0].toLowerCase();
     const otherLang = (t) => (t && primary(t) !== primary(docLang || 'und') ? t : undefined);
     const labelLang = otherLang(PCV.i18n.labelLang ? PCV.i18n.labelLang(s.locale) : null);
-    const isCJK = /^(ja|zh|ko)$/.test(primary(docLang)), isRTL = /^(ar|he|fa|ur|ps|sd|ug|yi|dv|ckb)$/.test(primary(docLang));
+    const isCJK = /^(ja|zh|ko|yue)$/.test(primary(docLang)), isRTL = /^(ar|he|fa|ur|ps|sd|ug|yi|dv|ckb)$/.test(primary(docLang));
     // the document's languages, each in its script's slot (langSlot): a Chinese, Japanese or Korean CV's Latin-script
     // text gets en-US, as Word's own East Asian and complex-script templates have it
     const slot = langSlot(docLang || 'en-US');

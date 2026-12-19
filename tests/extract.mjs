@@ -83,12 +83,14 @@ export const rowsOf = (group) => EXEMPT.filter((e) => groupOf(e) === group).map(
 
 /** Tracks a run's exemptions. spare(id, check, doc, problems) → the problems not exempt (rows are marked used); a row
  *  that names this document and check but spares none of its problems is stale (the check passes). done(ids) →
- *  [ok, message]: no row stale, every row of `ids` used. d: { layout, sample } */
+ *  [ok, message]: no row stale, every row of `ids` used (but on documents it may pass on, or not read in this run). d: { layout,
+ *  sample } */
 export class Exemptions {
-  constructor() { this.used = new Map(); this.stale = []; }
+  constructor() { this.used = new Map(); this.stale = []; this.seen = new Set(); }
   rows(id, check, d) { return EXEMPT.filter((x) => x.readers.test(id) && x.checks[check] && x.docs.includes(`${d.sample}-${d.layout}`)); }
   spare(id, check, d, problems) {
     const rows = this.rows(id, check, d), left = [];
+    this.seen.add(`${d.sample}-${d.layout}`);
     if (!rows.length) return problems;
     const hit = new Set();
     for (const p of problems) { const r = rows.find((x) => x.checks[check].test(p)); if (r) hit.add(r); else left.push(p); }
@@ -102,8 +104,11 @@ export class Exemptions {
   done(ids) {
     const out = [[!this.stale.length, 'every exemption is needed where it applies (tests/extract.mjs EXEMPT)' + (this.stale.length ? ' — stale: ' + [...new Set(this.stale)].slice(0, 8).join(' | ') : '')]];
     for (const id of ids) {
-      const row = EXEMPT.find((e) => e.id === id), may = row && row.mayPass && row.docs.every((d) => row.mayPass.includes(d)); // (a row that may pass everywhere it applies: needed with another tool version)
-      out.push([this.used.has(id) || may, `exemption ${id} spares a real problem in this run (${this.used.get(id) || 0} readings)` + (this.used.has(id) ? '' : may ? ' (none here: it may pass, see its reason)' : ': unused, remove it')]);
+      // (a row that may pass on every document of it read in this run is needed with another tool version; a document not
+      // read in this run, as the desktop- renderings without NOFONTS_DESKTOP, cannot use it)
+      const row = EXEMPT.find((e) => e.id === id), read = row ? row.docs.filter((d) => this.seen.has(d)) : [];
+      const may = row && read.every((d) => (row.mayPass || []).includes(d));
+      out.push([this.used.has(id) || may, `exemption ${id} spares a real problem in this run (${this.used.get(id) || 0} readings)` + (this.used.has(id) ? '' : may ? (read.length ? ' (none here: it may pass, see its reason)' : ' (none of its documents read in this run)') : ': unused, remove it')]);
     }
     return out;
   }

@@ -30,6 +30,7 @@ jobs:
       # every Word document the tests make must be valid ISO/IEC 29500 Transitional (Open XML SDK validator, .NET)
       DOCX_CHECK: ${{ github.workspace }}/tests/validators/docx-check.sh
       DOCX_CHECK_HOME: ${{ github.workspace }}/.docx-check
+      DESKTOP_FONTS_CACHE: ${{ github.workspace }}/.desktop-fonts
     steps:
       # actions/checkout cannot fetch SHA-256 repositories (this one is), so check out with plain git.
       - name: Checkout (SHA-256 repository)
@@ -68,6 +69,13 @@ jobs:
             .docx-check
           key: validators-${{ runner.os }}-${{ hashFiles('tests/validators/verapdf-pom.xml', 'tests/validators/docx-check/*') }}
 
+      # the desktop fonts' packages (about 90 MB; each checked against the archive's index when used: one the archive has since updated is fetched again)
+      - uses: actions/cache@v4
+        with:
+          path: .desktop-fonts
+          key: desktop-fonts-${{ runner.os }}-${{ hashFiles('tests/validators/desktop-fonts.sh') }}
+          restore-keys: desktop-fonts-${{ runner.os }}-
+
       - name: Install tools
         # Independent installs side by side (apt and then a desktop's fonts, Chromium, Python packages, veraPDF, the second
         # pdftotext, the DOCX validator's build), each logged on its own; the step fails if any of them fails.
@@ -89,7 +97,11 @@ jobs:
           }
           # then a typical desktop's fonts, unpacked beside the runner's (not installed), for LibreOffice's renderings of the
           # Word documents without their fonts (NOFONTS_DESKTOP; after apt, as the configuration takes the system's rules)
-          desktop_fonts() { apt_tools && tests/validators/desktop-fonts.sh "$(. /etc/os-release && echo "$VERSION_CODENAME")" "$RUNNER_TEMP/desktop-fonts" > "$RUNNER_TEMP/desktop-fonts.path"; }
+          # (two statements, not `apt_tools && …`: a function called in an && list runs without set -e)
+          desktop_fonts() {
+            apt_tools
+            tests/validators/desktop-fonts.sh "$(. /etc/os-release && echo "$VERSION_CODENAME")" "$RUNNER_TEMP/desktop-fonts" > "$RUNNER_TEMP/desktop-fonts.path"
+          }
           lane apt desktop_fonts
           lane chromium npx playwright install chromium
           lane pip python -m pip install --quiet -r tests/validators/requirements.txt
