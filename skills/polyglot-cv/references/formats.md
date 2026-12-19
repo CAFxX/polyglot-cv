@@ -54,15 +54,16 @@
   note naming the standards (the only visible part), then one block of link reference definitions, which no CommonMark
   or GFM renderer displays (with raw HTML on, filtered or escaped), one line each:
   `[polyglot-cv:about]: urn:polyglot-cv:about "…"` (what follows), then per file
-  `[polyglot-cv:<file name>]: urn:polyglot-cv:<file name> "<description>; <media type>; base64,<Base64>"`
+  `[polyglot-cv:<file name>]: urn:polyglot-cv:<file name> "<description>; <media type>; deflate+base64,<Base64>"`
   (`resume.json`, `attachment.xml`, `hr-open-candidate.json`, `schema-org-person.jsonld`, `hresume.html`), the file byte
-  for byte as the PDF attaches it, as UTF-8 in Base64 (RFC 4648, one line), and last
+  for byte as the PDF attaches it, as UTF-8 compressed with raw DEFLATE (RFC 1951) in Base64 (RFC 4648, one line;
+  `base64,` instead: not compressed), and last
   `[polyglot-cv:generator]: urn:polyglot-cv:generator "Polyglot CV x.y.z"`. The photo (`basics.image`) is kept in
   `resume.json` only (the descriptions then say so). The person's text cannot define or use these labels. Files from
   earlier versions carried the data visibly in fenced code blocks (```` ```json resume.json ````); they still import. No
   YAML front matter (renderers without front-matter support show it above the name). To read the data: take the line
-  starting `[polyglot-cv:resume.json]: `, the text after `base64,` up to the closing `"`, and decode it (Base64, then
-  UTF-8).
+  starting `[polyglot-cv:resume.json]: `, the text after `deflate+base64,` up to the closing `"`, Base64-decode it,
+  inflate it as raw DEFLATE (Python `zlib.decompress(data, -15)`, Node `zlib.inflateRawSync`) and read it as UTF-8.
 - Machine-readable data is the person's choice (`meta.polyglotcv.embedData`, on unless `false`; in the master document
   only): without it the PDF has no attachments, no `AF` array and no end note (still PDF/A-3a + PDF/UA-1), the DOCX no
   Custom XML parts and no end note, the Markdown file only the CV. Such files cannot be imported back. The ZIP always holds

@@ -63,6 +63,7 @@ const appPage = async () => {
   p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   await p.goto(APP_URL);
   await p.waitForFunction(() => window.PCV && window.PCV.app);
+  await p.evaluate(() => window.PCV.markdown.ready); // (the Markdown file's data are compressed from then on)
   return p;
 };
 /** The app page of the group that is running (made by appPage for each group). */
@@ -881,6 +882,7 @@ G('markdown', async () => {
   {
     const { spawnSync } = await import('node:child_process');
     const { expectations, checkText } = await import('./pdf-text.mjs');
+    const { inflateRawSync } = await import('node:zlib');
     const req = createRequire(import.meta.url);
     const tryReq = (n) => { try { return req(n); } catch (e) { console.log(`  (${n} not installed: its readings are skipped)`); return null; } };
     const MarkdownIt = tryReq('markdown-it'), commonmark = tryReq('commonmark'), markedLib = tryReq('marked'), micromarkLib = tryReq('micromark'), mmGfm = tryReq('micromark-extension-gfm');
@@ -924,7 +926,7 @@ G('markdown', async () => {
         let plainErr = ''; try { await PCV.app.importText(plain.text, 'cv.md'); } catch (e) { plainErr = e.message; }
         const fn = new Function('return (' + ex + ')')();
         return { layout, rtl: PCV.model.direction(m) === 'rtl', exp: fn(m, layout), text: md.text, plain: plain.text, att: PCV.pdf.attachmentsFor(m).map((f) => [f.name, f.data]),
-          back: PCV.markdown.extract(md.text).map((f) => [f.name, f.data]), same: strip(imported.model) === strip(m), source: imported.source, plainErr, generator: PCV.GENERATOR,
+          back: (await PCV.markdown.extract(md.text)).map((f) => [f.name, f.data]), same: strip(imported.model) === strip(m), source: imported.source, plainErr, generator: PCV.GENERATOR,
           note: String(PCV.i18n.labels(m).embedded) };
       }, { sample, lay, ex: expectations.toString(), EVIL });
       const name = `${sample}-${lay ? '' : 'own-'}${r.layout}` /* (unique per case: a sample in its own layout and in that layout named apart) */, f = join(dir, name + '.md'), fp = join(dir, name + '-nodata.md');
@@ -949,9 +951,9 @@ G('markdown', async () => {
           check(!raw.length && tags.every((t) => ALLOWED.has(t) || (label === 'CommonMark' && t === 'p')) && !toks.some((t) => t.type === 'fence' || t.type === 'code_block'), `${name} (${label}): no raw HTML, no code block; only ${tags.join(' ')}`);
           // the data: link reference definitions as markdown-it reads them (labels are case-folded), a title per file
           const refs = env.references || {};
-          const files = r.att.map(([n]) => { const d = refs[`POLYGLOT-CV:${n.toUpperCase()}`]; const m = d && /; base64,([A-Za-z0-9+/=]*)$/.exec(d.title || ''); return [n, m ? Buffer.from(m[1], 'base64').toString('utf8') : null]; });
+          const files = r.att.map(([n]) => { const d = refs[`POLYGLOT-CV:${n.toUpperCase()}`]; const m = d && /; deflate\+base64,([A-Za-z0-9+/=]*)$/.exec(d.title || ''); return [n, m ? inflateRawSync(Buffer.from(m[1], 'base64')).toString('utf8') : null]; });
           check(Object.keys(refs).filter((k) => k.startsWith('POLYGLOT-CV:')).length === 7 && refs['POLYGLOT-CV:GENERATOR'] && refs['POLYGLOT-CV:GENERATOR'].title === r.generator && T(files) === T(r.att),
-            `${name} (${label}): the data are seven link reference definitions (about, one per file, the generator), each file byte for byte`);
+            `${name} (${label}): the data are seven link reference definitions (about, one per file, the generator), each file byte for byte (raw DEFLATE, Base64)`);
         }
         readings.push(['markdown-it', textOf(mdGfm.render(r.plain))]);
       }
@@ -1035,7 +1037,7 @@ G('markdown', async () => {
 
     // fences: a file with backtick runs of every length (and a line that looks like a fence) cannot close its block
     const fenced = await page.evaluate(() => { const t = 'a ` b `` c ``` d\n```\n````json x.json\n``````````\nend'; return { t, md: window.PCV.markdown.fence(t, 'text x.txt') }; });
-    if (mdGfm) check(mdGfm.parse(fenced.md, {}).filter((x) => x.type === 'fence').map((x) => x.content).join('|') === fenced.t + '\n' && await page.evaluate((md) => window.PCV.markdown.extract(md)[0].data, fenced.md) === fenced.t, 'a code block is fenced with more backticks than any run inside: the file reads back exactly');
+    if (mdGfm) check(mdGfm.parse(fenced.md, {}).filter((x) => x.type === 'fence').map((x) => x.content).join('|') === fenced.t + '\n' && await page.evaluate(async (md) => (await window.PCV.markdown.extract(md))[0].data, fenced.md) === fenced.t, 'a code block is fenced with more backticks than any run inside: the file reads back exactly');
 
     // Without the data: the PDF (no attachments, no AF, no end note) stays PDF/A-3a + PDF/UA-1 (PDFA_CHECK below); the DOCX
     // (no Custom XML parts) stays valid (DOCX_CHECK below)
@@ -1261,7 +1263,7 @@ G('import-misc', async () => {
     let embErr = ''; try { await call('export_format', { format: 'md', embed: 'false' }); } catch (e) { embErr = e.message; }
     let embErr2 = ''; try { await call('download', { format: 'md', embed: 0 }); } catch (e) { embErr2 = e.message; }
     const agentErrors = { dlErr, embErr, embErr2 };
-    const noDataAt = async () => ({ md: PCV.markdown.extract(md.text).length, mdNo: PCV.markdown.extract(mdNo.text).length, mdHead: md.text.split('\n')[0], pdfNo: (await PCV.pdf.extract(PCV.util.b64ToBytes(pdfNo.base64))).length,
+    const noDataAt = async () => ({ md: (await PCV.markdown.extract(md.text)).length, mdNo: (await PCV.markdown.extract(mdNo.text)).length, mdHead: md.text.split('\n')[0], pdfNo: (await PCV.pdf.extract(PCV.util.b64ToBytes(pdfNo.base64))).length,
       docxNo: (await PCV.docx.extract(PCV.util.b64ToBytes(docxNo.base64))).length, flags: [md.embed, mdNo.embed, pdfNo.embed, docxNo.embed], mdListed: formats.export.some((x) => x.id === 'md'),
       schemaEmbed: T.get('export_format').inputSchema.properties.embed.type + '|' + T.get('download').inputSchema.properties.embed.type });
     const formats = await call('list_formats');
@@ -1938,7 +1940,7 @@ G('ui', async () => {
     const md = await dm; await md.saveAs(join(out, 'exported.md'));
     const text = readFileSync(join(out, 'exported.md'), 'utf8');
     const back = await page.evaluate(async (t) => { const r = await window.PCV.app.importText(t, 'x.md'); return { summary: r.model.basics.summary, locale: r.model.meta.polyglotcv.locale, source: r.source, notices: r.notices }; }, text);
-    check(/\.md$/.test(md.suggestedFilename()) && /^# Ngũgĩ wa Thiong’o\n/.test(text) && /\n\[polyglot-cv:resume\.json\]: urn:polyglot-cv:resume\.json "JSON Resume [^"\n]*; application\/json; base64,[A-Za-z0-9+/]+={0,2}"\n/.test(text) && !/```|<!--/.test(text) && back.summary === 'Résumé en français.' && back.locale === 'fr' && /Markdown/.test(back.source),
+    check(/\.md$/.test(md.suggestedFilename()) && /^# Ngũgĩ wa Thiong’o\n/.test(text) && /\n\[polyglot-cv:resume\.json\]: urn:polyglot-cv:resume\.json "JSON Resume [^"\n]*; application\/json; deflate\+base64,[A-Za-z0-9+/]+={0,2}"\n/.test(text) && !/```|<!--/.test(text) && back.summary === 'Résumé en français.' && back.locale === 'fr' && /Markdown/.test(back.source),
       `Export → Markdown downloads ${md.suggestedFilename()}: the CV first, its data at the end in link reference definitions, read back (${back.source}; ${back.notices.join(' ')})`);
   }
   const dataIds = ['jsonresume', 'europass', 'hropen', 'jsonld', 'hresume'];
@@ -1974,7 +1976,7 @@ G('ui', async () => {
       const pdfFiles = await PCV.pdf.extract(new Uint8Array(a)), parts = (await U.unzip(new Uint8Array(b))).map((f) => f.name);
       const zip = await U.unzip(new Uint8Array(z)), inner = zip.find((f) => /\.pdf$/.test(f.name));
       const err = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
-      return { pdf: pdfFiles.length, docx: parts.filter((n) => /^customXml\//.test(n)).length, md: PCV.markdown.extract(c).length, mdFence: /```|<!--|polyglot-cv:/.test(c),
+      return { pdf: pdfFiles.length, docx: parts.filter((n) => /^customXml\//.test(n)).length, md: (await PCV.markdown.extract(c)).length, mdFence: /```|<!--|polyglot-cv:/.test(c),
         zipNames: zip.map((f) => f.name), zipPdf: (await PCV.pdf.extract(inner.data)).length,
         errPdf: await err(() => PCV.app.importFile('x.pdf', new Uint8Array(a))), errDocx: await err(() => PCV.app.importFile('x.docx', new Uint8Array(b))), errMd: await err(() => PCV.app.importText(c, 'x.md')) };
     }, [Array.from(readFileSync(pPdf)), Array.from(readFileSync(pDocx)), readFileSync(pMd, 'utf8'), Array.from(readFileSync(pZip))]);
@@ -2400,6 +2402,7 @@ G('share', async () => {
       }, [types, text]);
       const sp = await ctx.newPage();
       await sp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await sp.waitForFunction(() => window.PCV && window.PCV.app);
+      await sp.evaluate(() => window.PCV.markdown.ready);
       if (prep) await sp.evaluate(prep);
       await sp.click('#export-btn'); await sp.click('#export-data-btn');
       const shares = await sp.evaluate(() => [...document.querySelectorAll('#export-panel .pkg')].map((r) => [r.dataset.pkg, (r.querySelector('.pkg-share') || { textContent: '' }).textContent]).filter((x) => x[1]));
@@ -2420,21 +2423,17 @@ G('share', async () => {
       await ctx.close();
     }
     { // PDF, Word and ZIP files and text (as Android allows): the others share their text
-      // (a CV whose Markdown file is over 64 KB only with its photo: the shared text leaves the photo out, and says so; the
-      // English sample's file is over 64 KB without one)
-      const sizes = { en: await page.evaluate(() => window.PCV.util.enc(window.PCV.markdown.build(window.PCV.model.sample('en')).text).length) };
-      const { ctx, sp, shares } = await sharePage(['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'], true,
-        () => window.PCV.app.editMaster((m) => Object.assign(window.PCV.model.sample('de'), { meta: m.meta }, { basics: Object.assign(window.PCV.model.sample('de').basics, { image: 'data:image/jpeg;base64,' + 'A'.repeat(12000) }) })));
+      const { ctx, sp, shares } = await sharePage(['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'], true);
       const want = [['pdf', 'Share'], ['docx', 'Share'], ['md', 'Share text'], ['zip', 'Share'], ['jsonresume', 'Share text'], ['europass', 'Share text'], ['hropen', 'Share text'], ['jsonld', 'Share text'], ['hresume', 'Share text']];
       check(JSON.stringify(shares) === JSON.stringify(want), 'Share appears exactly where the file type can be shared, “Share text” for text packages elsewhere: ' + shares.map((x) => x.join(': ')).join(', '));
       check(await sp.getAttribute('#export-share-md', 'aria-label') === 'Share Markdown as text', 'its accessible name says it shares text: ' + await sp.getAttribute('#export-share-md', 'aria-label'));
       await sp.click('#export-share-md', { timeout: SLOW });
       const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
-      const told = await sp.locator('#toasts .toast', { hasText: 'leaves out your photo' }).count();
-      const md = await sp.evaluate((t) => { const { PCV } = window, back = PCV.markdown.extract(t), file = PCV.app.makeMD().text, img = PCV.app.model.basics.image;
-        return { size: PCV.util.enc(t).length, file: PCV.util.enc(file).length, hasImg: back.some((f) => f.data.includes('AAAAAAAA')), files: back.length, fileImg: PCV.markdown.extract(file).find((f) => f.name === 'resume.json').data.includes(img) }; }, shared ? shared.text : '');
-      check(!!shared && !shared.files && /^# /.test(shared.text) && md.files === 5 && !md.hasImg && md.size <= 65536 && md.file > 65536 && md.fileImg && told === 1,
-        `Share Markdown as text shares the Markdown file’s text; over 64 KB with the photo (${md.file} B), it leaves the photo out of the data (${md.size} B; the downloaded file keeps it) and says so (${told} notice; the English sample's file: ${sizes.en} B, no photo, offered as a file only)`);
+      const mdOf = (t) => sp.evaluate(async (t) => { const { PCV } = window, back = await PCV.markdown.extract(t), file = PCV.app.makeMD().text, img = PCV.app.model.basics.image || '\u0000';
+        return { size: PCV.util.enc(t).length, file: PCV.util.enc(file).length, files: back.length, hasImg: back.some((f) => f.data.includes(img)), fileImg: (await PCV.markdown.extract(file)).find((f) => f.name === 'resume.json').data.includes(img) }; }, t);
+      const m1 = await mdOf(shared ? shared.text : '');
+      check(!!shared && !shared.files && /^# /.test(shared.text) && /\n\[polyglot-cv:resume\.json\]: /.test(shared.text) && m1.files === 5 && m1.size <= 65536 && !await sp.locator('#toasts .toast', { hasText: 'leaves out your photo' }).count(),
+        `Share Markdown as text shares the Markdown file’s text (${m1.size} B, its data compressed)`);
       await sp.evaluate(() => { window.__shared = null; });
       await sp.click('#export-btn'); await sp.click('#export-share-docx', { timeout: SLOW });
       const sd = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
@@ -2447,17 +2446,24 @@ G('share', async () => {
       await sp.click('#share-ready .btn.primary');
       const sz = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
       check(ready.join('|') === 'Your ZIP is ready|Share ZIP' && !!sz && /\.zip$/.test(sz.files[0].name), 'a refused share asks once more, worded for the package: ' + ready.join(' · '));
-      // text over 64 KB (a large photo in resume.json) is not offered as text: too big for a share intent
-      await sp.evaluate(() => window.PCV.app.editMaster((m) => { m.basics.image = 'data:image/jpeg;base64,' + 'A'.repeat(90000); return m; }));
-      await sp.click('#export-btn'); if (await sp.locator('#export-data').isHidden()) await sp.click('#export-data-btn');
-      const big = await sp.evaluate(() => [...document.querySelectorAll('#export-panel .pkg')].map((r) => [r.dataset.pkg, (r.querySelector('.pkg-share') || { textContent: '' }).textContent]));
-      const shareOf = (id) => (big.find((x) => x[0] === id) || [])[1];
-      check(shareOf('md') === 'Share text' && shareOf('jsonresume') === '' && shareOf('pdf') === 'Share' && shareOf('zip') === 'Share', 'text over 64 KB gets no “Share text” (JSON Resume; the Markdown file’s text without the photo still fits); file Share stays: ' + big.map((x) => x.join(': ')).join(', '));
+      // text over 64 KB (a 100 KB photo, which does not compress) is not offered as text: too big for messaging apps; the
+      // Markdown file, over 64 KB only because of the photo, is shared as text without the photo in its data, and says so
+      await sp.evaluate(() => window.PCV.app.editMaster((m) => { const r = new Uint8Array(75000); crypto.getRandomValues(r.subarray(0, 65536)); crypto.getRandomValues(r.subarray(65536)); let b = ''; r.forEach((x) => { b += String.fromCharCode(x); }); m.basics.image = 'data:image/jpeg;base64,' + btoa(b); return m; }));
+      const panel = async () => { await sp.click('#export-btn'); if (await sp.locator('#export-data').isHidden()) await sp.click('#export-data-btn');
+        return sp.evaluate(() => [...document.querySelectorAll('#export-panel .pkg')].map((r) => [r.dataset.pkg, (r.querySelector('.pkg-share') || { textContent: '' }).textContent])); };
+      const big = await panel(), shareOf = (id) => (big.find((x) => x[0] === id) || [])[1];
+      check(shareOf('md') === 'Share text' && shareOf('jsonresume') === '' && shareOf('pdf') === 'Share' && shareOf('zip') === 'Share', 'text over 64 KB gets no “Share text” (JSON Resume; the Markdown file’s text without the photo fits); file Share stays: ' + big.map((x) => x.join(': ')).join(', '));
+      await sp.evaluate(() => { window.__shared = null; });
+      await sp.click('#export-share-md', { timeout: SLOW });
+      const lean = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
+      const m2 = await mdOf(lean ? lean.text : ''), told = await sp.locator('#toasts .toast', { hasText: 'leaves out your photo' }).count();
+      check(!!lean && m2.files === 5 && !m2.hasImg && m2.size <= 65536 && m2.file > 65536 && m2.fileImg && told === 1,
+        `over 64 KB with the photo (${m2.file} B), the Markdown file is shared as text without the photo in its data (${m2.size} B; the downloaded file keeps it), and a notice says so (${told})`);
+      // over 64 KB without the photo too (text that does not compress): no “Share text”
       await sp.keyboard.press('Escape');
-      await sp.evaluate(() => window.PCV.app.editMaster((m) => Object.assign(window.PCV.model.sample('en'), { meta: m.meta })));
-      await sp.click('#export-btn'); if (await sp.locator('#export-data').isHidden()) await sp.click('#export-data-btn');
-      const en = await sp.evaluate(() => (document.querySelector('#export-panel .pkg[data-pkg="md"] .pkg-share') || { textContent: '' }).textContent);
-      check(en === '', 'a Markdown file over 64 KB even without a photo (the English sample) gets no “Share text”');
+      await sp.evaluate(() => window.PCV.app.editMaster((m) => { const r = new Uint8Array(60000); crypto.getRandomValues(r); m.basics.summary = Array.from(r, (x) => 'abcdefghijklmnopqrstuvwxyz '[x % 27]).join(''); return m; }));
+      const huge = await panel();
+      check((huge.find((x) => x[0] === 'md') || [])[1] === '', 'a Markdown file over 64 KB even without its photo gets no “Share text”');
       await ctx.close();
     }
     const plain = await browser.newContext();

@@ -665,11 +665,12 @@
       /** Lang for the fixed texts of a national form when the CV's language differs. */
       formLang: () => otherLang(pdfLayout.lang === 'ja' ? 'ja-JP' : pdfLayout.lang === 'ko' ? 'ko-KR' : pdfLayout.lang === 'de' ? 'de-DE' : pdfLayout.lang === 'en' ? 'en-US' : pdfLayout.lang),
       photoAlt: M.displayName(m.basics || {}) ? 'Photo of ' + M.displayName(m.basics || {}) : 'Photo',
-      /** The "machine-readable versions" line, as the PDF prints it: the standards' names as plain text. The label names
-       *  the PDF; here it names this document's format. */
+      /** The "machine-readable versions" line, as the PDF prints it: the label ("This document contains machine-readable
+       *  versions", in the CV's language; the same words in the PDF, the DOCX and the Markdown file), then the standards'
+       *  names as plain text. */
       note(style, o = {}) {
         if (!files.length) return '';
-        const label = String(L.embedded || ''); // (the same words as the PDF's and the Markdown file's: "This document contains …")
+        const label = String(L.embedded || '');
         const spans = [Object.assign({ text: label + ': ', lang: ctx.labelLang('embedded') }, style)];
         files.forEach((f, i) => { if (i) spans.push(Object.assign({ text: '  ·  ' }, style)); spans.push(Object.assign({ text: f.standard }, style)); });
         return d.p(spans, Object.assign({ bidi: dir === 'rtl' }, o));

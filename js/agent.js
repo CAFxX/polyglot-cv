@@ -53,6 +53,7 @@
       return { format: 'docx', mime: PCV.docx.mime, embed: attachments, warnings: plain(warnings), base64: b64(bytes) };
     }
     if (id === 'md') {
+      await PCV.markdown.ready;
       const { text } = app.makeMD({ layout, embed: attachments });
       return { format: 'md', mime: PCV.markdown.mime, embed: attachments, text };
     }
