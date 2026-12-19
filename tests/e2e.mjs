@@ -2390,7 +2390,7 @@ G('share', async () => {
   // the browser has its own PDF viewer (it would jump back to page 1 on every rebuild).
   {
     /** A page whose navigator.canShare accepts files of these MIME types (and text when `text`); share() records what it gets. */
-    const sharePage = async (types, text) => {
+    const sharePage = async (types, text, prep) => {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
       await ctx.addInitScript(([types, text]) => {
         try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ }
@@ -2400,6 +2400,7 @@ G('share', async () => {
       }, [types, text]);
       const sp = await ctx.newPage();
       await sp.goto('file://' + (process.env.PCV_PAGE || join(root, 'index.html'))); await sp.waitForFunction(() => window.PCV && window.PCV.app);
+      if (prep) await sp.evaluate(prep);
       await sp.click('#export-btn'); await sp.click('#export-data-btn');
       const shares = await sp.evaluate(() => [...document.querySelectorAll('#export-panel .pkg')].map((r) => [r.dataset.pkg, (r.querySelector('.pkg-share') || { textContent: '' }).textContent]).filter((x) => x[1]));
       return { ctx, sp, shares };
@@ -2419,13 +2420,21 @@ G('share', async () => {
       await ctx.close();
     }
     { // PDF, Word and ZIP files and text (as Android allows): the others share their text
-      const { ctx, sp, shares } = await sharePage(['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'], true);
+      // (a CV whose Markdown file is over 64 KB only with its photo: the shared text leaves the photo out, and says so; the
+      // English sample's file is over 64 KB without one)
+      const sizes = { en: await page.evaluate(() => window.PCV.util.enc(window.PCV.markdown.build(window.PCV.model.sample('en')).text).length) };
+      const { ctx, sp, shares } = await sharePage(['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'], true,
+        () => window.PCV.app.editMaster((m) => Object.assign(window.PCV.model.sample('de'), { meta: m.meta }, { basics: Object.assign(window.PCV.model.sample('de').basics, { image: 'data:image/jpeg;base64,' + 'A'.repeat(12000) }) })));
       const want = [['pdf', 'Share'], ['docx', 'Share'], ['md', 'Share text'], ['zip', 'Share'], ['jsonresume', 'Share text'], ['europass', 'Share text'], ['hropen', 'Share text'], ['jsonld', 'Share text'], ['hresume', 'Share text']];
       check(JSON.stringify(shares) === JSON.stringify(want), 'Share appears exactly where the file type can be shared, “Share text” for text packages elsewhere: ' + shares.map((x) => x.join(': ')).join(', '));
       check(await sp.getAttribute('#export-share-md', 'aria-label') === 'Share Markdown as text', 'its accessible name says it shares text: ' + await sp.getAttribute('#export-share-md', 'aria-label'));
       await sp.click('#export-share-md', { timeout: SLOW });
       const shared = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
-      check(!!shared && !shared.files && /^# /.test(shared.text) && /\n\[polyglot-cv:resume\.json\]: /.test(shared.text), 'Share Markdown as text shares the Markdown file’s text');
+      const told = await sp.locator('#toasts .toast', { hasText: 'leaves out your photo' }).count();
+      const md = await sp.evaluate((t) => { const { PCV } = window, back = PCV.markdown.extract(t), file = PCV.app.makeMD().text, img = PCV.app.model.basics.image;
+        return { size: PCV.util.enc(t).length, file: PCV.util.enc(file).length, hasImg: back.some((f) => f.data.includes('AAAAAAAA')), files: back.length, fileImg: PCV.markdown.extract(file).find((f) => f.name === 'resume.json').data.includes(img) }; }, shared ? shared.text : '');
+      check(!!shared && !shared.files && /^# /.test(shared.text) && md.files === 5 && !md.hasImg && md.size <= 65536 && md.file > 65536 && md.fileImg && told === 1,
+        `Share Markdown as text shares the Markdown file’s text; over 64 KB with the photo (${md.file} B), it leaves the photo out of the data (${md.size} B; the downloaded file keeps it) and says so (${told} notice; the English sample's file: ${sizes.en} B, no photo, offered as a file only)`);
       await sp.evaluate(() => { window.__shared = null; });
       await sp.click('#export-btn'); await sp.click('#export-share-docx', { timeout: SLOW });
       const sd = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
@@ -2438,12 +2447,17 @@ G('share', async () => {
       await sp.click('#share-ready .btn.primary');
       const sz = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
       check(ready.join('|') === 'Your ZIP is ready|Share ZIP' && !!sz && /\.zip$/.test(sz.files[0].name), 'a refused share asks once more, worded for the package: ' + ready.join(' · '));
-      // text over 128 KB (a large photo in resume.json) is not offered as text: too big for a share intent
-      await sp.evaluate(() => window.PCV.app.editMaster((m) => { m.basics.image = 'data:image/jpeg;base64,' + 'A'.repeat(140000); return m; }));
+      // text over 64 KB (a large photo in resume.json) is not offered as text: too big for a share intent
+      await sp.evaluate(() => window.PCV.app.editMaster((m) => { m.basics.image = 'data:image/jpeg;base64,' + 'A'.repeat(90000); return m; }));
       await sp.click('#export-btn'); if (await sp.locator('#export-data').isHidden()) await sp.click('#export-data-btn');
       const big = await sp.evaluate(() => [...document.querySelectorAll('#export-panel .pkg')].map((r) => [r.dataset.pkg, (r.querySelector('.pkg-share') || { textContent: '' }).textContent]));
       const shareOf = (id) => (big.find((x) => x[0] === id) || [])[1];
-      check(shareOf('md') === '' && shareOf('jsonresume') === '' && shareOf('pdf') === 'Share' && shareOf('zip') === 'Share', 'text over 128 KB gets no “Share text” (Markdown, JSON Resume); file Share stays: ' + big.map((x) => x.join(': ')).join(', '));
+      check(shareOf('md') === 'Share text' && shareOf('jsonresume') === '' && shareOf('pdf') === 'Share' && shareOf('zip') === 'Share', 'text over 64 KB gets no “Share text” (JSON Resume; the Markdown file’s text without the photo still fits); file Share stays: ' + big.map((x) => x.join(': ')).join(', '));
+      await sp.keyboard.press('Escape');
+      await sp.evaluate(() => window.PCV.app.editMaster((m) => Object.assign(window.PCV.model.sample('en'), { meta: m.meta })));
+      await sp.click('#export-btn'); if (await sp.locator('#export-data').isHidden()) await sp.click('#export-data-btn');
+      const en = await sp.evaluate(() => (document.querySelector('#export-panel .pkg[data-pkg="md"] .pkg-share') || { textContent: '' }).textContent);
+      check(en === '', 'a Markdown file over 64 KB even without a photo (the English sample) gets no “Share text”');
       await ctx.close();
     }
     const plain = await browser.newContext();

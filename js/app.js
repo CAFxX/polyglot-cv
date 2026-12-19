@@ -527,23 +527,28 @@
   ];
   const pkg = (id) => PACKAGES.find((p) => p.id === id);
   const mimeOf = (p) => (p.text ? p.mime + ';charset=utf-8' : p.mime);
-  /** The text of a text package as it would be shared, made now (no file name, no validation). */
-  let mdMemo = { model: null, embed: null, text: '' }; // (the Markdown file for the panel's rows, made once per state)
-  const textOf = (p) => {
-    if (p.id !== 'md') return PCV.formats[p.id].export(current());
-    if (mdMemo.model !== current() || mdMemo.embed !== embedOn()) mdMemo = { model: current(), embed: embedOn(), text: exportedMD().text };
-    return mdMemo.text;
-  };
   /** Text larger than this is not offered for sharing as text: an Android share intent carries at most about 1 MB, and
-   *  messaging apps cut long texts (a photo makes resume.json and the Markdown file 100 KB and more). A Markdown file
-   *  of a full CV with its data in Base64, without a photo, is about 80 KB. */
-  const SHARE_TEXT_MAX = 128 * 1024;
+   *  messaging apps cut long texts (WhatsApp at 65,536 characters; a photo makes resume.json and the Markdown file 100 KB
+   *  and more). */
+  const SHARE_TEXT_MAX = 64 * 1024;
+  /** The text of a text package as it would be shared, made now (no file name, no validation). The Markdown file's text
+   *  leaves the photo out of its data when only that brings it within SHARE_TEXT_MAX (noPhoto: true). → { text, noPhoto } */
+  let mdMemo = { model: null, embed: null, r: null }; // (the Markdown text for the panel's rows, made once per state)
+  const shareTextOf = (p) => {
+    if (p.id !== 'md') return { text: PCV.formats[p.id].export(current()), noPhoto: false };
+    if (mdMemo.model !== current() || mdMemo.embed !== embedOn()) {
+      const m = current(), embed = embedOn(), full = PCV.markdown.build(m, { embed }).text;
+      const lean = embed && m.basics && m.basics.image && U.enc(full).length > SHARE_TEXT_MAX ? PCV.markdown.build(m, { embed, photo: false }).text : null;
+      mdMemo = { model: m, embed, r: lean ? { text: lean, noPhoto: true } : { text: full, noPhoto: false } };
+    }
+    return mdMemo.r;
+  };
   /** How a package can be shared on this device: 'file' (Web Share with files of its type), 'text' (its text, where
    *  only text can be shared: phones that refuse .md or .json files; up to SHARE_TEXT_MAX bytes), or null. */
   function shareMode(p) {
     if (!navigator.share) return null;
     try { if (navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'resume' + p.ext, { type: p.mime })] })) return 'file'; } catch (e) { /* no file sharing */ }
-    try { if (p.text && (!navigator.canShare || navigator.canShare({ text: 'resume', title: 'resume' })) && U.enc(textOf(p)).length <= SHARE_TEXT_MAX) return 'text'; } catch (e) { /* no sharing */ }
+    try { if (p.text && (!navigator.canShare || navigator.canShare({ text: 'resume', title: 'resume' })) && U.enc(shareTextOf(p).text).length <= SHARE_TEXT_MAX) return 'text'; } catch (e) { /* no sharing */ }
     return null;
   }
   /** Downloads (how: 'download') or shares (how: 'share') a package of the CV being viewed; embed: whether the PDF, Word
@@ -561,7 +566,9 @@
   }
   async function shareFile(p, file) {
     const title = M.displayName(current().basics) || 'Resume';
-    const data = shareMode(p) === 'file' ? { files: [new File([file.data], file.name, { type: p.mime })], title } : { text: file.data, title };
+    const mode = shareMode(p), lean = mode === 'text' && p.id === 'md' && shareTextOf(p).noPhoto;
+    const data = mode === 'file' ? { files: [new File([file.data], file.name, { type: p.mime })], title } : { text: lean ? shareTextOf(p).text : file.data, title };
+    if (lean) toast('The shared text leaves out your photo: with it, the text is too long to share. Download the Markdown file to keep it.');
     const share = async () => { try { await navigator.share(data); return true; } catch (e) { if (e.name === 'NotAllowedError') return false; if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message, 'error'); return true; } };
     // Making the file can outlast the tap that allows sharing: then one more tap shares the ready file.
     if (!await share() && await ask({ id: 'share-ready', title: `Your ${p.noun} is ready`, text: file.name, buttons: [['share', `Share ${p.noun}`, 'primary']] })) await share();
