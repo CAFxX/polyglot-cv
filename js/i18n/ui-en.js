@@ -97,6 +97,10 @@
       note: 'Title of the dialog that chooses the language of the app’s interface (not the CV’s language).' },
     'lang.text': { msg: 'The language of menus, buttons and help. Each CV keeps its own language and layout.',
       note: 'Intro of the Language dialog: it changes only the interface, not the CVs.' },
+    'lang.suggest': { msg: 'This app is also in {name}.',
+      note: 'Notice on an entry page of the website when the browser prefers another language the app has; shown in that language. {name}: the language’s own name.' },
+    'lang.suggestOpen': { msg: 'Open it in {name}',
+      note: 'Link of that notice to the app in that language. {name}: the language’s own name.' },
     'lang.auto': { msg: 'Automatic (browser’s language)',
       note: 'First choice in the Language dialog: follow the browser’s preferred languages.' },
 

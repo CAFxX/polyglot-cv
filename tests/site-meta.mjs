@@ -13,7 +13,7 @@ import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strings, syncSources, pageText, proofData, staticPaths, pageAt, formPage, layoutHref, cjkFontPath, ogImageFile, appLangs, alternates, pagePath, uiFor, CJK_LANGS, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, FORM_PAGES, PAGES, PSEUDO_LANGS } from '../tools/site-pages.mjs';
+import { strings, syncSources, pageText, proofData, staticPaths, pageAt, formPage, layoutHref, cjkFontPath, ogImageFile, appLangs, alternates, pagePath, uiFor, fontSources, mirrorPathOf, cdnUrlOf, CJK_LANGS, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, FORM_PAGES, PAGES, PSEUDO_LANGS } from '../tools/site-pages.mjs';
 import { loadConfig, checkSite } from '../tools/cf-rules.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -103,12 +103,12 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
     let ld = null; try { ld = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/.exec(head)[1]); } catch (e) { /* below */ }
     d(ld && ld.inLanguage === lang && ld.url === origin + u && ld.description === ls.description && ld.name === ls.name, `${u}: JSON-LD in ${lang} with its own URL`);
     let man = null; try { man = JSON.parse(readFileSync(join(dir, u, 'manifest.webmanifest'), 'utf8')); } catch (e) { /* below */ }
-    d(man && man.lang === lang && man.dir === ls.dir && man.start_url === u && man.id === u && man.scope === '/' && man.description === ls.description && man.name === ls.name && man.icons.every((i) => existsSync(join(dir, i.src))) && man.share_target.action === u + 'share-target',
-      `${u}manifest.webmanifest: lang, dir, start_url, id, description in ${lang}; icons resolve`);
+    d(man && man.lang === lang && man.dir === ls.dir && man.start_url === u && man.id === u && man.scope === u && man.description === ls.description && man.name === ls.name && man.icons.every((i) => existsSync(join(dir, i.src))) && man.share_target.action === u + 'share-target',
+      `${u}manifest.webmanifest: its own app (id, start_url and scope ${u}), lang, dir, description in ${lang}; icons resolve`);
     d(readFileSync(join(dir, u, 'index.md'), 'utf8').includes(`This page (${origin}${u}) is the same app`), `${u}index.md: the agents' description (English) names this entry page`);
   }
   const rootMan = JSON.parse(readFileSync(join(dir, 'manifest.webmanifest'), 'utf8'));
-  d(rootMan.lang === 'en' && rootMan.dir === 'ltr', 'manifest.webmanifest names its language and direction (en, ltr)');
+  d(rootMan.lang === 'en' && rootMan.dir === 'ltr' && rootMan.scope === './' && rootMan.start_url === './' && rootMan.id === './', 'manifest.webmanifest names its language and direction (en, ltr)');
   const sw = readFileSync(join(dir, 'sw.js'), 'utf8'), swEntries = /const ENTRIES = (\[[^\]]*\]);/.exec(sw);
   d(!/const BUILD = 'BUILD_ID'/.test(sw) && /const BUILD = '[0-9a-f]{16}'/.test(sw), 'sw.js: each build has its own cache name (the build id written in)');
   d(swEntries && JSON.stringify(JSON.parse(swEntries[1]).sort()) === JSON.stringify(appLangs().map((l) => '.' + pagePath(l, 'app').replace(/^\/$/, '/')).map((x) => (x === './' ? './' : x)).sort()), `sw.js knows every entry page: ${swEntries && swEntries[1]}`);
@@ -346,6 +346,64 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
         d(shown === null || shown === rest[0], `offline, an uncached ${pagePath(rest[0], 'app')} is not answered with another language's app (${res}, ${shown})`);
       }
       d(!errs.length, 'the entry pages run without page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
+      await ctx.close();
+    }
+    // 4b. / is English whatever the browser prefers (a URL with hreflang is never adapted); a browser language with an
+    //     entry page is suggested once, dismissible; a language the person chose is never second-guessed
+    {
+      const ctx = await browser.newContext({ locale: 'de-DE' });
+      await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+      await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
+      const p = await ctx.newPage(), up = () => p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 });
+      await p.goto(origin + '/'); await up();
+      const r = await p.evaluate(() => [window.PCV.ui.lang, window.PCV.ui.source, !!document.querySelector('#lang-suggest')]);
+      d(r[0] === 'en' && r[1] === 'page' && !r[2], `/ opens in English for a German browser (no German entry page: nothing to suggest): ${r}`);
+      await ctx.close();
+    }
+    if (others.length) {
+      const want = others[others.length - 1], wu = pagePath(want, 'app');
+      const ctx = await browser.newContext();
+      await ctx.addInitScript((w) => { Object.defineProperty(navigator, 'languages', { get: () => [w, 'en'] }); try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } }, want);
+      await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
+      const p = await ctx.newPage(), up = () => p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 });
+      const look = () => p.evaluate(() => { const n = document.querySelector('#lang-suggest'), a = n && n.querySelector('a'); return { lang: window.PCV.ui.lang, source: window.PCV.ui.source, n: !!n, nlang: n && n.lang, href: a && a.getAttribute('href'), text: n && n.textContent }; });
+      await p.goto(origin + '/'); await up();
+      let r = await look();
+      d(r.lang === 'en' && r.source === 'page' && r.n && r.nlang === want && r.href === wu, `/ stays English for a browser preferring ${want} and suggests ${wu} in that language (${JSON.stringify(r)})`);
+      await p.click('#lang-suggest button'); await p.reload(); await up();
+      r = await look();
+      d(!r.n && r.lang === 'en', 'the suggestion, dismissed, stays away after a reload');
+      await p.evaluate(() => { localStorage.removeItem('polyglotcv:ui-suggest'); localStorage.setItem('polyglotcv:ui-lang', 'en'); }); await p.reload(); await up();
+      r = await look();
+      d(!r.n && r.source === 'stored', 'a language the person chose wins: no suggestion');
+      await ctx.close();
+    }
+    // 5. From an entry page (<base href="/">), the app's own files and the fonts come from the site's root: a Japanese CV
+    //    typesets with its fonts from /fonts/mirror/ (served here from the fonts' CDN, as the deployed mirror holds them)
+    if (others.length) {
+      const byPath = new Map([...fontSources().keys()].map((src) => [mirrorPathOf(src), src]));
+      const ctx = await browser.newContext();
+      await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+      const fontReqs = [];
+      await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
+      await ctx.route((u) => u.href.startsWith(origin) && u.pathname.includes('/fonts/mirror/'), async (r) => {
+        const path = new URL(r.request().url()).pathname, src = byPath.get(path);
+        fontReqs.push(path);
+        if (!src) return r.fulfill({ status: 404, body: '' });
+        try { const res = await r.fetch({ url: cdnUrlOf(src) }); return r.fulfill({ response: res, headers: { 'content-type': 'font/ttf', 'access-control-allow-origin': '*' } }); }
+        catch (e) { return r.fulfill({ status: 502, body: '' }); }
+      });
+      const p = await ctx.newPage(), u = pagePath(others[0], 'app');
+      await p.goto(origin + u); await p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 });
+      const r = await p.evaluate(async () => {
+        window.PCV.app.model = window.PCV.model.sample('ja');
+        const { pages, typesetWarnings } = await window.PCV.app.makePDF({ compress: 'fast' });
+        const worker = window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions ? window.pdfjsLib.GlobalWorkerOptions.workerSrc : '';
+        return { pages, warnings: typesetWarnings.map((w) => w.message), worker };
+      }).catch((e) => ({ error: e.message }));
+      const wrong = fontReqs.filter((x) => !x.startsWith('/fonts/mirror/'));
+      d(r && !r.error && r.pages > 0 && !r.warnings.some((w) => /font/i.test(w)) && fontReqs.length > 0 && !wrong.length,
+        `${u}: a Japanese CV typesets with its fonts from /fonts/mirror/ (${fontReqs.length} font requests${wrong.length ? ', wrong: ' + wrong.join(' ') : ''}; ${r && (r.error || r.warnings.join(' | ') || r.pages + ' pages')})`);
       await ctx.close();
     }
   } finally {

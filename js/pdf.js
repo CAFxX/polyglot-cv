@@ -74,7 +74,7 @@
   const api = {
     /** Same-origin font mirror tried first (built into the deployed site by tools/build-site.mjs as
      *  fonts/mirror/<key>/<path>); absent from file:// and dev servers, where the CDN mirrors are used. */
-    fontBase: /^https?:$/.test(location.protocol) ? new URL('fonts/mirror/', location.href).href : null,
+    fontBase: /^https?:$/.test(location.protocol) ? new URL('fonts/mirror/', document.baseURI).href : null,
     /** The deployed site ships every font (tools/build-site.mjs adds <meta name="pcv-fonts" content="same-origin">):
      *  then fonts come only from its own origin and no third-party server is ever contacted. Elsewhere (file://, dev
      *  servers, deployments without the mirror) the public CDN mirrors are used. */

@@ -138,6 +138,7 @@
           const sel = word();
           if (s[i] !== '{') throw new Error(`expected { after ${sel} at ${i}`);
           i++;
+          if (sel === '__proto__' || sel === 'constructor' || sel === 'prototype') throw new Error('reserved option name ' + sel);
           options[sel] = nodes(type !== 'select', 1);
           if (s[i] !== '}') throw new Error('unclosed option ' + sel);
           i++;
@@ -181,19 +182,21 @@
     try { return new Intl.PluralRules(intlLang(l), ordinal ? { type: 'ordinal' } : undefined).select(n); } catch (e) { return n === 1 ? 'one' : 'other'; }
   }
   /** Text of parsed nodes: numbers and dates in `l`, plural categories of `cl` (the message's own language). */
+  const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   function render(ns, p, l, cl, pound) {
     let out = '';
     for (const n of ns) {
       if (typeof n === 'string') { out += n; continue; }
-      if (n.pound) { out += pound == null ? '#' : fmtNumber(l, pound); continue; }
-      let v = p[n.arg];
+      if (n.pound) { out += pound == null ? '#' : fmtNumber(l, pound); continue; } // (# without a number: as written)
+      let v = Object.prototype.hasOwnProperty.call(p, n.arg) ? p[n.arg] : undefined;
       if (typeof v === 'function') v = v(intlLang(l)); // a parameter in the message's language (e.g. a country's name)
       if (n.type === 'plural' || n.type === 'selectordinal') {
-        const x = Number(v);
-        const opt = n.options['=' + x] || n.options[pluralCat(cl, x, n.type === 'selectordinal')] || n.options.other;
-        out += render(opt, p, l, cl, x);
-      } else if (n.type === 'select') out += render(n.options[String(v)] || n.options.other, p, l, cl, pound);
-      else if (n.type === 'number') out += fmtNumber(l, Number(v));
+        // (no number, or not one: the "other" form, and # stays as it is written)
+        const x = v == null || v === '' ? NaN : Number(v), ok = Number.isFinite(x);
+        const opt = (ok && (own(n.options, '=' + x) || own(n.options, pluralCat(cl, x, n.type === 'selectordinal')))) || n.options.other;
+        out += render(opt, p, l, cl, ok ? x : null);
+      } else if (n.type === 'select') out += render(own(n.options, String(v)) || n.options.other, p, l, cl, pound);
+      else if (n.type === 'number') out += Number.isFinite(Number(v)) && v !== '' && v != null ? fmtNumber(l, Number(v)) : '{' + n.arg + '}';
       else if (n.type === 'date' || n.type === 'time') out += fmtDate(l, v, n.type, n.style);
       else if (v == null) out += '{' + n.arg + '}';
       else out += typeof v === 'number' ? fmtNumber(l, v) : String(v);
@@ -242,12 +245,23 @@
     let out;
     const from = isPseudo(l) ? l : hit[1]; // (a pseudo-locale's messages are English, transformed)
     try { out = render(astOf(from, key, hit[0]), p || {}, l, isPseudo(l) ? SOURCE : from, null); }
-    catch (e) { out = hit[0]; }
+    catch (e) { // (a translation that does not render: the English message, else the key — never raw message syntax)
+      try { out = from === SOURCE ? String(key) : render(astOf(SOURCE, key, entry(SOURCE, key)), p || {}, l, SOURCE, null); } catch (e2) { out = String(key); }
+    }
     return isPseudo(l) ? pseudoWrap(l, out) : out;
   }
   /** The message `key` in the UI language with `params`. */
   function t(key, p) {
     try { return format(current(), key, p); } catch (e) { return String(key); }
+  }
+  /** The message in the language `tag` (a CV's language: the person's data written in it), through the same fallback
+   *  chain to English; never a pseudo-locale (unless pseudoOk: text shown, not stored), and without bidirectional
+   *  control characters (stored text). */
+  function tIn(tag, key, p, pseudoOk) {
+    let l = SOURCE;
+    try { const c = Intl.getCanonicalLocales(String(tag || ''))[0]; if (c && isPseudo(c)) l = pseudoOk ? c : SOURCE; else if (c) l = messages[c] ? c : messages[baseOf(c)] ? baseOf(c) : (match(c, false) || SOURCE); } catch (e) { /* English */ }
+    if (pseudoOk && isPseudo(l)) { try { return format(l, key, p); } catch (e) { return String(key); } }
+    try { return format(l, key, p).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ''); } catch (e) { return String(key); }
   }
   /** The message in English (for agents, logs and files). */
   const en = (key, p) => { try { return format(SOURCE, key, p); } catch (e) { return String(key); } };
@@ -309,7 +323,7 @@
 
   PCV.ui = {
     messages, PSEUDO: Object.keys(PSEUDO), SOURCE, STORE,
-    t, en, has, parts, note, text, error, errorText, apply, setLang,
+    t, tIn, en, has, parts, note, text, error, errorText, apply, setLang,
     get lang() { return current(); },
     get dir() { return dirOf(current()); },
     /** Where the language came from: 'url', 'stored', 'page', 'browser' or 'default'. */

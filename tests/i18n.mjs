@@ -131,6 +131,113 @@ for (const lang of Object.keys(ui.messages).filter((l) => l !== 'en')) {
   check(![...css.matchAll(/content\s*:\s*"([^"]*)"/g)].some((m) => /[A-Za-z]{2}/.test(m[1].replace(/\\[0-9A-Fa-f]+\s?/g, ''))), 'css/app.css writes no words of its own (content: attr(…) from the catalog)');
 }
 
+/* ---------- static lint: no interface text as a literal in DOM code ----------
+ * A small JavaScript scanner (strings, template literals, comments, regular expressions, brackets): every string literal
+ * with letters is checked against where it stands: an argument of h(…) after the attributes, an attribute value of h(…)
+ * that people read (title, placeholder, alt, aria-*), toast/confirm/alert/prompt, an assignment to textContent, innerText,
+ * innerHTML, title, placeholder, ariaLabel, or setAttribute of one of those, or joined with + to a t(…) message. */
+function lintSource(src, file) {
+  const out = [], n = src.length;
+  // tokens: { k: 'str'|'tpl'|'punct'|'id', v, i }
+  const toks = [];
+  let i = 0, lastSig = null;
+  const regexOk = () => !lastSig || (lastSig.k === 'punct' && !/[)\]}]/.test(lastSig.v)) || (lastSig.k === 'id' && /^(return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/.test(lastSig.v));
+  while (i < n) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '/') { while (i < n && src[i] !== '\n') i++; continue; }
+    if (c === '/' && src[i + 1] === '*') { i = src.indexOf('*/', i + 2); i = i < 0 ? n : i + 2; continue; }
+    if (/\s/.test(c)) { i++; continue; }
+    if (c === '"' || c === "'") {
+      let j = i + 1, v = '';
+      while (j < n && src[j] !== c) { if (src[j] === '\\') { v += src[j + 1]; j += 2; continue; } v += src[j++]; }
+      lastSig = { k: 'str', v, i }; toks.push(lastSig); i = j + 1; continue;
+    }
+    if (c === '`') {
+      let j = i + 1, v = '', depth = 0;
+      while (j < n) {
+        if (src[j] === '\\') { j += 2; continue; }
+        if (!depth && src[j] === '`') break;
+        if (src[j] === '$' && src[j + 1] === '{') { depth++; v += '\u0000'; j += 2; continue; }
+        if (depth && src[j] === '{') depth++;
+        if (depth && src[j] === '}') { depth--; j++; continue; }
+        if (!depth) v += src[j];
+        j++;
+      }
+      lastSig = { k: 'tpl', v, i }; toks.push(lastSig); i = j + 1; continue;
+    }
+    if (c === '/' && regexOk()) {
+      let j = i + 1, cls = false;
+      while (j < n && (cls || src[j] !== '/')) { if (src[j] === '\\') j++; else if (src[j] === '[') cls = true; else if (src[j] === ']') cls = false; else if (src[j] === '\n') break; j++; }
+      j++; while (/[a-z]/.test(src[j] || '')) j++;
+      lastSig = { k: 're', v: '', i }; toks.push(lastSig); i = j; continue;
+    }
+    if (/[A-Za-z_$]/.test(c)) { let j = i; while (j < n && /[\w$]/.test(src[j])) j++; lastSig = { k: 'id', v: src.slice(i, j), i }; toks.push(lastSig); i = j; continue; }
+    if (/[0-9]/.test(c)) { let j = i; while (j < n && /[\w.]/.test(src[j])) j++; lastSig = { k: 'num', v: '', i }; toks.push(lastSig); i = j; continue; }
+    lastSig = { k: 'punct', v: c, i }; toks.push(lastSig); i++;
+  }
+  const line = (pos) => src.slice(0, pos).split('\n').length;
+  const ATTR = /^(title|placeholder|alt|aria-label|aria-description|aria-roledescription|aria-valuetext|label)$/;
+  const PROP = /^(textContent|innerText|innerHTML|title|placeholder|ariaLabel|alt)$/;
+  // the enclosing call (name, argument index) and, inside an object literal argument, the key
+  for (let x = 0; x < toks.length; x++) {
+    const tk = toks[x];
+    if ((tk.k !== 'str' && tk.k !== 'tpl') || !/[A-Za-z]{2}/.test(tk.v.replace(/\u0000/g, ' '))) continue;
+    const prev = toks[x - 1] || {}, prev2 = toks[x - 2] || {}, next = toks[x + 1] || {};
+    let why = null;
+    // (an operand of a comparison or a property key is not text: x === 'a', { 'a': … })
+    const cmp = (a, b) => (a.v === '=' && (b.v === '=' || b.v === '!')) || (a.v === '=' && b.v === '>') ;
+    if (cmp(prev, prev2) || (next.v === '=' && (toks[x + 2] || {}).v === '=') || (next.v === '!' && (toks[x + 2] || {}).v === '=') || next.v === ':') continue;
+    // assignment: el.textContent = '…'
+    if (prev.v === '=' && prev2.k === 'id' && PROP.test(prev2.v) && (toks[x - 3] || {}).v === '.') why = prev2.v + ' =';
+    // joined to a message: t(…) + '…' or '…' + t(…)
+    if (!why && prev.v === '+' && prev2.v === ')') {
+      let d = 0, y = x - 2;
+      for (; y >= 0; y--) { if (toks[y].v === ')') d++; else if (toks[y].v === '(') { d--; if (!d) break; } }
+      if (y > 0 && toks[y - 1].k === 'id' && /^(t|text|errorText)$/.test(toks[y - 1].v)) why = 'joined to a message';
+    }
+    if (!why && next.v === '+' && (toks[x + 2] || {}).k === 'id' && /^t$/.test(toks[x + 2].v) && (toks[x + 3] || {}).v === '(') why = 'joined to a message';
+    if (!why) {
+      // walk back to the enclosing bracket
+      let d = 0, arg = 0, key = null, y = x - 1;
+      if (prev.v === ':' && (prev2.k === 'str' || prev2.k === 'id')) key = prev2.v;
+      for (; y >= 0; y--) {
+        const v = toks[y].v;
+        if (toks[y].k !== 'punct') continue;
+        if (v === ')' || v === ']' || v === '}') d++;
+        else if (v === '(' || v === '[' || v === '{') { if (d) d--; else break; }
+        else if (v === ',' && !d) arg++;
+      }
+      const open = toks[y], callee = toks[y - 1];
+      if (open && open.v === '(' && callee && callee.k === 'id') {
+        if (callee.v === 'h' && arg >= 2) why = 'text of h()';
+        else if (/^(toast|confirm|alert|prompt)$/.test(callee.v) && arg === 0) why = callee.v + '()';
+        else if (callee.v === 'setAttribute' && arg === 1 && toks[y + 1] && ATTR.test(toks[y + 1].v)) why = `setAttribute('${toks[y + 1].v}')`;
+        else if (/^(append|prepend|replaceChildren|before|after|replaceWith)$/.test(callee.v) && (toks[y - 2] || {}).v === '.') why = callee.v + '()';
+      } else if (open && open.v === '{' && key && ATTR.test(key)) {
+        // an attribute object of h(tag, {…})
+        let d2 = 0, z = y - 1;
+        const before = toks[y - 1] || {};
+        if (before.v === ',') { for (z = y - 2; z >= 0; z--) { const v = toks[z].v; if (v === ')' || v === ']' || v === '}') d2++; else if (v === '(' || v === '[' || v === '{') { if (d2) d2--; else break; } } }
+        if (toks[z] && toks[z].v === '(' && (toks[z - 1] || {}).v === 'h') why = `h() attribute ${key}`;
+      }
+    }
+    if (why) out.push({ file, line: line(tk.i), text: tk.v.replace(/\u0000/g, '${…}').slice(0, 70), why });
+  }
+  return out;
+}
+
+{
+  // Literals that are not the interface's words: proper names and file names, and code that only looks like DOM code
+  const ALLOW = [['js/app.js', 'llms.txt'], ['js/docx.js', 'after']];
+  const files = readdirSync(join(root, 'js')).filter((f) => f.endsWith('.js') && !['agent-docs.js', 'fonts.js', 'font-table.js', 'ui.js'].includes(f)).map((f) => 'js/' + f);
+  const hits = files.flatMap((f) => lintSource(read(f), f)).filter((x) => !ALLOW.some(([f, t]) => f === x.file && t === x.text));
+  check(!hits.length, `no interface text as a literal in DOM code (${files.length} files: h() text and attributes, toast/confirm, textContent/title/placeholder/aria-* assignments, setAttribute, append, joined to a message)` + (hits.length ? ': ' + hits.map((x) => `${x.file}:${x.line} [${x.why}] “${x.text}”`).join(' ‖ ') : ''));
+  // the lint itself finds what it is meant to
+  const planted = ["el.textContent = 'Hello there';", "h('button', { title: 'Close it' }, 'Click me');", "h('span', null, t('a.b') + ' (opens a tip)');", 'toast(`Copied ${n} files`);', "b.setAttribute('aria-label', 'Remove item');", "x.append('Raw text');"];
+  const found = planted.map((l) => lintSource(l, 'planted').length);
+  check(found.every((k) => k > 0) && lintSource("if (a === 'hresume') h('b', null, t('k'));", 'x').length === 0, 'the lint finds planted literals and spares comparisons: ' + found.join(','));
+}
+
 /* ---------- the formatter ---------- */
 {
   const t = load([], { languages: ['en-US'] }).PCV.ui;
@@ -147,7 +254,12 @@ for (const lang of Object.keys(ui.messages).filter((l) => l !== 'en')) {
   check(/^At \d\d:\d\d(\s?[AP]M)? on \w{3} \d{1,2}, \d{4}$/.test(t.t('a.e', { when: new Date(2026, 3, 1, 14, 5), day: '2026-04-01T12:00:00Z' })), 'dates and times by Intl: ' + t.t('a.e', { when: new Date(2026, 3, 1, 14, 5), day: '2026-04-01T12:00:00Z' }));
   check(t.t('a.f', { n: 1234.5, m: 1000 }) === '1,234.5 and 1,000', 'numbers by Intl: ' + t.t('a.f', { n: 1234.5, m: 1000 }));
   check(t.t('a.b', null) === 'Hello {name}' && t.t('a.c', {}) !== '' && t.t('a.x.missing') === 'a.x.missing' && t.t(undefined) === 'undefined', 'never throws: a missing parameter stays visible, a missing key comes back as the key');
+  check(t.t('a.d', { x: 'constructor' }) === 'Only English no' && t.t('a.d', { x: '__proto__' }) === 'Only English no' && t.t('a.d', Object.create({ x: 'yes' })) === 'Only English no', 'select: only the message’s own choices (constructor, __proto__, inherited parameters → “other”)');
+  check(t.t('a.c', {}) === '# files' && !/NaN/.test(t.t('a.c', { count: 'many' }) + t.t('a.f', {})), 'plural without a number: the “other” form, never “NaN”: ' + [t.t('a.c', {}), t.t('a.c', { count: 'many' }), t.t('a.f', {})].join(' | '));
+  t.messages.xx['a.d'] = { msg: 'Nur {x, select, yes {ja} other {nein}' }; // (broken: an unclosed brace)
   t.setLang('xx');
+  check(t.t('a.d', { x: 'yes' }) === 'Only English yes', 'a translation that does not render falls back to the English message (not its raw syntax): ' + t.t('a.d', { x: 'yes' }));
+  delete t.messages.xx['a.d'];
   check(t.lang === 'xx' && t.t('a.b', { name: 'Ada' }) === 'Hallo Ada' && t.t('a.c', { count: 3 }) === '3 Dateien', 'a language’s own messages: ' + t.t('a.c', { count: 3 }));
   check(t.t('a.d', { x: 'yes' }) === 'Only English yes', 'a message the language lacks falls back to English');
   t.messages['xx-yy'] = {};

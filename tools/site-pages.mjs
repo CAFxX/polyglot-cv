@@ -227,6 +227,29 @@ const CJK_FONTS = {
     local: ['Apple SD Gothic Neo Regular', 'AppleSDGothicNeo-Regular', 'Malgun Gothic', 'MalgunGothic', 'Noto Sans CJK KR Regular', 'NotoSansCJKkr-Regular', 'Noto Sans KR Regular', 'NotoSansKR-Regular', 'Source Han Sans KR Regular', 'SourceHanSansKR-Regular'],
     range: 'U+1100-11FF, U+3000-303F, U+3130-318F, U+3200-32FF, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF, U+4E00-9FFF, U+FF00-FFEF' },
 };
+/** js/font-table.js's table. */
+export const fontTable = () => JSON.parse(readFileSync(join(root, 'js', 'font-table.js'), 'utf8').match(/PCV\.FONT_TABLE = (\{.*\});/s)[1]);
+/** Every font the app can use: its primary source ("e:pkg@ver/…", "N:path" …) → SRI hash or null (the site's mirror). */
+export function fontSources() {
+  const table = fontTable(), pdfSrc = readFileSync(join(root, 'js', 'pdf.js'), 'utf8'), lists = [];
+  for (const e of table.scripts) if (e[1]) lists.push(e[2], e[3] || []);
+  for (const v of Object.values(table.cjk)) lists.push(v.r, v.b || []);
+  // Specs written directly in js/pdf.js: npm('pkg@ver', 'weight', 'Prefix') helpers and literal ['e:…', 'sha384-…'] pairs
+  for (const m of pdfSrc.matchAll(/npm\('([^']+)', '([^']+)', '([^']+)'\)/g)) lists.push([[`e:${m[1]}/${m[2]}/${m[3]}_${m[2]}.ttf`]]);
+  for (const m of pdfSrc.matchAll(/\['([eNGC]:[^']+)', '(sha384-[^']+)'\]/g)) lists.push([[m[1], m[2]]]);
+  const wanted = new Map();
+  for (const l of lists) if (l && l.length) wanted.set(l[0][0], l[0][1] || null);
+  return wanted;
+}
+/** A source's path on the site (/fonts/mirror/…): mirrorPath() in js/pdf.js (plain characters only). */
+export const mirrorPathOf = (src) => '/fonts/mirror/' + src[0] + '/' + decodeURIComponent(src.slice(2)).replace(/[^A-Za-z0-9._/-]/g, '_');
+/** A source's CDN address (the app's own fallback order, first mirror). */
+export function cdnUrlOf(src) {
+  const k = src[0], p = src.slice(2);
+  if (k === 'e') return 'https://cdn.jsdelivr.net/npm/@expo-google-fonts/' + p;
+  const [repo, sha] = fontTable().pins[k].split('@');
+  return `https://cdn.jsdelivr.net/gh/${repo}@${sha}/${p}`;
+}
 /** The mirror path (fonts/mirror/…, as tools/build-site.mjs writes it) of the primary regular source of a CJK font. */
 export function cjkFontPath(key) {
   const t = JSON.parse(readFileSync(join(root, 'js', 'font-table.js'), 'utf8').match(/PCV\.FONT_TABLE = (\{.*\});/s)[1]);

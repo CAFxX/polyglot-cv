@@ -109,12 +109,14 @@
   };
   const findCV = (doc, cvId) => (cvId == null ? null : cvList(doc).find((c) => c.id === cvId) || null);
   const newCvId = (doc) => { let id; do id = 'cv-' + rand8(); while (findCV(doc, id)); return id; };
-  // (a CV's default title is the person's data, written in the interface's language when the CV is made)
+  // A CV's default title is the person's data: written in the CV's own language (never the interface's), when the
+  // interface has words in it (else English), without bidirectional control characters.
   const ui = () => PCV.ui;
-  const layoutLabel = (id) => (ui() && ui().has('layout.' + id + '.label') ? ui().t('layout.' + id + '.label') : (PCV.layouts && PCV.layouts[id] && PCV.layouts[id].label) || id);
-  const defaultTitle = (layout, locale, applyingTo) =>
-    ui() ? ui().t(applyingTo ? 'cv.titleApplying' : 'cv.titleDefault', { applyingTo, layout: layoutLabel(layout), locale })
-      : applyingTo ? `${applyingTo} · ${layoutLabel(layout)}` : `${layoutLabel(layout)} (${locale})`;
+  const clean = (x) => String(x).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+  const layoutLabel = (id, lang) => (ui() && ui().has('layout.' + id + '.label') ? ui().tIn(lang, 'layout.' + id + '.label') : (PCV.layouts && PCV.layouts[id] && PCV.layouts[id].label) || id);
+  const defaultTitle = (layout, locale, applyingTo) => clean(
+    ui() ? ui().tIn(locale, applyingTo ? 'cv.titleApplying' : 'cv.titleDefault', { applyingTo, layout: layoutLabel(layout, locale), locale })
+      : applyingTo ? `${applyingTo} · ${layoutLabel(layout)}` : `${layoutLabel(layout)} (${locale})`);
   const offSwitches = () => Object.fromEntries(SENSITIVE.map((k) => [k, false]));
 
   /** A CV record with every key, in the spec's order; values from `from` where present. */
@@ -146,7 +148,7 @@
     const src = findCV(doc, cvId);
     if (!src) return null;
     const copy = U.deepCopy(src);
-    copy.id = newCvId(doc); copy.title = ui() ? ui().t('cv.copyTitle', { title: src.title }) : src.title + ' (copy)'; copy.createdFrom = src.id;
+    copy.id = newCvId(doc); copy.title = clean(ui() ? ui().tIn(src.settings && src.settings.locale, 'cv.copyTitle', { title: src.title }) : src.title + ' (copy)'); copy.createdFrom = src.id;
     const list = cvList(doc);
     list.splice(list.indexOf(src) + 1, 0, copy);
     return copy.id;

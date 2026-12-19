@@ -3254,7 +3254,13 @@ G('i18n', async () => {
     window.__i18nScan = () => {
       const SKIP = '[translate="no"], [data-l10n="intl"], #page, #pdf-view, #format-code, .pcv-resume, datalist, script, style, noscript, [hidden], dialog:not([open])';
       const shown = (el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.closest('details:not([open]) > :not(summary)'); };
-      const latin = (t) => /[A-Za-z]/.test(t) && !/[⟦⟧]/.test(t);
+      // a text must be pseudo-marked entirely: with every ⟦…⟧ message taken out (and the parts of one message cut by a
+      // link or a name: before an unmatched ⟧, after an unmatched ⟦), no Latin letter may be left
+      const latin = (t) => {
+        let r = t, was;
+        do { was = r; r = r.replace(/⟦[^⟦⟧]*⟧/g, ''); } while (r !== was);
+        return /[A-Za-z]/.test(r.replace(/⟦[^⟧]*$/, '').replace(/^[^⟦]*⟧/, ''));
+      };
       const bad = [];
       const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let n; (n = w.nextNode());) {
@@ -3298,7 +3304,7 @@ G('i18n', async () => {
   const closeDialogs = (p) => p.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
   /** Every screen of the app in one pseudo-locale on one device: [what, async action] in order. */
   async function tour(lang, dev) {
-    const ctx = await browser.newContext(dev === 'mobile' ? { ...devices['Pixel 5'], viewport: { width: 360, height: 740 } } : { viewport: { width: 1280, height: 900 } });
+    const ctx = await browser.newContext(Object.assign(dev === 'mobile' ? { ...devices['Pixel 5'], viewport: { width: 360, height: 740 } } : { viewport: { width: 1280, height: 900 } }, { permissions: ['clipboard-read', 'clipboard-write'] }));
     await serveFonts(ctx);
     await ctx.addInitScript(welcomed);
     const p = await open(ctx, '?ui-lang=' + lang);
@@ -3321,6 +3327,9 @@ G('i18n', async () => {
       a.switchTo(id); a.refresh();
     });
     await expand(); await look(p, 'a CV: tailored, stale, translation, new entries');
+    const titles = await p.evaluate(() => { const { PCV } = window, d = PCV.app.doc, C = PCV.cvs; const a = C.createCV(d, { layout: 'us-federal', locale: 'en-US' }), b = C.duplicateCV(d, a); return d.meta.polyglotcv.cvs.filter((c) => [a, b].includes(c.id)).map((c) => c.title); });
+    check(titles.length === 2 && titles.every((x) => !/[⟦⟧\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(x)) && titles[0] === 'Federal resume (USA) (en-US)' && titles[1] === 'Federal resume (USA) (en-US) (copy)',
+      `${lang} ${dev}: default CV titles (stored data) are in the CV’s language, not the interface’s, without bidi controls: ${titles.join(' | ')}`);
     await p.screenshot({ path: join(shots, `${lang}-${dev}-cv.png`), fullPage: false });
     // menus, the Export panel, the Formats tab with the notes
     for (const [what, sel] of [['CV switcher menu', '#switcher-btn'], ['⋯ menu', '#more-btn']]) {
@@ -3335,6 +3344,7 @@ G('i18n', async () => {
     await p.click('#tab-btn-formats'); await p.waitForFunction(() => document.querySelector('#format-valid').dataset.state !== 'pending', null, { timeout: 30000 }).catch(() => {});
     await p.evaluate(() => { const d = document.querySelector('#warnings details'); if (d) d.open = true; });
     await look(p, 'Formats tab and notes');
+    await p.click('#format-copy'); await p.waitForSelector('.toast', { timeout: 5000 }).catch(() => {}); await look(p, 'Copy toast');
     await p.click('#tab-btn-preview');
     await p.waitForFunction(() => /\d/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 90000 }).catch(() => {});
     await look(p, 'Preview');
@@ -3352,6 +3362,7 @@ G('i18n', async () => {
       }, which);
       await p.waitForSelector('dialog[open]');
       await look(p, what + ' dialog');
+      if (what === 'Source') { await p.fill('#json-edit', '[1, 2]'); await p.waitForTimeout(400); await look(p, 'Source dialog: not applied'); await p.click('#json-dialog button[value="apply"]'); await look(p, 'Source dialog: refused'); }
       if (what === 'Language') await p.screenshot({ path: join(shots, `${lang}-${dev}-language.png`) });
       await closeDialogs(p);
     }
@@ -3370,6 +3381,13 @@ G('i18n', async () => {
     await p.waitForSelector('#storage-conflict', { timeout: 5000 }).catch(() => {});
     await look(p, 'conflict notice');
     await p.screenshot({ path: join(shots, `${lang}-${dev}-notice.png`) });
+    await p.click('#storage-conflict .notice-actions button >> nth=0').catch(() => {});
+    await p.waitForSelector('#storage-undo', { timeout: 5000 }).catch(() => {});
+    await look(p, 'undo notice after loading the other tab’s version');
+    // a field's Tailor and Translate (shown while it is focused) in a CV in another language
+    await p.evaluate(() => { const a = window.PCV.app; const c = a.doc.meta.polyglotcv.cvs.find((x) => x.settings.locale === 'fr'); if (c) a.switchTo(c.id); });
+    await p.focus('#editor .untranslated input, #editor .untranslated textarea').catch(() => {});
+    await look(p, 'Tailor and Translate shown on a field');
     await ctx.close();
     // a link for a layout while CVs are stored; the welcome; a local file's empty storage
     {
@@ -3389,6 +3407,9 @@ G('i18n', async () => {
       const b3 = await open(c3, '?ui-lang=' + lang);
       await b3.waitForSelector('#storage-blank', { timeout: 5000 }).catch(() => {});
       await look(b3, 'empty storage notice (file://)');
+      await b3.click('#storage-blank button[data-i18n="storage.fresh"]').catch(() => {});
+      await b3.waitForSelector('#fresh-ask[open]', { timeout: 5000 }).catch(() => {});
+      await look(b3, 'start fresh question');
       await c3.close();
     }
   }
@@ -3396,7 +3417,7 @@ G('i18n', async () => {
     report.bad.clear(); report.wide.clear(); report.states = 0;
     try { await tour(lang, dev); } catch (e) { check(false, `${lang} ${dev}: the tour of every screen ran: ${e.stack || e}`); }
     const bad = [...report.bad].map(([k, v]) => `${v}: ${k}`), wide = [...report.wide].map(([k, v]) => `${v}: ${k}`);
-    check(report.states >= 20 && !bad.length, `${lang} ${dev}: every visible text, label and placeholder of ${report.states} screens comes from the catalog` + (bad.length ? ` — ${bad.length} not: ` + bad.slice(0, 12).join(' ‖ ') : ''));
+    check(report.states >= 27 && !bad.length, `${lang} ${dev}: every visible text, label and placeholder of ${report.states} screens comes from the catalog` + (bad.length ? ` — ${bad.length} not: ` + bad.slice(0, 12).join(' ‖ ') : ''));
     check(!wide.length, `${lang} ${dev}: nothing sticks out sideways (${dev === 'mobile' ? '360' : '1280'} px)` + (wide.length ? ` — ${wide.length}: ` + wide.slice(0, 10).join(' ‖ ') : ''));
   }
   // ar-XB: the layout is mirrored

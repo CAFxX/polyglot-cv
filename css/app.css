@@ -287,6 +287,9 @@ details.more>summary:dir(rtl)::before{content:"\25C2"}details.more[open]>summary
 #welcome .dots span{width:7px;height:7px;border-radius:50%;background:var(--line)}
 #welcome .dots span.on{background:var(--accent)}
 .welcome-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+a.btn{display:inline-flex;align-items:center;text-decoration:none}
+/* a phone: the four buttons of the last step stay on one line in English; longer words wrap instead of sticking out */
+@media (max-width:420px){#welcome{padding-inline:16px}.welcome-actions{gap:6px}.welcome-actions .btn{padding-inline:10px}}
 .welcome-actions .spacer{flex:1}
 #welcome [hidden]{display:none}
 /* storage (js/app.js): notices under the editing bar (another tab saved; an empty storage area from file://), the

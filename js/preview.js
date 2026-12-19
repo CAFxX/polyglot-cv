@@ -36,7 +36,7 @@
       const L = window.pdfjsLib;
       if (!L) throw new Error('PDF.js did not load');
       const worker = source('pdf.worker.min.js');
-      if (/^https?:$/.test(location.protocol)) L.GlobalWorkerOptions.workerSrc = new URL(worker, location.href).href;
+      if (/^https?:$/.test(location.protocol)) L.GlobalWorkerOptions.workerSrc = new URL(worker, document.baseURI).href;
       else await script(worker); // sets window.pdfjsWorker: PDF.js then parses in the page
       return L;
     })().catch((e) => { libP = null; throw e; }));

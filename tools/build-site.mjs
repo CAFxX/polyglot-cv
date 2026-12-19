@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strings, langs, pagePath, pageLangs, appLangs, alternates, localizeHtml, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, siteFooter, ogImageFile, PAGES, FORM_PAGES, DEFAULT_LANG, PROOF_DIR } from './site-pages.mjs';
+import { strings, langs, pagePath, pageLangs, appLangs, alternates, localizeHtml, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, siteFooter, ogImageFile, fontTable, fontSources, mirrorPathOf, PAGES, FORM_PAGES, DEFAULT_LANG, PROOF_DIR } from './site-pages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2), opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args.splice(i, 2)[1]; };
@@ -65,11 +65,18 @@ const manifest = JSON.parse(readFileSync(join(root, 'manifest.webmanifest'), 'ut
 function appEntry(lang) {
   const s = strings(lang);
   let html = dist;
+  // Every entry page (/ too) presets its language: a URL with hreflang shows one language, never adapted to the browser's
+  // (Google's guidance); the browser's language, when it has an entry page, is only suggested (js/app.js). The entry pages:
+  // data-ui-entries.
+  const entries = appLangs().map((l) => `${l}=${pagePath(l, 'app')}`).join(';');
+  {
+    const n = html.length;
+    html = html.replace(/^<!DOCTYPE html>\n<html lang="en">/, lang === DEFAULT_LANG ? `<!DOCTYPE html>\n<html lang="en" data-ui-lang="en" data-ui-entries="${entries}">`
+      : `<!DOCTYPE html>\n<html lang="${lang}" dir="${s.dir}" data-ui-lang="${lang}" data-ui-entries="${entries}" data-manifest="${pagePath(lang, 'app')}manifest.webmanifest">`);
+    if (html.length === n) throw new Error('index.html: no <html lang="en"> to preset the language on');
+  }
   if (lang !== DEFAULT_LANG) {
     html = localizeHtml(html, lang);
-    const n = html.length;
-    html = html.replace(/^<!DOCTYPE html>\n<html lang="en">/, `<!DOCTYPE html>\n<html lang="${lang}" dir="${s.dir}" data-ui-lang="${lang}" data-manifest="${pagePath(lang, 'app')}manifest.webmanifest">`);
-    if (html.length === n) throw new Error('index.html: no <html lang="en"> to preset the language on');
     html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<base href="/">');
     html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(s.title)}</title>`).replace(/<meta name="description" content="[^"]*">/, () => `<meta name="description" content="${esc(s.description)}">`);
   }
@@ -105,7 +112,7 @@ for (const lang of appLangs().filter((l) => l !== DEFAULT_LANG)) {
   writeFileSync(join(site, u, 'index.html'), appEntry(lang));
   // its manifest: the same app, started at this page, named and described in this language
   writeFileSync(join(site, u, 'manifest.webmanifest'), JSON.stringify(Object.assign({}, manifest, {
-    id: u, start_url: u, scope: '/', lang, dir: s.dir, description: s.description,
+    id: u, start_url: u, scope: u, lang, dir: s.dir, description: s.description,
     icons: manifest.icons.map((i) => Object.assign({}, i, { src: '/' + i.src })),
     file_handlers: manifest.file_handlers.map((f) => Object.assign({}, f, { action: u })),
     share_target: Object.assign({}, manifest.share_target, { action: u + 'share-target' }),
@@ -142,16 +149,8 @@ for (const lang of langs()) {
 }
 
 /* Fonts: the first (primary) source of every regular/bold entry, verified by SRI */
-const table = JSON.parse(readFileSync(join(root, 'js', 'font-table.js'), 'utf8').match(/PCV\.FONT_TABLE = (\{.*\});/s)[1]);
-const pdfSrc = readFileSync(join(root, 'js', 'pdf.js'), 'utf8');
-const lists = [];
-for (const e of table.scripts) if (e[1]) lists.push(e[2], e[3] || []);
-for (const v of Object.values(table.cjk)) lists.push(v.r, v.b || []);
-// Specs written directly in js/pdf.js: npm('pkg@ver', 'weight', 'Prefix') helpers and literal ['e:…', 'sha384-…'] pairs
-for (const m of pdfSrc.matchAll(/npm\('([^']+)', '([^']+)', '([^']+)'\)/g)) lists.push([[`e:${m[1]}/${m[2]}/${m[3]}_${m[2]}.ttf`]]);
-for (const m of pdfSrc.matchAll(/\['([eNGC]:[^']+)', '(sha384-[^']+)'\]/g)) lists.push([[m[1], m[2]]]);
-const wanted = new Map();
-for (const l of lists) if (l && l.length) wanted.set(l[0][0], l[0][1] || null);
+const table = fontTable();
+const wanted = fontSources();
 
 const tarballs = new Map();
 function tarball(pkgAtVer) {
@@ -168,7 +167,7 @@ let bytesTotal = 0, n = 0;
 if (noFonts) { wanted.clear(); console.log('fonts: skipped (--no-fonts)'); }
 for (const [src, sri] of wanted) {
   // Same naming as mirrorPath() in js/pdf.js: plain characters only (Cloudflare redirects paths with "@").
-  const key = src[0], path = src.slice(2), out = join(site, 'fonts', 'mirror', key, decodeURIComponent(path).replace(/[^A-Za-z0-9._/-]/g, '_'));
+  const key = src[0], path = src.slice(2), out = join(site, mirrorPathOf(src).slice(1));
   mkdirSync(dirname(out), { recursive: true });
   let data;
   if (key === 'e') {

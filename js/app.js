@@ -341,7 +341,7 @@
     const lay = h('select', { id: 'new-cv-layout' }, Object.values(PCV.layouts).map((l) => h('option', { value: l.id }, layoutLabel_(l.id))));
     const loc = h('input', { id: 'new-cv-locale', list: 'locales', value: doc.meta.polyglotcv.locale || 'en', autocomplete: 'off', spellcheck: 'false', required: true });
     const to = h('input', { id: 'new-cv-applying', autocomplete: 'off', placeholder: t('newCv.applyingPlaceholder') });
-    const ti = h('input', { id: 'new-cv-title', autocomplete: 'off' });
+    const ti = h('input', { id: 'new-cv-title', autocomplete: 'off', translate: 'no' }); // (its placeholder: the default title, in the CV's language)
     const hint = h('small', null);
     const sync = () => {
       ti.placeholder = C.defaultTitle(lay.value, loc.value.trim(), to.value.trim());
@@ -831,7 +831,7 @@
         how = a.value;
       }
       if (how === 'master') { const x = C.useAsMaster(doc, r.model); setDoc(x.doc); switchTo(x.cvId || activeCv); }
-      else if (how === 'cv') switchTo(C.addAsCV(doc, r.model, { title: t('import.cvTitle', { name }) }));
+      else if (how === 'cv') switchTo(C.addAsCV(doc, r.model, { title: ui.tIn(doc.meta.polyglotcv.locale, 'import.cvTitle', { name }) })); // (stored: in the document's language)
       else replaceAll(r.model, true);
       toast([t('import.done', { source, lossy: /JSON Resume|PDF|DOCX|ZIP|Markdown/.test(r.source) ? 'no' : 'yes' }), ...(r.notices || []).map(ui.text)].join(' '));
     } catch (e) { console.error(e); toast(ui.errorText(e), 'error'); }
@@ -1054,6 +1054,30 @@
     dlg.showModal(); show();
   })();
 
+  /* ---------- an entry page of the website (<html data-ui-entries="en=/;de=/de/app/">) shows its own language: the
+   * browser's language, when another entry page has it, is only suggested, in that language, with a link to it and
+   * Dismiss (kept: polyglotcv:ui-suggest = the language dismissed). Not when the person chose a language. ---------- */
+  function suggestLanguage() {
+    const spec = document.documentElement.getAttribute('data-ui-entries');
+    if (!spec || ui.source !== 'page') return;
+    const entries = Object.fromEntries(spec.split(';').map((x) => x.split('=')).filter((x) => x.length === 2));
+    const tags = Object.keys(entries), base = (x) => String(x).split('-')[0].toLowerCase();
+    let want = null;
+    for (const l of navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]) {
+      want = tags.find((e) => e.toLowerCase() === String(l).toLowerCase()) || tags.find((e) => !ui.isPseudo(e) && base(e) === base(l)) || null;
+      if (want) break;
+    }
+    if (!want || want === ui.lang || tryStore(() => localStorage.getItem('polyglotcv:ui-suggest'), null) === want) return;
+    const name = ui.ownName(want), say = (k, p) => ui.tIn(want, k, p, true);
+    const done = () => { tryStore(() => localStorage.setItem('polyglotcv:ui-suggest', want)); const n = $('#lang-suggest'); if (n) n.remove(); };
+    $('#notices').append(h('div', { class: 'notice', id: 'lang-suggest', lang: want, dir: ui.dirOf(want) },
+      h('p', { role: 'status' }, say('lang.suggest', { name })),
+      h('div', { class: 'notice-actions' },
+        h('a', { class: 'btn primary', href: entries[want], hreflang: want }, say('lang.suggestOpen', { name })),
+        h('button', { type: 'button', class: 'btn ghost', onclick: done }, say('notice.dismiss')))));
+  }
+  suggestLanguage();
+
   /* ---------- the interface language (js/ui.js): ⋯ → Language; applied at once, kept in this browser ---------- */
   async function chooseLanguage() {
     const langs = ui.languages(), stored = ui.stored;
@@ -1068,6 +1092,7 @@
   }
   /** Everything drawn by script is drawn again in the new language (the static text: PCV.ui.apply). */
   ui.onChange(() => {
+    $('#toasts').replaceChildren(); // (a toast says something about the moment before: not drawn again)
     localeList(); moreMenu(); formatOptions();
     if (savedKey) setSaved(savedKey);
     if (statusMsg) setStatus(statusMsg[0], statusMsg[1]);
