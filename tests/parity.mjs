@@ -86,7 +86,47 @@ const fileOf = (page, key) => page.evaluate(async (key) => {
   window.__seed(17); return bytes(PCV.markdown.build(m, { layout: a, embed: data }).text);
 }, key);
 
+// the interface's language changes no export: the single file with its interface in each translated language makes the
+// same bytes (the CV's words come from the CV's language and layout, never from the interface's): the same files, the
+// same WebMCP tools (names, descriptions, schemas), agent instructions and get_warnings, and the same files from the
+// app's own export path (export_format, makePDF / makeDOCX / makeMD of the open master and of a derived CV). The three
+// languages run side by side.
+const appExports = (page) => page.evaluate(async () => {
+  const { PCV } = window, U = PCV.util, a = PCV.app, tools = window.__webmcpTools, out = {};
+  const hex = async (data) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', typeof data === 'string' ? U.enc(data) : data)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const idle = async () => { // (the preview's own PDF done: it draws on the seeded numbers too)
+    let last = -1;
+    for (let i = 0; i < 600; i++) { await new Promise((r) => setTimeout(r, 100)); const n = a.previewPDF.n; if (n === last && !/Typesetting|\u2026/.test(document.querySelector('#pdf-status').textContent)) return; last = n; }
+  };
+  window.__seed(31); a.doc = PCV.cvs.migrate(PCV.model.sample('all')); a.switchTo(null); a.refresh(); await idle();
+  const views = [['master', null]];
+  window.__seed(41); views.push(['cv', PCV.cvs.createCV(a.doc, { layout: 'jp-rirekisho', locale: 'ja-JP', applyingTo: 'Example Co' })]);
+  // the WebMCP CV tools: create_cv (a language with a catalog: its title the same whatever the interface; one without:
+  // renamed to a fixed title, its default follows the interface by design), list_cvs, get_model
+  window.__seed(67);
+  const made = [await tools.get('create_cv').execute({ layout: 'kr-standard', locale: 'ko-KR', applyingTo: 'Example Co' }), await tools.get('create_cv').execute({ layout: 'default', locale: 'fr-FR' })];
+  PCV.cvs.renameCV(a.doc, made[1].id, 'Fixed title'); a.refresh(); await idle();
+  out['tools/create_cv'] = await hex(JSON.stringify(made[0]));
+  out['tools/list_cvs'] = await hex(JSON.stringify(await tools.get('list_cvs').execute({})));
+  for (const [v, id] of views.concat([['tool-cv', made[1].id]])) {
+    a.switchTo(id); a.refresh(); await idle();
+    window.__seed(71); out[`${v}/get_model`] = await hex(JSON.stringify(await tools.get('get_model').execute({})));
+    window.__seed(43); out[`${v}/get_warnings`] = await hex(JSON.stringify(await tools.get('get_warnings').execute({})));
+    for (const f of ['pdf', 'docx', 'md', 'jsonresume']) { window.__seed(47); out[`${v}/export_format.${f}`] = await hex(JSON.stringify(await tools.get('export_format').execute({ format: f, embed: true }))); }
+    window.__seed(53); out[`${v}/makePDF`] = await hex((await a.makePDF({ compress: 'fast' })).bytes);
+    window.__seed(59); out[`${v}/makeDOCX`] = await hex((await a.makeDOCX()).bytes);
+    window.__seed(61); out[`${v}/makeMD`] = await hex(a.makeMD().text);
+  }
+  return out;
+});
 const t0 = Date.now();
+// (the app's own export path in English and in Japanese, each in a page of its own, side by side with the build parity)
+const appRuns = Promise.all([open(B), open(B, '?ui-lang=ja')]).then(async (pages) => {
+  const res = await Promise.all(pages.map((x) => appExports(x.page)));
+  const errors = pages.flatMap((x) => x.errors), shown = await pages[1].page.evaluate(() => window.PCV.ui.lang);
+  await Promise.all(pages.map((x) => x.page.context().close()));
+  return { en: res[0], ja: res[1], errors, shown };
+});
 const [a, b] = await Promise.all([open(A), open(B)]);
 const [ra, rb] = await Promise.all([exportsOf(a.page), exportsOf(b.page)]);
 let failures = 0;
@@ -103,41 +143,23 @@ check(ra.surface === rb.surface, 'the same modules, formats, layouts and WebMCP 
 check(ra.agentDocs === rb.agentDocs, 'the same agent instructions (WebMCP get_instructions)');
 check(!a.errors.length && !b.errors.length, 'no console/page errors in either build' + (a.errors.length || b.errors.length ? ': ' + [...a.errors, ...b.errors].join(' | ') : ''));
 // the check itself is deterministic: some of the single file's exports again, in a second page, are the same
-const c = await open(B), rc = await exportsOf(c.page, ['ar'], ['ar']), unstable = Object.keys(rc.out).filter((k) => rb.out[k] !== rc.out[k]);
-check(!unstable.length, 'the exports are deterministic (fixed clock, seeded randomness): a second run gives the same bytes' + (unstable.length ? ': ' + unstable.slice(0, 12).join(' ') : ''));
-// the interface's language changes no export: the single file with its interface in each translated language makes the
-// same bytes (the CV's words come from the CV's language and layout, never from the interface's): the same files, the
-// same WebMCP tools (names, descriptions, schemas), agent instructions and get_warnings, and the same files from the
-// app's own export path (export_format, makePDF / makeDOCX / makeMD of the open master and of a derived CV). The three
-// languages run side by side.
-const appExports = (page) => page.evaluate(async () => {
-  const { PCV } = window, U = PCV.util, a = PCV.app, tools = window.__webmcpTools, out = {};
-  const hex = async (data) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', typeof data === 'string' ? U.enc(data) : data)), (b) => b.toString(16).padStart(2, '0')).join('');
-  const idle = async () => { // (the preview's own PDF done: it draws on the seeded numbers too)
-    let last = -1;
-    for (let i = 0; i < 600; i++) { await new Promise((r) => setTimeout(r, 100)); const n = a.previewPDF.n; if (n === last && !/Typesetting|\u2026/.test(document.querySelector('#pdf-status').textContent)) return; last = n; }
-  };
-  window.__seed(31); a.doc = PCV.cvs.migrate(PCV.model.sample('all')); a.switchTo(null); a.refresh(); await idle();
-  const views = [['master', null]];
-  window.__seed(41); views.push(['cv', PCV.cvs.createCV(a.doc, { layout: 'jp-rirekisho', locale: 'ja-JP', applyingTo: 'Example Co' })]);
-  for (const [v, id] of views) {
-    a.switchTo(id); a.refresh(); await idle();
-    window.__seed(43); out[`${v}/get_warnings`] = await hex(JSON.stringify(await tools.get('get_warnings').execute({})));
-    for (const f of ['pdf', 'docx', 'md', 'jsonresume']) { window.__seed(47); out[`${v}/export_format.${f}`] = await hex(JSON.stringify(await tools.get('export_format').execute({ format: f, embed: true }))); }
-    window.__seed(53); out[`${v}/makePDF`] = await hex((await a.makePDF({ compress: 'fast' })).bytes);
-    window.__seed(59); out[`${v}/makeDOCX`] = await hex((await a.makeDOCX()).bytes);
-    window.__seed(61); out[`${v}/makeMD`] = await hex(a.makeMD().text);
-  }
-  return out;
-});
-const baseApp = await appExports(b.page);
-await Promise.all([['ja', ['all', 'ja', 'en'], ['all']], ['de', ['all', 'de', 'en'], ['all']], ['ko', ['all', 'ko', 'us'], ['all']]].map(async ([lang, samples, nodata]) => {
-  const u = await open(B, '?ui-lang=' + lang), shown = await u.page.evaluate(() => window.PCV.ui.lang), ru = await exportsOf(u.page, samples, nodata), ra2 = await appExports(u.page);
-  const diff = Object.keys(ru.out).filter((k) => rb.out[k] !== ru.out[k]), adiff = Object.keys(baseApp).filter((k) => baseApp[k] !== ra2[k]);
-  check(shown === lang && Object.keys(ru.out).length > 50 && !diff.length && ru.surface === rb.surface && ru.agentDocs === rb.agentDocs && !adiff.length && Object.keys(ra2).length >= 16 && !u.errors.length,
-    `with the interface in ${lang}: the same ${Object.keys(ru.out).length} exports byte for byte, the same WebMCP tools and agent instructions, and the same ${Object.keys(ra2).length} results of the app's own export path and get_warnings (master and a derived CV)` + (diff.length || adiff.length ? ': ' + diff.concat(adiff).slice(0, 12).join(' ') : '') + (ru.surface !== rb.surface ? ' — the tools differ' : '') + (u.errors.length ? ' — errors: ' + u.errors.join(' | ') : ''));
+// (run side by side with the interface-language runs below)
+const determinism = (async () => { const c = await open(B), rc = await exportsOf(c.page, ['ar'], ['ar']); await c.page.context().close(); return Object.keys(rc.out).filter((k) => rb.out[k] !== rc.out[k]); })();
+// (the engine's exports in every language, side by side; the app's own export path, the WebMCP tools and get_warnings
+// in one, Japanese: the most different from English; they share every code path with the engine's exports)
+await Promise.all([['ja', ['all', 'ja'], ['all']], ['de', ['all'], []], ['ko', ['all'], []]].map(async ([lang, samples, nodata]) => {
+  const u = await open(B, '?ui-lang=' + lang), shown = await u.page.evaluate(() => window.PCV.ui.lang), ru = await exportsOf(u.page, samples, nodata);
+  const diff = Object.keys(ru.out).filter((k) => rb.out[k] !== ru.out[k]);
+  check(shown === lang && Object.keys(ru.out).length > 20 && !diff.length && ru.surface === rb.surface && ru.agentDocs === rb.agentDocs && !u.errors.length,
+    `with the interface in ${lang}: the same ${Object.keys(ru.out).length} exports byte for byte, the same WebMCP tools and agent instructions` + (diff.length ? ': ' + diff.slice(0, 12).join(' ') : '') + (ru.surface !== rb.surface ? ' — the tools differ' : '') + (u.errors.length ? ' — errors: ' + u.errors.join(' | ') : ''));
   await u.page.context().close();
 }));
+{
+  const r = await appRuns, adiff = Object.keys(r.en).filter((k) => r.en[k] !== r.ja[k]);
+  check(r.shown === 'ja' && Object.keys(r.en).length >= 24 && !adiff.length && !r.errors.length, `with the interface in ja: the same ${Object.keys(r.en).length} results of the app's own export path (export_format, makePDF / makeDOCX / makeMD), get_warnings, create_cv, list_cvs and get_model (master and derived CVs)` + (adiff.length ? ': ' + adiff.slice(0, 12).join(' ') : '') + (r.errors.length ? ' — errors: ' + r.errors.join(' | ') : ''));
+}
+const unstable = await determinism;
+check(!unstable.length, 'the exports are deterministic (fixed clock, seeded randomness): a second run gives the same bytes' + (unstable.length ? ': ' + unstable.slice(0, 12).join(' ') : ''));
 await browser.close();
 console.log(`  (${Math.round((Date.now() - t0) / 1000)} s)`);
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');

@@ -736,6 +736,7 @@
     'name.legend': { msg: "Welcher Teil ist Ihr Nachname (wie im Ausweis)?" },
     'name.clear': { msg: "Auswahl löschen" },
     'locale.noHeadings': { msg: "{name} – noch keine eingebauten Überschriften für diese Sprache: Geben Sie eigene ein (Erweitert → Beschriftungen)." },
+    'locale.nameCode': { msg: "{name} · {code}" },
     'locale.invalid': { msg: "„{value}“ ist kein Sprachcode. Verwenden Sie einen Code wie en-GB, ja oder de-CH; die Vorschläge zeigen den Namen jeder Sprache." },
     'masterLang.label': { msg: "Sprache des Master-Lebenslaufs" },
     'masterLang.placeholder': { msg: "de-DE" },

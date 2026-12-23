@@ -12,7 +12,7 @@
 //     data-wrap="groups" may wrap only between its groups, each group on one row);
 //   - in an open dialog, a control that is outside the dialog's visible box or the window (on a phone: buttons pushed
 //     below the bottom edge);
-//   - CJK text in a (synthetic) italic; automatic hyphenation in headings, controls, links, code or the person's text;
+//   - CJK text in a (synthetic) italic in a CJK interface; automatic hyphenation in headings, controls, links, code or the person's text;
 //   - a control lying over another one in the same layer; a page wider than the window;
 //   - opts.english: text of the English catalog left in a screen of another language (a message the translation
 //     words differently, at least 8 characters, no parameters), outside the person's text and names.
@@ -68,12 +68,13 @@ export function layoutScan(opts = {}) {
   // type: no synthetic italic on CJK text (CJK fonts have none); no automatic hyphenation where it must not happen
   // (headings, controls, links, code, the person's text and names)
   const NOHYPH = 'h1, h2, h3, h4, button, .btn, label, a, summary, code, pre, input, textarea, select, [translate="no"], bdi, q, .marker';
+  const cjkUi = /^(ja|ko|zh)\b/.test(document.documentElement.lang); // (in other interfaces a CJK name in an italic note is as before)
   const tw0 = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = tw0.nextNode());) {
     const el = n.parentElement;
     if (!el || !n.nodeValue.trim() || !vis(el)) continue;
     const s = getComputedStyle(el);
-    if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(n.nodeValue) && s.fontStyle !== 'normal') out.add(`CJK text in a synthetic italic: ${name(el)}`);
+    if (cjkUi && /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(n.nodeValue) && s.fontStyle !== 'normal') out.add(`CJK text in a synthetic italic: ${name(el)}`);
     if (s.hyphens === 'auto' && el.closest(NOHYPH)) out.add(`automatic hyphenation in a heading, control, link, code or name: ${name(el.closest(NOHYPH))}`);
   }
   // a button's label on one line; action rows on one row

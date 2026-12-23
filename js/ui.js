@@ -196,7 +196,8 @@
   function fmtDate(l, v, type, style) {
     const d = toDate(v);
     if (isNaN(d)) return String(v);
-    const o = type === 'time' ? { hour: 'numeric', minute: '2-digit' } : { dateStyle: style === 'long' || style === 'short' || style === 'full' ? style : 'medium' };
+    // (times: English as before, two-digit hours; other languages as their readers write them, 오전 6:58)
+    const o = type === 'time' ? { hour: baseOf(intlLang(l)) === 'en' ? '2-digit' : 'numeric', minute: '2-digit' } : { dateStyle: style === 'long' || style === 'short' || style === 'full' ? style : 'medium' };
     try { return new Intl.DateTimeFormat(intlLang(l), o).format(d); } catch (e) { return d.toISOString(); }
   }
   function pluralCat(l, n, ordinal) {

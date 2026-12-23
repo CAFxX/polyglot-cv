@@ -45,10 +45,14 @@ self.addEventListener('fetch', (e) => {
   // The website's evidence files (/proof/: page images and sample PDFs) are not the app: never kept in its cache
   if (/^\/(?:[a-z]{2,3}(?:-[A-Za-z0-9]+)*\/)?proof\/[^/]+\.(?:webp|png|pdf)$/.test(url.pathname)) return;
   const page = req.mode === 'navigate';
-  e.respondWith(fetch(req).then((r) => {
-    // a page is cached only as the app (HTML), whatever the server negotiated
-    if (r.ok && r.type === 'basic' && !(page && isMarkdown(r))) { const copy = r.clone(); caches.open(APP).then((c) => c.put(req, copy)); }
-    return r;
+  e.respondWith(fetch(req).then(async (r) => {
+    // a page is cached only as the app (HTML), whatever the server negotiated. The body is read whole first and both the
+    // page and the cache get their own copy: a teed stream (clone()) of the large single-file page was now and then cut
+    // short under load, and the page then ran a truncated inline script.
+    if (!(r.ok && r.type === 'basic' && !r.redirected && !(page && isMarkdown(r)))) return r;
+    const body = await r.arrayBuffer(), init = { status: r.status, statusText: r.statusText, headers: r.headers };
+    caches.open(APP).then((c) => c.put(req, new Response(body, init)));
+    return new Response(body, init);
   }).catch(async () => {
     const hit = await caches.match(req, { ignoreSearch: true, ignoreVary: true });
     if (hit && !(page && isMarkdown(hit))) return hit;

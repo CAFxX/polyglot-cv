@@ -43,7 +43,9 @@ into `dist/polyglot-cv.html`.
 - Every word the interface shows comes from `js/i18n/ui-en.js` through `PCV.ui.t` (or `data-i18n` / `data-i18n-attr` in
   `index.html`), with a translator's `note`; never a string literal in DOM code, CSS `content` or an `aria-label`. Warnings
   and notices are `PCV.ui.note(key, params, { path })` (English `message` for agents and files, shown with `PCV.ui.text`);
-  errors a person reads are `PCV.ui.error`. The person's text and proper names in the page are `translate="no"`. Words
+  errors a person reads are `PCV.ui.error`. The person's text and proper names in the page are `translate="no"`. Text the person keeps (a new CV's default title, “(copy)”, an imported CV's title: `PCV.ui.tIn`) is written in the
+  CV's language when the app has a catalog for it, else in the interface's language (never English the person may not
+  read, never a pseudo-locale); exports never depend on the interface's language (tests/parity.mjs). Words
   printed in a CV are not the interface's (`js/i18n.js`, the layouts). CSS uses logical properties only. `tests/i18n.mjs`
   and the e2e groups `i18n` (pseudo-locales) and `i18n-<lang>` (each real language: no text cut, clipped or overlapping at 1280 and 360 px) enforce it. A translation never breaks the layout: shorten the wording first, otherwise fix the layout, never hide text; change a translated message only with its English source.
 - Never encode falsehoods about people: never split or reorder a name in code (only explicit `givenName` /

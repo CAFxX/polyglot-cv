@@ -278,7 +278,7 @@ function lintSource(src, file) {
   check(t.t('a.b', { name: 'Ada' }) === 'Hello Ada', 'placeholders: ' + t.t('a.b', { name: 'Ada' }));
   check(t.t('a.c', { count: 1 }) === '1 file' && t.t('a.c', { count: 2 }) === '2 files' && t.t('a.c', { count: 1234 }) === '1,234 files', 'plurals (Intl.PluralRules), # formatted: ' + [1, 2, 1234].map((n) => t.t('a.c', { count: n })).join(' | '));
   check(t.t('a.d', { x: 'yes' }) === 'Only English yes' && t.t('a.d', { x: 'maybe' }) === 'Only English no', 'select, with “other” as the fallback');
-  check(/^At \d{1,2}:\d\d(\s?[AP]M)? on \w{3} \d{1,2}, \d{4}$/.test(t.t('a.e', { when: new Date(2026, 3, 1, 14, 5), day: '2026-04-01T12:00:00Z' })), 'dates and times by Intl: ' + t.t('a.e', { when: new Date(2026, 3, 1, 14, 5), day: '2026-04-01T12:00:00Z' }));
+  check(/^At \d\d:\d\d(\s?[AP]M)? on \w{3} \d{1,2}, \d{4}$/.test(t.t('a.e', { when: new Date(2026, 3, 1, 14, 5), day: '2026-04-01T12:00:00Z' })), 'dates and times by Intl: ' + t.t('a.e', { when: new Date(2026, 3, 1, 14, 5), day: '2026-04-01T12:00:00Z' }));
   check(t.t('a.f', { n: 1234.5, m: 1000 }) === '1,234.5 and 1,000', 'numbers by Intl: ' + t.t('a.f', { n: 1234.5, m: 1000 }));
   check(t.t('a.b', null) === 'Hello {name}' && t.t('a.c', {}) !== '' && t.t('a.x.missing') === 'a.x.missing' && t.t(undefined) === 'undefined', 'never throws: a missing parameter stays visible, a missing key comes back as the key');
   check(t.t('a.d', { x: 'constructor' }) === 'Only English no' && t.t('a.d', { x: '__proto__' }) === 'Only English no' && t.t('a.d', Object.create({ x: 'yes' })) === 'Only English no', 'select: only the message’s own choices (constructor, __proto__, inherited parameters → “other”)');

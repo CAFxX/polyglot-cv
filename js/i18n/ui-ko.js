@@ -736,6 +736,7 @@
     'name.legend': { msg: "이름 중 어느 부분이 성인가요? (신분증에 적힌 성)" },
     'name.clear': { msg: "선택 지우기" },
     'locale.noHeadings': { msg: "{name} — 이 언어의 기본 섹션 제목이 아직 없습니다. 직접 입력하세요(섹션 제목: 고급 → 표시 문구)." },
+    'locale.nameCode': { msg: "{name} · {code}" },
     'locale.invalid': { msg: "“{value}” 값은 언어 코드가 아닙니다. en-GB, ja, de-CH 같은 코드를 쓰세요. 추천 항목에 각 언어의 이름이 나옵니다." },
     'masterLang.label': { msg: "마스터 이력서 언어" },
     'masterLang.placeholder': { msg: "ko" },

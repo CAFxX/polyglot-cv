@@ -1561,6 +1561,8 @@
     /* ---- locale ---- */
     'locale.noHeadings': { msg: '{name} — no built-in headings for this language yet: type your own (section headings; Advanced → Labels).',
       note: 'Note under a CV language field when the app has no section headings in that language. {name}: the language’s name and code. “Advanced → Labels” names the group in “This CV”.' },
+    'locale.nameCode': { msg: '{name} ({code})',
+      note: 'Under a language field: the language’s name (from Intl, in the interface’s language; it may have parentheses of its own, e.g. “English (United Kingdom)”) and its code. Avoid nested parentheses if your language’s names have them.' },
     'locale.invalid': { msg: '“{value}” is not a language code. Use a code such as en-GB, ja or de-CH; the suggestions show each language’s name.',
       note: 'Error under a language field. {value}: what was typed. Keep the example codes.' },
 

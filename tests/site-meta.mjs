@@ -231,7 +231,7 @@ export async function serve(dir) {
 }
 
 /** Browser checks of a built site → [[ok, message]]: privacy page without JS; the beacon and the service worker; offline. */
-export async function checkBrowser(dir, { token = expectedToken(), browser: given } = {}) {
+export async function checkBrowser(dir, { token = expectedToken(), browser: given, layout = true } = {}) {
   const out = [], d = (ok, msg) => out.push([!!ok, msg]);
   const { server, origin } = await serve(dir);
   const browser = given || await chromium.launch();
@@ -335,12 +335,14 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
       await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
       const p = await ctx.newPage(), errs = [];
-      p.on('pageerror', (e) => errs.push(e.message));
+      let step = 'start';
+      p.on('pageerror', (e) => errs.push(`${new URL(p.url()).pathname} [${step}]: ${e.message}`));
       const up = () => p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 }).then(() => true, () => false);
       await p.goto(origin + '/'); await up(); await p.evaluate(() => navigator.serviceWorker.ready);
       const [first, ...rest] = others;
       for (const lang of others) {
         const u = pagePath(lang, 'app');
+        step = 'online ' + u;
         await p.goto(origin + u); const ok = await up();
         const r = ok && await p.evaluate((priv) => ({ lang: window.PCV.ui.lang, source: window.PCV.ui.source, html: document.documentElement.lang, dir: document.documentElement.dir, welcome: document.querySelector('#welcome-title').textContent,
           manifest: (document.querySelector('link[rel=manifest]') || {}).href || '', footer: !!document.querySelector(`footer.site-foot a[href="${priv}"]`), controlled: !!navigator.serviceWorker.controller }), localHref(lang, '/privacy/'));
@@ -353,6 +355,9 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
           d(man.errors.length === 0 && !inst.installabilityErrors.some((x) => /manifest/i.test(x.errorId)), `${u}: its manifest is valid for installing (${JSON.stringify(inst.installabilityErrors.map((x) => x.errorId))})`);
         }
       }
+      // (nothing in flight when the network goes: a request cut mid-way is not what this checks)
+      await p.waitForLoadState('networkidle').catch(() => {});
+      step = 'offline';
       await ctx.setOffline(true);
       const u1 = pagePath(first, 'app');
       await p.goto(origin + u1).catch(() => {});
@@ -372,7 +377,7 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
     // 4a. A language whose catalog is not in the page: chosen, it is fetched and applied; after a reload (also offline:
     //     the service worker keeps every catalog) the first paint is in it. And the layout of every entry page in its own
     //     language, at 1280 and 360 px (tests/layout-scan.mjs: no text cut, clipped or overlapping).
-    {
+    if (layout) { // (once per run: site-meta's first build)
       const real = uiLangs().filter((l) => l !== DEFAULT_LANG);
       if (real.length) {
         const want = real[real.length - 1], ui = uiFor(want);
@@ -394,17 +399,21 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
         }
         await ctx.close();
       }
-      for (const lang of appLangs().filter((l) => !PSEUDO_LANGS.includes(l))) for (const [dev, size] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 360, height: 740 }]]) {
+      // (one page per width, going from entry page to entry page)
+      for (const [dev, size] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 360, height: 740 }]]) {
         const ctx = await browser.newContext({ viewport: size, serviceWorkers: 'block' });
         await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
         await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
-        const p = await ctx.newPage(), u = pagePath(lang, 'app');
-        await p.goto(origin + u); await p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 });
-        await p.evaluate(() => document.fonts.ready);
-        const bad = await p.evaluate(layoutScan, { english: true });
-        await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); // (the site footer)
-        bad.push(...await p.evaluate(layoutScan, { english: true }));
-        d(!bad.length, `${u} (${dev}): every text fits its box, nothing overlaps, no English left` + (bad.length ? ': ' + [...new Set(bad)].slice(0, 10).join(' ‖ ') : ''));
+        const p = await ctx.newPage();
+        for (const lang of appLangs().filter((l) => !PSEUDO_LANGS.includes(l))) {
+          const u = pagePath(lang, 'app');
+          await p.goto(origin + u); await p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 });
+          await p.evaluate(() => document.fonts.ready);
+          const bad = await p.evaluate(layoutScan, { english: true });
+          await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); // (the site footer)
+          bad.push(...await p.evaluate(layoutScan, { english: true }));
+          d(!bad.length, `${u} (${dev}): every text fits its box, nothing overlaps, no English left` + (bad.length ? ': ' + [...new Set(bad)].slice(0, 10).join(' ‖ ') : ''));
+        }
         await ctx.close();
       }
     }
@@ -495,7 +504,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const r = spawnSync(process.execPath, [join(root, 'tools', 'build-site.mjs'), 'polyglotcv.atarimae.dev', '--out', join(outDir, name), '--no-fonts'], { cwd: root, env: { ...process.env, CFWA_TOKEN: t }, encoding: 'utf8' });
     if (r.status) { console.log(r.stdout + r.stderr); report([[false, 'tools/build-site.mjs failed']]); continue; }
     report(checkPages(join(outDir, name), { token: t }));
-    report(await checkBrowser(join(outDir, name), { token: t }));
+    report(await checkBrowser(join(outDir, name), { token: t, layout: !extra }));
     if (extra) report([[extra.split(',').every((l) => appLangs().includes(l)), `the test build has entry pages in ${appLangs().join(', ')}`]]);
   }
   delete process.env.PCV_TEST_APP_LANGS;

@@ -530,7 +530,7 @@
   function localePicker(fd, id, path, get, set) {
     const info = h('small', { class: 'locale-name', id: id + '-name', 'aria-live': 'polite' });
     const err = h('small', { class: 'field-error', id: id + '-err', 'aria-live': 'assertive' });
-    const name = (tag) => { const n = localeName(tag); return n ? `${n} · ${tag}` : tag; }; // (not “(…) (en-GB)”: Intl names have their own parentheses)
+    const name = (tag) => { const n = localeName(tag); return n ? t('locale.nameCode', { name: n, code: tag }) : tag; };
     const show = (tag) => {
       const intl = !!tag && PCV.i18n.hasBuiltIn(tag); // (just the language's name, from Intl in the UI language)
       info.textContent = tag ? (intl ? name(tag) : t('locale.noHeadings', { name: name(tag) })) : '';

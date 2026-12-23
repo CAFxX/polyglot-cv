@@ -736,6 +736,7 @@
     'name.legend': { msg: "どの部分が姓ですか？（身分証明書の姓）" },
     'name.clear': { msg: "選択を解除" },
     'locale.noHeadings': { msg: "{name} — この言語の標準の見出しはまだありません。見出しを自分で入力してください（「詳細設定」→「ラベル」）。" },
+    'locale.nameCode': { msg: "{name} · {code}" },
     'locale.invalid': { msg: "「{value}」は言語コードではありません。en-GB、ja、de-CHなどのコードを使ってください。候補には各言語の名前が表示されます。" },
     'masterLang.label': { msg: "マスターの言語" },
     'masterLang.placeholder': { msg: "ja" },
