@@ -300,7 +300,7 @@ function lintSource(src, file) {
   check(t.lang === 'xx-yy', 'a language without a catalog is not set (no partial switch)');
   t.messages.ar = {};
   t.setLang('ar');
-  const cats = [0, 1, 2, 5].map((n) => t.t('a.g', { count: n }).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)));
+  const cats = [0, 1, 2, 5].map((n) => t.t('a.g', { count: n }).replace(/[\u2068\u2069]/g, '').replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)));
   check(t.dir === 'rtl' && cats.join('|') === 'none|one|2 other|5 other', `plural categories of the message’s own language (an English message in an Arabic interface: one/other, never “two”): ${cats.join(' | ')}`);
   t.setLang('en-XA');
   const ps = t.t('a.b', { name: 'Ada' });
@@ -308,7 +308,7 @@ function lintSource(src, file) {
   check(t.t('a.x.missing') === '⚠a.x.missing', 'en-XA: a missing key is marked');
   t.setLang('ar-XB');
   const ar = t.t('a.b', { name: 'Ada' });
-  check(t.dir === 'rtl' && /^⟦\u202e[^A-Za-z]*\u202c Ada⟧$/.test(ar.replace(/\u202c\s*\u202e/g, '')) || /^⟦\u202e.*\u202cAda⟧$/.test(ar), 'ar-XB: right to left, its own words in an override, parameters as they are: ' + JSON.stringify(ar));
+  check(t.dir === 'rtl' && /^⟦\u202e[^A-Za-z]*\u202c \u2068Ada\u2069⟧$/.test(ar.replace(/\u202c\s*\u202e/g, '')) || /^⟦\u202e.*\u202c\u2068Ada\u2069⟧$/.test(ar), 'ar-XB: right to left, its own words in an override, parameters as they are, isolated (FSI … PDI): ' + JSON.stringify(ar));
   const n = t.note('a.f', { n: 2, m: 3 }, { path: 'basics.phone' });
   check(n.message === '2 and 3' && n.path === 'basics.phone' && t.text(n).startsWith('⟦'), 'a note’s message is English (agents, files); text() shows it in the interface’s language');
   const e = t.error('a.b', { name: 'Ada' });
@@ -323,6 +323,58 @@ function lintSource(src, file) {
   const dev = load([], {}).PCV.ui, devOn = load([], { search: '?ui-dev=1' }).PCV.ui;
   check(!dev.languages().some((l) => /-X[AB]$/.test(l.tag)) && devOn.languages().some((l) => l.tag === 'ar-XB' && l.dir === 'rtl'), 'the pseudo-locales are offered only with ?ui-dev=1');
   check(dev.languages()[0].tag === 'en' && dev.languages()[0].name === 'English', 'languages are named in their own language');
+}
+/* ---------- right to left (RTL-AUDIT, wave 3): values isolated, never in left-to-right text or stored text ---------- */
+{
+  const x = load([]).PCV.ui, FSI = '\u2068', PDI = '\u2069', BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+  x.messages.en['r.a'] = { msg: 'Call {phone} or open {file} ({n} pages, {d, date}, {count, plural, one {# file} other {# files}})', note: 'test' };
+  x.messages.ar = { 'r.a': { msg: 'اتصل {phone} أو افتح {file} ({n} صفحات، {d, date}، {count, plural, one {# ملف} other {# ملفات}})' } };
+  const p = { phone: '+44 20 7946 0958', file: 'resume.pdf', n: 3, d: new Date(2026, 0, 2), count: 5 };
+  const runs = (v) => [...v.matchAll(/\u2068([^\u2068\u2069]*)\u2069/g)].map((m) => m[1]);
+  for (const lang of ['ar-XB', 'ar']) {
+    x.setLang(lang);
+    const v = x.t('r.a', p), r = runs(v);
+    // (each value isolated: the phone number and the file name as they are, the numbers and the date in the language's digits)
+    check(x.dir === 'rtl' && r.length === 5 && r[0] === p.phone && r[1] === p.file && !/[^\u2068\u2069]\+44|0958[^\u2069]/.test(v),
+      `${lang}: every value in a message is isolated (FSI … PDI), so a phone number or a file name keeps its order in right-to-left text: ${JSON.stringify(v)}`);
+    // (outside the isolates: only the message's own words; nothing of a value left un-isolated)
+    const rest = v.replace(/\u2068[^\u2068\u2069]*\u2069/g, '');
+    check(!rest.includes('+44') && !rest.includes('resume.pdf'), `${lang}: no value outside its isolate: ${JSON.stringify(rest)}`);
+    const n = x.note('r.a', p);
+    check(!BIDI.test(n.message) && !BIDI.test(x.en('r.a', p)) && !BIDI.test(x.tIn('ar', 'r.a', p)) && BIDI.test(x.text(n)), `${lang}: a note's English message, en() and stored text (tIn) carry no isolates; text() on screen does`);
+    check(x.dirOfNote(n) === 'rtl' && x.dirOfNote({ message: 'raw text' }) === 'auto' && x.dirOfNote('raw') === 'auto', `${lang}: a catalog warning is shown in the interface's direction (rtl, not dir=auto, even when it starts with Latin letters); other text in its own`);
+    const k = x.parts('r.a', Object.assign({}, p, { file: { nodeType: 1, tag: 'node' } }));
+    check(k.some((y) => y && y.tag === 'node') && !k.some((y) => typeof y === 'string' && /\u2068\u0000/.test(y)), `${lang}: parts() keeps a node parameter as the caller's node (no isolate around its marker)`);
+  }
+  // left to right: byte for byte as before, no isolates (English, the pseudo-locale en-XA, every left-to-right catalog)
+  const leaks = [];
+  for (const lang of ['en', 'en-XA', ...Object.keys(x.messages).filter((l) => !['en', 'ar', 'xx'].includes(l) && x.dirOf(l) === 'ltr')]) {
+    x.setLang(lang);
+    for (const kk of keys.concat(['r.a'])) {
+      const sg = x.signature(en[kk] ? en[kk].msg : x.messages.en[kk].msg), q = {};
+      for (const [a, ty] of Object.entries(sg)) q[a] = ty === 'plural' || ty === 'number' ? 2 : ty === 'date' || ty === 'time' ? new Date(2026, 0, 2) : ty === 'select' ? 'other' : 'v';
+      if (BIDI.test(x.t(kk, q))) leaks.push(`${lang} ${kk}`);
+    }
+  }
+  check(!leaks.length, 'left-to-right interfaces get no bidi isolates (English, en-XA and the left-to-right catalogs)' + (leaks.length ? ': ' + leaks.slice(0, 8).join(', ') : ''));
+  // the catalogs: no bidi control characters in any message (values are isolated by the formatter, in the DOM by <bdi>);
+  // an arrow that points the way of reading: → in a left-to-right catalog is ← in a right-to-left one
+  const ctl = [], arrows = [];
+  for (const [lang, cat] of Object.entries(load([]).PCV.ui.messages)) for (const [kk, e] of Object.entries(cat)) {
+    const m = typeof e === 'string' ? e : e && e.msg;
+    if (BIDI.test(m || '')) ctl.push(`${lang} ${kk}`);
+    if (x.dirOf(lang) === 'rtl' && /[→⇒⟶]/.test(m || '')) arrows.push(`${lang} ${kk}`);
+  }
+  check(!ctl.length, 'no catalog message carries bidi control characters (LRM, RLM, embeddings, isolates)' + (ctl.length ? ': ' + ctl.slice(0, 10).join(', ') : ''));
+  check(!arrows.length, 'right-to-left catalogs write a step arrow as ← (→ points backwards in right-to-left text)' + (arrows.length ? ': ' + arrows.slice(0, 10).join(', ') : ''));
+  // the code, the zoomed preview and the Export panel's extensions (css/app.css): code reads left to right line by
+  // line (never unicode-bidi:plaintext, which turns a line that starts with an Arabic value around); the PDF view
+  // scrolls left to right (a zoomed page can be panned to both edges); an extension's gap follows the panel's direction
+  const css = read('css/app.css').replace(/\/\*[\s\S]*?\*\//g, ''), rule = (sel) => [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[1].split(',').some((x) => x.trim() === sel)).map((m) => m[2]).join(';');
+  const code = ['#format-code', '#json-edit'].map((sel) => [sel, rule(sel)]);
+  check(code.every(([, r]) => /direction:ltr/.test(r)) && /#format-code\{[^}]*direction:ltr;unicode-bidi:isolate/.test(css) && /#json-edit\{width[^}]*direction:ltr;unicode-bidi:isolate/.test(css) && !/#format-code\{[^}]*plaintext/.test(css),
+    'css: the formats’ code and the Source dialog are left to right, isolated, never plaintext');
+  check(/direction:ltr/.test(rule('.pdf-view')) && !/direction/.test(rule('.pkg-ext')), 'css: the preview scrolls left to right in every interface; the Export panel’s extension keeps the panel’s direction (its <bdi dir=ltr> holds the text)');
 }
 {
   // every English message renders in both pseudo-locales without a Latin letter of its own

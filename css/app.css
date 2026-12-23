@@ -13,7 +13,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 .bar .btn{min-height:44px}
 .switcher{min-width:0;flex:0 1 auto}
 #switcher-btn{max-width:100%;min-width:0;font-weight:600}
-.switcher-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;unicode-bidi:plaintext}
+.switcher-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.switcher-title[translate=no],.editing-title>.editing-name[translate=no]{unicode-bidi:plaintext} /* (a CV's own title in its own direction; the master's name is the interface's) */
 .switcher .menu-list{inset-inline-end:auto;inset-inline-start:0}
 .badge{background:var(--accent);color:var(--on-accent);border-radius:99px;font-size:12px;padding:0 7px;font-weight:600;line-height:1.6}
 .badge[hidden]{display:none}
@@ -22,7 +23,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .editing-bar{display:flex;align-items:center;gap:10px;padding:4px 18px;min-height:40px;background:var(--accent-2);border-bottom:1px solid var(--line);font-size:13.5px}
 .editing-title{font-weight:600;display:flex;white-space:nowrap;min-width:0}
 .editing-title>span{white-space:pre}
-.editing-title>.editing-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;unicode-bidi:plaintext}
+.editing-title>.editing-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .editing-bar .btn{min-height:32px}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);padding:7px 13px;border-radius:8px;cursor:pointer;white-space:nowrap}
 .btn:hover{border-color:var(--line-2)}
@@ -52,7 +53,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 .export-panel[hidden]{display:none}
 .export-head{display:flex;align-items:center;gap:8px;padding-block:2px;padding-inline:8px 0}
 .export-head h2{flex:1;min-width:0;margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
-.export-cv{font-weight:400;color:var(--muted);unicode-bidi:plaintext}
+.export-cv{font-weight:400;color:var(--muted)}
+.export-cv:dir(ltr){unicode-bidi:plaintext} /* (as before; in a right-to-left interface the message keeps its direction and the title is isolated) */
 .export-panel .icon.export-close{width:44px;height:44px;font-size:15px}
 .export-group{margin:10px 8px 2px;font-size:12.5px;font-weight:600;color:var(--muted)}
 .export-docs{background:var(--accent-2);border-radius:10px;padding:2px 2px 0;margin-top:4px}
@@ -64,7 +66,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .export-docs .pkg+.pkg{border-top-color:color-mix(in srgb,var(--accent) 18%,transparent)}
 .pkg-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .pkg-name{font-size:14px;font-weight:600}
-.pkg-ext{margin-inline-start:6px;font-weight:400;color:var(--muted);font-size:12.5px;direction:ltr;unicode-bidi:isolate}
+.pkg-ext{margin-inline-start:6px;font-weight:400;color:var(--muted);font-size:12.5px;unicode-bidi:isolate} /* (in the panel's direction, so the gap is on the name's side; the extension itself is a <bdi dir=ltr>) */
 .pkg-detail{font-size:12.5px;color:var(--muted);line-height:1.35}
 .pkg-actions{display:flex;gap:6px;flex:none}
 .pkg-actions .btn{min-height:44px;padding-inline:12px}
@@ -115,7 +117,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(360px,520px) 1fr;min-heigh
 #tab-preview{display:flex;flex-direction:column;overflow:hidden}
 #tab-preview[hidden]{display:none}
 /* the Preview (js/preview.js): PDF.js pages on canvases; white sheets in any theme */
-.pdf-view{flex:1;min-height:0;position:relative;background:#525659;overflow:auto;overscroll-behavior:contain}
+.pdf-view{flex:1;min-height:0;position:relative;background:#525659;overflow:auto;overscroll-behavior:contain;direction:ltr} /* (only pages, no text: scrolled left to right in every language, so a zoomed page can be panned to each edge) */
 .pdf-canvas-view{touch-action:pan-x pan-y}
 .pdf-pages{transform-origin:0 0;padding:16px 0;display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;box-sizing:border-box}
 .pdf-page{flex:none;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3),0 6px 20px rgba(0,0,0,.2)}
@@ -126,7 +128,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(360px,520px) 1fr;min-heigh
 .status{margin:0;padding:6px 14px;color:var(--muted);font-size:12.5px;background:var(--panel);border-bottom:1px solid var(--line)}
 .format-bar{display:flex;gap:8px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 .format-bar select{flex:1;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--field)}
-#format-code{margin:0;padding:14px 18px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;unicode-bidi:plaintext}
+#format-code{margin:0;padding:14px 18px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;direction:ltr;unicode-bidi:isolate} /* (code: left to right, line by line, whatever the values' script; never plaintext) */
 .notes{margin:0;padding-block:8px;padding-inline:32px 14px;background:var(--note-bg);color:var(--note-ink);font-size:13px}
 .notes:empty{display:none}
 .warnings{background:var(--note-bg);color:var(--note-ink);font-size:13px;padding:6px 14px;border-bottom:1px solid var(--note-rule)}
@@ -149,6 +151,7 @@ details.group>*:not(summary){padding:0 14px 12px}
 .field small{color:var(--muted);font-size:11.5px;line-height:1.35}
 .field input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),.field select,.field textarea,#json-edit{border:1px solid var(--line);border-radius:7px;padding:6px 8px;background:var(--field);width:100%;unicode-bidi:plaintext}
 .field textarea{resize:vertical}
+.field input[dir=ltr]:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]){unicode-bidi:isolate} /* (phones, addresses, dates, codes: left to right whatever they start with) */
 .field input:focus,.field select:focus,.field textarea:focus,#json-edit:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
 .field.check label{display:flex;align-items:center;gap:6px;color:var(--ink);font-weight:400;font-size:13.5px}
 /* a check field's label row is on the controls' line (vertically centred on a text field's box) */
@@ -177,7 +180,7 @@ details.item>.grid{padding:4px 10px 12px}
 @media (max-width:600px){.photo input[type=url]{flex-basis:100%;order:-1}}
 .photo-prev{width:40px;height:40px;object-fit:cover;border-radius:6px;background:var(--bg)}
 .photo-prev:not([src]){visibility:hidden}
-#json-edit{width:100%;height:min(60vh,640px);font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
+#json-edit{width:100%;height:min(60vh,640px);font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;direction:ltr;unicode-bidi:isolate}
 /* the Source dialog: the text area gives way so its buttons stay on screen (a phone, a long hint and an error line) */
 #json-dialog[open]{display:flex;flex-direction:column;max-height:calc(100dvh - 24px)}
 #json-dialog form{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
@@ -239,9 +242,8 @@ details.item>.grid{padding:4px 10px 12px}
 fieldset.splits{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;min-width:0}
 fieldset.splits legend{font-size:12.5px;color:var(--muted);font-weight:600;padding:0;margin-bottom:2px}
 .field .split-opt{display:flex;align-items:center;gap:8px;min-height:44px;font-size:13.5px;font-weight:400;color:var(--ink);cursor:pointer}
-.split-opt>span{unicode-bidi:plaintext}
 .split-opt input{width:18px;height:18px;margin:0;flex:none}
-.name-result,.printed-as{margin:4px 0 0;font-size:12.5px;color:var(--ink);unicode-bidi:plaintext}
+.name-result,.printed-as{margin:4px 0 0;font-size:12.5px;color:var(--ink)} /* (the interface's words in its direction; the names and the address in <bdi>) */
 .printed-as{grid-column:1/-1}
 .splits .btn{align-self:flex-start;margin-top:4px}
 .field small.used-by,.parts>small.used-by{color:var(--muted);font-style:italic}
@@ -349,6 +351,9 @@ dialog.ask a{color:var(--accent)}
 .stale dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0 0 6px}
 .stale dt{font-weight:600;color:var(--muted)}
 .stale dd{margin:0;white-space:pre-wrap;unicode-bidi:plaintext;overflow-wrap:anywhere}
+/* the person's text in its own direction, but flush with the interface's start in a right-to-left interface (an entry's
+   name, the review box's values; text-align:start would follow the text's own direction) */
+details.item>summary:dir(rtl)>.item-title,.stale dl:dir(rtl)>dd{text-align:-webkit-match-parent;text-align:match-parent}
 .stale .btn{min-height:44px}
 .pending{display:inline-flex;align-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--ink);border:1px dashed var(--accent);border-radius:99px;padding-block:0;padding-inline:10px 4px;white-space:nowrap}
 .pending .linkbtn{margin-block:-14px}
@@ -430,11 +435,13 @@ li.bullet>.field-notes{order:4;flex-basis:100%}
    the browser has it); Korean: break between words (eojeol); CJK never in a synthetic italic. German, French, Spanish, Italian, Portuguese, Dutch: hyphenate long
    words in running text only (never names, code, links, buttons, labels, headings or the person's text), and break
    anywhere only where a word still does not fit. CJK text in the system's own fonts (no web font for the interface).
-   (The ◇ notes and untranslated fields are italic, except in a CJK interface: CJK fonts have no italic.) */
+   (The ◇ notes and untranslated fields are italic, except in a CJK or right-to-left interface: CJK, Arabic and Hebrew
+   fonts have no italic.) Arabic: the system's Arabic fonts after the web font's Latin. */
 h1,h2,h3,dialog h2,.parts-title{text-wrap:balance}
 p,small,li,dd,.hint{text-wrap:pretty}
-:is(:lang(ja),:lang(ko),:lang(zh)) :is(.field small.used-by,.parts>small.used-by,.field small.unused,.field.untranslated input,.field.untranslated textarea,li.bullet.untranslated input){font-style:normal}
+:is(:lang(ja),:lang(ko),:lang(zh),:lang(ar),:lang(fa),:lang(he),:lang(ur)) :is(.field small.used-by,.parts>small.used-by,.field small.unused,.field.untranslated input,.field.untranslated textarea,li.bullet.untranslated input){font-style:normal}
 :lang(ja){--ui:"PCV Sans","Source Sans 3","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic",Meiryo,"Noto Sans CJK JP","Noto Sans JP",-apple-system,"Segoe UI",system-ui,sans-serif;line-break:strict;word-break:auto-phrase}
+:lang(ar){--ui:"PCV Sans","Source Sans 3","Segoe UI","Geeza Pro","Noto Sans Arabic","Noto Naskh Arabic",-apple-system,system-ui,"Noto Sans",sans-serif}
 :lang(ko){--ui:"PCV Sans","Source Sans 3","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",-apple-system,"Segoe UI",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 :is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)){overflow-wrap:anywhere;hyphenate-limit-chars:10 5 5}
 :is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)) :where(p,small,li,dd,.hint){hyphens:auto;-webkit-hyphens:auto}

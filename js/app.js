@@ -34,7 +34,7 @@
   const formatLabel = (id) => (id === 'hresume' ? t('format.hresume') : PCV.formats[id].label);
   /** The status above the Preview (a message key: shown again when the UI language changes). */
   let statusMsg = null;
-  const setStatus = (key, params) => { statusMsg = key ? [key, params] : null; $('#pdf-status').textContent = key ? t(key, params) : ''; };
+  const setStatus = (key, params) => { statusMsg = key ? [key, params] : null; $('#pdf-status').replaceChildren(...ui.dom(key ? t(key, params) : '')); };
   /** Open notices that draw their text again when the UI language changes. */
   const redraw = {};
   /** Nothing to lose: no CVs and an empty master. */
@@ -100,7 +100,7 @@
     const go = (path) => { showPane('edit'); PCV.editor.reveal(path); };
     el.append(h('details', { open: warningsOpen, ontoggle: (e) => { warningsOpen = e.target.open; } },
       h('summary', null, t('warnings.summary', { count: w.length })),
-      h('ul', null, w.map((x) => h('li', null, h('b', null, t('warnings.item', { source: x.source })), h('span', { dir: 'auto' }, ui.text(x)),
+      h('ul', null, w.map((x) => h('li', null, h('b', null, t('warnings.item', { source: x.source })), h('span', { dir: ui.dirOfNote(x) }, ui.text(x)),
         x.path && PCV.editor.hasField(x.path) ? [' ', h('button', { type: 'button', class: 'link go-field', 'data-path': x.path, onclick: () => go(x.path) }, t('warnings.goToField'))] : null)))));
   }
 
@@ -131,7 +131,7 @@
     if (!hit) { el.textContent = ''; el.dataset.state = 'none'; return; }
     const r = hit[1];
     el.dataset.state = r.ok ? 'ok' : 'bad';
-    el.textContent = r.ok ? t('formats.valid', { validator: validatorName(r) }) : t('formats.invalid', { validator: validatorName(r) });
+    el.replaceChildren(...ui.dom(r.ok ? t('formats.valid', { validator: validatorName(r) }) : t('formats.invalid', { validator: validatorName(r) })));
     el.title = r.ok ? '' : r.errors.join('\n');
     if (!r.ok) $('#format-notes').append(...r.errors.map((e) => h('li', { class: 'invalid' }, e)));
   }
@@ -335,7 +335,7 @@
     const cv = activeRecord(), title = cv ? cv.title : t('cv.master');
     const bar = $('#editing-title'), text = t('bar.editing', { title });
     // live region: announced when the CV changes. Only the title may be cut short (ellipsis), never “Editing:”.
-    if (bar.textContent !== text) bar.replaceChildren(...ui.parts('bar.editing', { title: h('span', { class: 'editing-name', translate: cv ? 'no' : null }, title) }).map((x) => (typeof x === 'string' ? h('span', null, x) : x)));
+    if (bar.textContent !== ui.plain(text)) bar.replaceChildren(...ui.parts('bar.editing', { title: h('span', { class: 'editing-name', translate: cv ? 'no' : null }, title) }).map((x) => (typeof x === 'string' ? h('span', null, x) : x)));
     $('#open-settings').hidden = !cv;
     labelPreview(title);
     $('#switcher-title').textContent = title;
@@ -491,7 +491,7 @@
     if (web) fitPage();
     const ws = f.warnings ? f.warnings(model) : [];
     $('#format-notes').innerHTML = '';
-    $('#format-notes').append(...ws.map((w) => h('li', { dir: 'auto' }, ui.text(w))));
+    $('#format-notes').append(...ws.map((w) => h('li', { dir: ui.dirOfNote(w) }, ui.text(w)))); // (a catalog message in the interface's direction, even when it starts with a name in Latin letters)
     showValidity(activeFormat, text);
   }
   document.querySelectorAll('[data-tab]').forEach((btn) => btn.addEventListener('click', () => {
@@ -643,7 +643,7 @@
     const row = (p) => {
       const mode = shareMode(p), did = 'export-d-' + p.id;
       return h('li', { class: 'pkg', 'data-pkg': p.id },
-        h('div', { class: 'pkg-text' }, h('span', { class: 'pkg-name' }, p.data && p.id !== 'hresume' ? h('span', { translate: 'no' }, p.name) : p.name, h('span', { class: 'pkg-ext', translate: 'no' }, p.ext)), detail[p.id] ? h('span', { class: 'pkg-detail', id: did }, detail[p.id]) : h('span', { class: 'pkg-detail', id: did, translate: 'no' }, PCV.formats[p.id].filename)),
+        h('div', { class: 'pkg-text' }, h('span', { class: 'pkg-name' }, p.data && p.id !== 'hresume' ? h('span', { translate: 'no' }, p.name) : p.name, h('span', { class: 'pkg-ext', translate: 'no' }, h('bdi', { dir: 'ltr' }, p.ext))), detail[p.id] ? h('span', { class: 'pkg-detail', id: did }, detail[p.id]) : h('span', { class: 'pkg-detail', id: did, translate: 'no' }, PCV.formats[p.id].filename)),
         h('div', { class: 'pkg-actions' },
           mode ? h('button', { type: 'button', class: 'btn ghost pkg-share', 'data-key': 'share-' + p.id, id: 'export-share-' + p.id, 'aria-label': t(mode === 'file' ? 'export.shareLabel' : 'export.shareTextLabel', { name: p.name }), 'aria-describedby': did, onclick: () => { closeExport(true); deliver(p.id, 'share'); } }, t(mode === 'file' ? 'export.share' : 'export.shareText')) : null,
           h('button', { type: 'button', class: 'btn pkg-download', 'data-key': 'download-' + p.id, id: 'export-' + p.id, 'aria-label': t('export.downloadLabel', { name: p.name }), 'aria-describedby': did, onclick: () => { closeExport(true); deliver(p.id, 'download'); } }, t('export.download'))));
@@ -732,7 +732,7 @@
     const ta = h('textarea', { id: 'json-edit', spellcheck: 'false', translate: 'no', 'aria-label': t('source.label') });
     ta.value = C.backup(doc);
     const st = h('span', { id: 'json-status', role: 'status' });
-    const say = (text, ok) => { st.textContent = text; st.className = ok ? 'ok' : 'bad'; };
+    const say = (text, ok) => { st.replaceChildren(...ui.dom(text)); st.className = ok ? 'ok' : 'bad'; };
     /** The doc the text describes, or a reason it cannot be applied. */
     const parse = () => {
       let j;
@@ -1107,7 +1107,7 @@
     const mark = (on) => (on ? { 'aria-current': 'true' } : {});
     const r = await ask({ id: 'ui-language', title: t('lang.title'), text: t('lang.text'), list: true,
       buttons: [['auto', t('lang.auto'), stored ? '' : 'current', mark(!stored && !ui.isPseudo(ui.lang))],
-        ...langs.map((l) => [l.tag, l.name, l.tag === ui.lang && (stored || ui.isPseudo(l.tag)) ? 'current' : '', Object.assign({ lang: l.tag, dir: l.dir, translate: 'no' }, mark(l.tag === ui.lang && (stored || ui.isPseudo(l.tag))))])] });
+        ...langs.map((l) => [l.tag, h('bdi', { dir: l.dir }, l.name), l.tag === ui.lang && (stored || ui.isPseudo(l.tag)) ? 'current' : '', Object.assign({ lang: l.tag, translate: 'no' }, mark(l.tag === ui.lang && (stored || ui.isPseudo(l.tag))))])] });
     if (!r) return;
     if (r.value === 'auto') ui.setLang(null, { store: true, force: true });
     else ui.setLang(r.value, { store: !ui.isPseudo(r.value), force: true });

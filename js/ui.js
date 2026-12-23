@@ -29,7 +29,11 @@
  *   en-XA  every message accented, about 35% longer (doubled vowels) and bracketed ⟦…⟧, so untranslated text, cut-off text
  *          and concatenated fragments show at a glance;
  *   ar-XB  every message right to left (bracketed, in a right-to-left override) with the page's direction rtl, so the
- *          mirrored layout can be checked before a real right-to-left catalog exists. */
+ *          mirrored layout can be checked before a real right-to-left catalog exists. The override hides bidi faults
+ *          from the eye, so tests/layout-scan.mjs (opts.only 'rtl', on every screen of the e2e group i18n) reads them:
+ *          a value outside its isolate, a message under dir="auto" or plaintext, code not left to right …
+ * Right to left: in an rtl language every value put into a message is isolated (FSI … PDI; PCV.ui.dom and the editor's
+ * h() make them <bdi> elements); left-to-right languages get no isolates (English unchanged). */
 (function () {
   'use strict';
   const PCV = (window.PCV = window.PCV || {});
@@ -205,11 +209,18 @@
   }
   /** Text of parsed nodes: numbers and dates in `l`, plural categories of `cl` (the message's own language). */
   const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+  /** In a right-to-left language each value put into a message is isolated (FSI … PDI: its own direction, so a phone
+   *  number, a file name or an English name keeps its order and does not reorder the words around it). DOM code turns
+   *  the isolates into <bdi> elements (PCV.ui.dom); in plain text (a title, an aria-label, confirm()) they stay as they
+   *  are. Never in a left-to-right language (English is byte for byte as before), never in stored text (tIn) or the
+   *  English messages of notes and errors (en). Not the markers of DOM nodes (parts): those nodes are the caller's. */
+  const FSI = '\u2068', PDI = '\u2069';
+  const iso = (l, v) => (v === '' || dirOf(l) !== 'rtl' || /^\u0000\d+\u0000$/.test(v) ? v : FSI + v + PDI);
   function render(ns, p, l, cl, pound) {
     let out = '';
     for (const n of ns) {
       if (typeof n === 'string') { out += n; continue; }
-      if (n.pound) { out += pound == null ? '#' : fmtNumber(l, pound); continue; } // (# without a number: as written)
+      if (n.pound) { out += pound == null ? '#' : iso(l, fmtNumber(l, pound)); continue; } // (# without a number: as written)
       let v = Object.prototype.hasOwnProperty.call(p, n.arg) ? p[n.arg] : undefined;
       if (typeof v === 'function') v = v(intlLang(l)); // a parameter in the message's language (e.g. a country's name)
       if (n.type === 'plural' || n.type === 'selectordinal') {
@@ -218,10 +229,10 @@
         const opt = (ok && (own(n.options, '=' + x) || own(n.options, pluralCat(cl, x, n.type === 'selectordinal')))) || n.options.other;
         out += render(opt, p, l, cl, ok ? x : null);
       } else if (n.type === 'select') out += render(own(n.options, String(v)) || n.options.other, p, l, cl, pound);
-      else if (n.type === 'number') out += Number.isFinite(Number(v)) && v !== '' && v != null ? fmtNumber(l, Number(v)) : '{' + n.arg + '}';
-      else if (n.type === 'date' || n.type === 'time') out += fmtDate(l, v, n.type, n.style);
+      else if (n.type === 'number') out += Number.isFinite(Number(v)) && v !== '' && v != null ? iso(l, fmtNumber(l, Number(v))) : '{' + n.arg + '}';
+      else if (n.type === 'date' || n.type === 'time') out += iso(l, fmtDate(l, v, n.type, n.style));
       else if (v == null) out += '{' + n.arg + '}';
-      else out += typeof v === 'number' ? fmtNumber(l, v) : String(v);
+      else out += iso(l, typeof v === 'number' ? fmtNumber(l, v) : String(v));
     }
     return out;
   }
@@ -300,6 +311,26 @@
     return t(key, q).split(/(\u0000\d+\u0000)/).filter(Boolean).map((x) => nodes.get(x) || x);
   }
 
+  /** Text with isolated values (render) as a list of strings and <bdi data-param> elements, for the DOM (nested
+   *  isolates nest). Text without them comes back as it is: [text]. */
+  function dom(text) {
+    const s = String(text);
+    if (s.indexOf(FSI) < 0) return s ? [s] : [];
+    const top = [], open = []; // (the <bdi> elements still open, innermost last)
+    let buf = '';
+    const put = (x) => { if (open.length) open[open.length - 1].append(x); else top.push(x); };
+    const flush = () => { if (buf) put(buf); buf = ''; };
+    for (const c of s) {
+      if (c === FSI) { flush(); const b = document.createElement('bdi'); b.setAttribute('data-param', ''); put(b); open.push(b); }
+      else if (c === PDI && open.length) { flush(); open.pop(); }
+      else buf += c;
+    }
+    flush();
+    return top;
+  }
+  /** Text without the isolates of its values (to compare with an element's textContent built by dom()). */
+  const plain = (text) => String(text).replace(/[\u2068\u2069]/g, '');
+
   /** A warning or notice: English `message` (agents, files), localized on screen by text(). `extra`: e.g. { path }. */
   function note(key, p, extra) {
     const n = Object.assign({ message: en(key, p), key, params: p || undefined }, extra || {});
@@ -354,7 +385,9 @@
     messages, PSEUDO: Object.keys(PSEUDO), SOURCE, STORE, load,
     /** A subset of a language's messages (tools/build-site.mjs): kept unless the full catalog is already here. */
     partial: (l, msgs) => { if (!messages[l]) { messages[l] = msgs; partial.add(l); } },
-    t, tIn, en, has, parts, note, text, error, errorText, apply, setLang,
+    t, tIn, en, has, parts, note, text, error, errorText, apply, setLang, dom, plain,
+    /** The direction for a warning's or notice's text: the interface's for a catalog message, else its own ('auto'). */
+    dirOfNote: (w) => (w && typeof w === 'object' && w.key && has(w.key) ? dirOf(current()) : 'auto'),
     get lang() { return current(); },
     get dir() { return dirOf(current()); },
     /** Where the language came from: 'url', 'stored', 'page', 'browser' or 'default'. */

@@ -191,7 +191,9 @@ export function headTags(s, page, { origin, ogImageUrl, ogImageAlt = (page !== '
 const fill = (t, vars = {}) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
 // (short inline code is never split; a run of CJK in a page of another language is kept on one line, as one name)
 const CJK_RUN = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]{2,12}/g;
-const inline = (t, vars, lang) => esc(fill(t, vars)).replace(CJK_LANGS[lang] ? /(?!)/ : CJK_RUN, (m) => `<span class="nobr">${m}</span>`).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, (m, c) => (c.length <= 24 ? `<code class="nobr">${c}</code>` : `<code>${c}</code>`)).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, href) => `<a href="${localHref(lang, href)}">${text}</a>`);
+/** dir="ltr" for code (and the extracted text) on a right-to-left page: code reads left to right (nothing on a left-to-right one). */
+const ltrIn = (lang) => (uiFor(DEFAULT_LANG).dirOf(lang) === 'rtl' ? ' dir="ltr"' : '');
+const inline = (t, vars, lang) => esc(fill(t, vars)).replace(CJK_LANGS[lang] ? /(?!)/ : CJK_RUN, (m) => `<span class="nobr">${m}</span>`).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, (m, c) => (c.length <= 24 ? `<code${ltrIn(lang)} class="nobr">${c}</code>` : `<code${ltrIn(lang)}>${c}</code>`)).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, href) => `<a href="${localHref(lang, href)}">${text}</a>`);
 const mdInline = (t, vars, origin, lang) => fill(t, vars).replace(/\]\((\/[^)\s]*)\)/g, (m, p) => `](${origin}${localHref(lang, p)})`);
 /** A site link (`/proof/`, `/`, `/privacy/#x`) as a page in `lang` links it: that language's version of the page where it
  *  exists (the app: its entry page in that language), else the link as written (files, pages in one language). */
@@ -216,7 +218,7 @@ const numbered = (t) => t.split('\n').map((l) => `<span>${esc(l)}</span>`).join(
 
 function figureHtml(s, p, id, proof, { eager = false, small = false } = {}) {
   const f = p.figures[id], L = p.labels, img = proof.images[id];
-  const pre = (tid, label) => `<pre class="extract" tabindex="0" aria-label="${esc(label + ': ' + f.caption)}"><code>${numbered(proof.text(tid))}</code></pre>`;
+  const pre = (tid, label) => `<pre class="extract"${ltrIn(s.lang)} tabindex="0" aria-label="${esc(label + ': ' + f.caption)}"><code>${numbered(proof.text(tid))}</code></pre>`;
   if (!img) return `<figure class="proof doc" id="${id}">\n<figcaption>${esc(f.caption)}</figcaption>\n<p class="label">${esc(L.docx)}</p>\n${pre(id, L.docx)}\n</figure>`;
   const image = `<img src="/proof/${id}.webp" width="${img.width}" height="${img.height}" alt="${esc(f.alt)}"${eager ? '' : ' loading="lazy"'} decoding="async">`;
   const raw = existsSync(join(root, PROOF_DIR, id + '.raw.txt')) ? `\n<details><summary>${esc(L.raw)}</summary>\n${pre(id + '.raw', L.raw)}\n</details>` : '';

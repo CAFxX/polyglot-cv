@@ -1133,7 +1133,7 @@ test('form: family-name radios; a stale stored split shows as custom', () => {
   const radios = () => [...root.querySelectorAll('input[type=radio][name="split-name"]')];
   const label = (r) => r.closest('label').textContent.replace(/\s+/g, ' ').trim();
   eq(radios().map(label), ['Family: 佐藤 · Given: 花子', 'Family: 花子 · Given: 佐藤', 'No family name'], 'every split + none');
-  assert(root.querySelector('.splits bdi') && root.querySelector('.splits label[dir="auto"]'), 'bidi-safe');
+  assert(root.querySelector('.splits bdi') && !root.querySelector('.splits label[dir], .name-result[dir]'), 'bidi-safe: the names in <bdi>, the labels in the interface\'s direction');
   const r = radios()[0]; r.checked = true; r.dispatchEvent(new Event('change'));
   const m = C.materialize(doc, null).basics;
   eq([m.familyName, m.givenName], ['佐藤', '花子'], 'stores those parts');

@@ -33,6 +33,7 @@
     for (const c of kids.flat(Infinity)) {
       if (c == null || typeof c === 'boolean') continue;
       if (c.nodeType) el.append(c);
+      else if (typeof c === 'string' && c.includes('\u2068') && !/^(OPTION|TEXTAREA|TITLE|STYLE|SCRIPT)$/.test(el.tagName)) el.append(...ui.dom(c)); // (a message's values isolated in a right-to-left interface: <bdi>)
       else if (typeof c === 'string' || typeof c === 'number') el.append(document.createTextNode(String(c)));
       else console.error('PCV.editor: not a node or text, skipped:', c);
     }
@@ -336,18 +337,18 @@
       case 'select':
         el = h('select', { id, onchange: (e) => b.set(e.target.value) }, fd.options.map(([v, lab]) => h('option', { value: v }, lab))); el.value = val == null ? '' : String(val); break;
       case 'number':
-        el = h('input', { id, type: 'number', min: 0, step: 'any', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value === '' ? '' : Number(e.target.value)) }); el.value = val == null ? '' : val; break;
+        el = h('input', { id, type: 'number', dir: 'ltr', min: 0, step: 'any', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value === '' ? '' : Number(e.target.value)) }); el.value = val == null ? '' : val; break;
       case 'country':
         el = h('select', { id, 'data-l10n': 'intl', onchange: (e) => b.set(e.target.value) }, h('option', { value: '' }, t('field.none')), regions(ctx.lang).map(([c, n]) => h('option', { value: c }, `${n} (${c})`)));
         el.value = (val || '').toUpperCase(); break;
       case 'date':
-        el = h('input', { id, type: 'text', inputmode: 'numeric', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value.trim()),
+        el = h('input', { id, type: 'text', dir: 'ltr', inputmode: 'numeric', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value.trim()),
           onblur: (e) => { const n = U.normDate(e.target.value); if (n !== e.target.value) { e.target.value = n; b.set(n); } } });
         el.value = val || ''; break;
       case 'tel':
         el = phoneControl(b, id, extra && extra.prefill, fd.placeholder); break;
       default:
-        el = h('input', { id, type: fd.type === 'url' ? 'text' : fd.type === 'email' ? 'email' : 'text', inputmode: fd.type === 'url' ? 'url' : null, dir: fd.type === 'text' ? 'auto' : null,
+        el = h('input', { id, type: fd.type === 'url' ? 'text' : fd.type === 'email' ? 'email' : 'text', inputmode: fd.type === 'url' ? 'url' : null, dir: fd.type === 'url' || fd.type === 'email' ? 'ltr' : fd.type === 'text' ? 'auto' : null, // (addresses and dates left to right in every interface)
           autocomplete: 'off', placeholder: fd.placeholder, oninput: (e) => b.set(e.target.value) });
         el.value = val || '';
     }
@@ -403,7 +404,7 @@
   function photoControl(b, id, placeholder) {
     const val = b.get();
     const prev = h('img', { class: 'photo-prev', alt: '' });
-    const url = h('input', { id, type: 'url', placeholder, oninput: (e) => { b.set(e.target.value.trim()); prev.src = e.target.value; } });
+    const url = h('input', { id, type: 'url', dir: 'ltr', placeholder, oninput: (e) => { b.set(e.target.value.trim()); prev.src = e.target.value; } });
     url.value = val && !val.startsWith('data:') ? val : '';
     if (val) prev.src = val;
     const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (e) => {
@@ -488,7 +489,7 @@
           else if (/^\d+$/.test(v)) setNameChoice(name, splits[Number(v)]);
           draw(true);
         };
-        const opt = (value, checked, kids) => h('label', { class: 'split-opt', dir: 'auto' },
+        const opt = (value, checked, kids) => h('label', { class: 'split-opt' }, // (the interface's direction: the names in it are <bdi>)
           h('input', { type: 'radio', name: 'split-name', value, checked, onchange: (e) => { if (e.target.checked) pick(value); } }), h('span', null, kids));
         const same = (s) => choice.kind === 'split' && s.side === choice.split.side && s.family === choice.split.family && s.given === choice.split.given;
         const opts = splits.map((s, i) => opt(String(i), same(s), familyGiven(s.family, s.given)));
@@ -501,7 +502,7 @@
         const hasStored = choice.kind !== 'unset' || choice.stale;
         const tp = hintOf(fd) ? tip(hintOf(fd), 'h-f-basics-nameParts', fd.label) : null;
         const fs = h('fieldset', { class: 'splits' }, h('legend', null, withTip(h('span', null, t('name.legend')), tp, () => true)), opts,
-          h('p', { class: 'name-result', dir: 'auto', 'aria-live': 'polite' }, result),
+          h('p', { class: 'name-result', 'aria-live': 'polite' }, result),
           hasStored ? h('button', { type: 'button', class: 'btn small ghost', onclick: () => { setNameChoice(name, null); draw(false); box.querySelector('input') && box.querySelector('input').focus(); } }, t('name.clear')) : null);
         if (tp) describe(fs, tp.box.id, true);
         add(box, fs, tp ? tp.box : null, h('div', { class: 'field-notes', id: 'n-f-basics-nameParts' }));
@@ -533,14 +534,14 @@
     const name = (tag) => { const n = localeName(tag); return n ? t('locale.nameCode', { name: n, code: tag }) : tag; };
     const show = (tag) => {
       const intl = !!tag && PCV.i18n.hasBuiltIn(tag); // (just the language's name, from Intl in the UI language)
-      info.textContent = tag ? (intl ? name(tag) : t('locale.noHeadings', { name: name(tag) })) : '';
+      info.replaceChildren(...ui.dom(tag ? (intl ? name(tag) : t('locale.noHeadings', { name: name(tag) })) : ''));
       if (intl) info.setAttribute('data-l10n', 'intl'); else info.removeAttribute('data-l10n');
     };
     const el = h('input', { id, type: 'text', list: 'locales', dir: 'ltr', autocomplete: 'off', spellcheck: 'false', placeholder: fd.placeholder,
       oninput: () => { err.textContent = ''; el.removeAttribute('aria-invalid'); },
       onchange: (e) => {
         const tag = localeTag(e.target.value);
-        if (!tag) { err.textContent = t('locale.invalid', { value: e.target.value.trim() }); el.setAttribute('aria-invalid', 'true'); return; }
+        if (!tag) { err.replaceChildren(...ui.dom(t('locale.invalid', { value: e.target.value.trim() }))); el.setAttribute('aria-invalid', 'true'); return; }
         e.target.value = tag; show(tag);
         if (tag !== get()) set(tag);
       } });
@@ -588,7 +589,7 @@
         if (v === 'inherit') delete cv.nameSplit[which]; else cv.nameSplit[which] = v === 'none' ? 'none' : splits[Number(v)];
         changed(true);
       };
-      const opt = (value, checked, kids2) => h('label', { class: 'split-opt', dir: 'auto' },
+      const opt = (value, checked, kids2) => h('label', { class: 'split-opt' },
         h('input', { type: 'radio', name: 'thiscv-split', id: 'f-thiscv-split-' + value, value, checked, onchange: (e) => { if (e.target.checked && value !== 'custom') pick(value); } }), h('span', null, kids2));
       const same = (x) => U.isObj(own) && x.side === own.side && x.family === own.family && x.given === own.given;
       const opts = [opt('inherit', own == null, t('primaryName.inherit'))];
@@ -658,7 +659,7 @@
     const more = h('details', { class: 'more', id: 'g-thiscv-more', open: !!openGroups.get(mkey), ontoggle: (e) => openGroups.set(mkey, e.target.open) }, h('summary', null, t('thisCv.advanced')), h('div', { class: 'grid' }, adv));
     const body = h('div', { class: 'grid thiscv' }, main, more);
     return group('thiscv', t('group.thiscv'), body, false,
-      h('span', { class: 'marker' }, h('bdi', null, t('switcher.cvDetail', { layout: layoutLabel(lay), locale: s.locale }))));
+      h('span', { class: 'marker' }, h('bdi', { dir: ui.dir }, t('switcher.cvDetail', { layout: layoutLabel(lay), locale: s.locale }))));
   }
 
   /* ---------- groups ---------- */
@@ -777,7 +778,7 @@
       e.language = v;
       // a suggestion picked: its code; the field emptied: no code; edited text keeps the code it had (none is guessed)
       if (code) e.code = code; else if (!v.trim()) delete e.code;
-      note.textContent = codeText();
+      note.replaceChildren(...ui.dom(codeText()));
       changed(false);
     } });
     el.value = e.language || '';
@@ -1023,8 +1024,12 @@
       const f = fieldAt(root, w.path);
       if (!f) continue;
       const text = (w.source ? t('warnings.item', { source: w.source }) : '') + ui.text(w), nid = f.slot.id + '-' + f.slot.children.length;
+      // (the interface's direction for a catalog message or the source's prefix, even when the text starts with Latin
+      // letters; a message from elsewhere in its own direction, isolated after the prefix)
+      const cat = ui.dirOfNote(w) !== 'auto';
       add(f.slot, h('p', { class: 'field-note', id: nid, 'data-for': f.control && f.control.id ? f.control.id : null },
-        h('span', { class: 'note-icon', 'aria-hidden': 'true' }, '⚠'), h('span', { class: 'sr-only' }, t('notes.note'), ' '), h('span', { dir: 'auto' }, text)));
+        h('span', { class: 'note-icon', 'aria-hidden': 'true' }, '⚠'), h('span', { class: 'sr-only' }, t('notes.note'), ' '),
+        h('span', { dir: w.source || cat ? ui.dir : 'auto' }, w.source && !cat ? [t('warnings.item', { source: w.source }), h('bdi', null, ui.text(w))] : text)));
       if (f.control && f.control.id) describe(f.control, nid, true);
       const key = w.path + '\n' + text;
       now.add(key);
@@ -1034,7 +1039,7 @@
     if (announce && fresh.length && root.contains(document.activeElement)) {
       let live = document.getElementById('pcv-notes-live');
       if (!live) add(document.body, live = h('div', { id: 'pcv-notes-live', class: 'sr-only', 'aria-live': 'polite' }));
-      live.textContent = fresh.length === 1 ? t('notes.one', { text: fresh[0] }) : t('notes.many', { count: fresh.length, text: fresh[0] });
+      live.replaceChildren(...ui.dom(fresh.length === 1 ? t('notes.one', { text: fresh[0] }) : t('notes.many', { count: fresh.length, text: fresh[0] })));
     }
   }
   /** Shows warnings on the fields they are bound to: `list` of { message, path?, source? }; path = a model path with ids

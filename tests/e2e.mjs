@@ -3054,10 +3054,10 @@ G('a11y', async () => {
     check(sheet === 'rgb(255, 255, 255)', 'dark mode: the preview sheets stay white: ' + sheet);
     const live = await dp.evaluate(() => [...document.querySelectorAll('[aria-live]')].map((e) => e.textContent).filter((t) => /^Editing: /.test(t)));
     check(live.length === 1 && /Dark Co/.test(live[0]), 'switching CV updates the live region: ' + JSON.stringify(live));
-    // Arabic: the name-split choices render with dir=auto
+    // Arabic: the name-split choices in the interface's direction (no dir=auto: a message can start with Latin letters), the names in <bdi>
     await dp.evaluate(() => { window.PCV.app.switchTo(null); window.PCV.app.model = window.PCV.model.sample('ar'); });
-    const rtl = await dp.evaluate(() => { const o = [...document.querySelectorAll('#editor .split-opt')]; return { n: o.length, ok: o.every((l) => l.getAttribute('dir') === 'auto'), name: !!document.querySelector('#editor fieldset.splits') }; });
-    check(rtl.n > 0 && rtl.ok, `Arabic sample: ${rtl.n} name-split options, all dir=auto`);
+    const rtl = await dp.evaluate(() => { const o = [...document.querySelectorAll('#editor .split-opt')]; return { n: o.length, ok: o.every((l) => !l.hasAttribute('dir')) && o.filter((l) => l.querySelector('bdi[translate="no"]')).length === o.length - 1, name: !!document.querySelector('#editor fieldset.splits') }; });
+    check(rtl.n > 0 && rtl.ok, `Arabic sample: ${rtl.n} name-split options, in the interface's direction, the names isolated (<bdi>)`);
     // the PDF preview has a text alternative
     await dp.evaluate(() => window.PCV.app.switchTo(window.PCV.app.doc.meta.polyglotcv.cvs[0].id));
     const alt = await dp.evaluate(() => { const v = document.querySelector('#pdf-view'); return { label: v.getAttribute('aria-label'), link: !!document.querySelector('#read-as-text') }; });
@@ -3256,7 +3256,8 @@ function i18nKit(opts = {}) {
   const scan = () => window.__i18nScan();
   const install = () => {
     window.__i18nScan = () => {
-      const SKIP = '[translate="no"], [data-l10n="intl"], #page, #pdf-view, #format-code, .pcv-resume, datalist, script, style, noscript, [hidden], dialog:not([open])';
+      // (a message's values: in a right-to-left interface each in a <bdi data-param>, inside the message's brackets)
+      const SKIP = '[translate="no"], [data-l10n="intl"], bdi[data-param], #page, #pdf-view, #format-code, .pcv-resume, datalist, script, style, noscript, [hidden], dialog:not([open])';
       const shown = (el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.closest('details:not([open]) > :not(summary)'); };
       // a text must be pseudo-marked entirely: with every ⟦…⟧ message taken out (and the parts of one message cut by a
       // link or a name: before an unmatched ⟧, after an unmatched ⟦), no Latin letter may be left
@@ -3289,7 +3290,7 @@ function i18nKit(opts = {}) {
       return { bad, wide, scroll: document.documentElement.scrollWidth, vw };
     };
   };
-  const report = { bad: new Map(), wide: new Map(), layout: new Map(), states: 0 };
+  const report = { bad: new Map(), wide: new Map(), layout: new Map(), rtl: new Map(), states: 0 };
   const look = async (p, what, scanOpts = {}) => {
     if (!/toast/i.test(what)) await p.evaluate(() => document.querySelectorAll('.toast').forEach((x) => x.remove())); // (a toast belongs to its own state)
     const r = await p.evaluate(scan);
@@ -3297,7 +3298,8 @@ function i18nKit(opts = {}) {
     for (const b of r.bad) report.bad.set(b.join(' | '), what);
     for (const x of r.wide) report.wide.set(x, what);
     if (r.scroll > r.vw + 1) report.wide.set(`page ${r.scroll} px wide`, what);
-    if (opts.layout) for (const x of await p.evaluate(layoutScan, { english: true, ...scanOpts })) if (!report.layout.has(x)) report.layout.set(x, what);
+    if (opts.layout) { for (const x of await p.evaluate(layoutScan, { english: true, ...scanOpts })) if (!report.layout.has(x)) report.layout.set(x, what); }
+    else if (cur.lang === 'ar-XB') for (const x of await p.evaluate(layoutScan, { only: 'rtl' })) if (!report.rtl.has(x)) report.rtl.set(x, what); // (right to left: values isolated, messages rtl, code ltr …)
     if (opts.shots) {
       const dir = join(shots, cur.lang); mkdirSync(dir, { recursive: true });
       await p.screenshot({ path: join(dir, `${cur.dev}-${String(++cur.n).padStart(2, '0')}-${what.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase()}.png`) });
@@ -3360,6 +3362,17 @@ function i18nKit(opts = {}) {
     await p.waitForFunction(() => /\d/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 90000 }).catch(() => {});
     await look(p, 'Preview');
     await p.screenshot({ path: join(shots, `${lang}-${dev}-preview.png`) });
+    // zoomed in (Ctrl + wheel, as a pinch): every part of the pages can be scrolled to (the rtl scan), in both directions
+    const zoom = await p.evaluate(async () => {
+      const v = document.querySelector('#pdf-view'), r = v.getBoundingClientRect();
+      for (let i = 0; i < 3; i++) v.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, clientX: r.left + r.width / 2, clientY: r.top + 40, bubbles: true, cancelable: true }));
+      await new Promise((ok) => setTimeout(ok, 100));
+      const before = v.scrollLeft; v.scrollLeft = -1e6; const a = v.scrollLeft; v.scrollLeft = 1e6; const b = v.scrollLeft; v.scrollLeft = before;
+      return { range: Math.abs(b - a), sw: v.scrollWidth, cw: v.clientWidth, w: Math.round(v.firstElementChild.getBoundingClientRect().width) };
+    });
+    check(zoom.w > zoom.cw * 1.5 && zoom.range >= zoom.w - zoom.cw - 40, `${lang} ${dev}: a zoomed preview can be panned across the whole page (${JSON.stringify(zoom)})`);
+    await look(p, 'Preview zoomed in');
+    await p.evaluate(() => { const v = document.querySelector('#pdf-view'); for (let i = 0; i < 3; i++) v.dispatchEvent(new WheelEvent('wheel', { deltaY: 200, ctrlKey: true, bubbles: true, cancelable: true })); });
     await edit();
     // dialogs: from the menus, each opened, read and closed
     const dialogs = [['New CV', '#switcher-btn', 'New CV'], ['Rename', '#switcher-btn', 'rename'], ['Delete', '#switcher-btn', 'delete'], ['Samples', '#more-btn', 'samples'],
@@ -3433,9 +3446,11 @@ G('i18n', async () => {
   // mirrored), no sideways overflow on a 360 px phone; switching the language at once and keeping the choice.
   const { devices, URL_, shots, welcomed, install, report, look, open, closeDialogs, tour } = i18nKit();
   for (const lang of ['en-XA', 'ar-XB']) for (const dev of ['desktop', 'mobile']) {
-    report.bad.clear(); report.wide.clear(); report.states = 0;
+    report.bad.clear(); report.wide.clear(); report.rtl.clear(); report.states = 0;
     try { await tour(lang, dev); } catch (e) { check(false, `${lang} ${dev}: the tour of every screen ran: ${e.stack || e}`); }
-    const bad = [...report.bad].map(([k, v]) => `${v}: ${k}`), wide = [...report.wide].map(([k, v]) => `${v}: ${k}`);
+    const bad = [...report.bad].map(([k, v]) => `${v}: ${k}`), wide = [...report.wide].map(([k, v]) => `${v}: ${k}`), rtl = [...report.rtl].map(([k, v]) => `${v}: ${k}`);
+    if (rtl.length) writeFileSync(join(out, `rtl-${lang}-${dev}.txt`), rtl.join('\n') + '\n'); // (the whole list)
+    if (lang === 'ar-XB') check(!rtl.length, `${lang} ${dev}: right to left on every screen — values isolated, messages right to left, code and addresses left to right, nothing glued, aligned away or out of reach` + (rtl.length ? ` — ${rtl.length} (all in rtl-${lang}-${dev}.txt): ` + rtl.slice(0, 12).join(' ‖ ') : ''));
     check(report.states >= 27 && !bad.length, `${lang} ${dev}: every visible text, label and placeholder of ${report.states} screens comes from the catalog` + (bad.length ? ` — ${bad.length} not: ` + bad.slice(0, 12).join(' ‖ ') : ''));
     check(!wide.length, `${lang} ${dev}: nothing sticks out sideways (${dev === 'mobile' ? '360' : '1280'} px)` + (wide.length ? ` — ${wide.length}: ` + wide.slice(0, 10).join(' ‖ ') : ''));
   }
@@ -3451,6 +3466,24 @@ G('i18n', async () => {
         label: field.getBoundingClientRect().right - label.getBoundingClientRect().right, dir: getComputedStyle(document.body).direction };
     });
     check(m.dir === 'rtl' && m.brand > m.exp && m.side > m.prev && m.label < 40, `ar-XB: mirrored — the brand right of Export, the form right of the preview, labels from the right (${JSON.stringify(m)})`);
+    // the rtl scan finds each kind of fault the RTL audit found (planted, then taken out again): a value not isolated, a
+    // message under dir="auto", code in plaintext, an extension glued to its name, a name aligned away from the start,
+    // a hint in a synthetic italic, a zoomed box that cannot be scrolled to its far edge
+    await p.evaluate(() => {
+      const ps = '\u202e', pd = '\u202c', box = document.createElement('div');
+      box.style.cssText = 'position:fixed;inset-block-start:0;inset-inline-start:0;inline-size:400px;background:#fff;z-index:999';
+      box.innerHTML = `<p id="pl-value">⟦${ps}Ĉáļļ${pd} +44 20 7946 0958⟧</p><p><span id="pl-auto" dir="auto">⟦${ps}Éûŕöþáşş${pd}⟧</span></p>`
+        + '<pre id="pl-code" style="unicode-bidi:plaintext">"x"</pre><p><span>CV<span id="pl-glue" style="margin-inline-start:6px;direction:ltr;unicode-bidi:isolate">.pdf</span></span></p>'
+        + '<div id="pl-align" dir="auto" style="display:block">Ada Lovelace</div>'
+        + `<small id="pl-italic" style="font-style:italic">⟦${ps}ĥíñţ${pd}⟧</small>`
+        + '<div id="pl-zoom" style="overflow:auto;inline-size:100px;block-size:40px"><div style="inline-size:100px;block-size:10px;transform:scale(3);transform-origin:0 0"></div></div>';
+      box.id = 'pl-box'; document.body.append(box);
+    });
+    const planted = (await p.evaluate(layoutScan, { only: 'rtl' })).filter((x) => /pl-|“\.pdf”|“Ada Lovelace”|“"x"”|div “”/.test(x));
+    await p.evaluate(() => document.querySelector('#pl-box').remove());
+    const kinds = ['not isolated', 'laid out left to right', 'code, data', 'margin on the wrong side', 'aligned to the left', 'synthetic italic', 'cannot be scrolled to'];
+    const miss = kinds.filter((k) => !planted.some((x) => x.includes(k)));
+    check(!miss.length, `the rtl scan finds every kind of fault planted in an ar-XB page (${planted.length} found)` + (miss.length ? ` — missed: ${miss.join(', ')}; found: ${planted.join(' ‖ ')}` : ''));
     await ctx.close();
   }
   // a hint that differs by form: the photo's in a 履歴書 CV, a US federal one and the master
