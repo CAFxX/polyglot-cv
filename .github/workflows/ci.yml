@@ -223,7 +223,7 @@ jobs:
           # never in the single-file download
           beacons() { grep -o 'cloudflareinsights' "$1" | wc -l; }
           [ "$(beacons /tmp/body)" = 1 ] || { echo "FAIL / has $(beacons /tmp/body) Web Analytics references, want 1"; exit 1; }
-          for p in /privacy/ /ats-friendly-resume/ /proof/ /ja/rirekisho/ /ja/shokumu-keirekisho/ /de/lebenslauf/ /ko/iryeokseo/ /us-federal-resume/ /europass-cv/; do
+          for p in /privacy/ /ats-friendly-resume/ /proof/ /ja/rirekisho/ /ja/shokumu-keirekisho/ /de/lebenslauf/ /ko/iryeokseo/ /us-federal-resume/ /europass-cv/ /ja/app/ /de/app/ /ko/app/ /ja/privacy/ /de/privacy/ /ko/privacy/ /ja/ats-friendly-resume/ /de/ats-friendly-resume/ /ko/ats-friendly-resume/ /ja/proof/ /de/proof/ /ko/proof/; do
             check $p text/html
             [ "$(beacons /tmp/body)" = 1 ] || { echo "FAIL $p has $(beacons /tmp/body) Web Analytics references, want 1"; exit 1; }
           done
@@ -234,6 +234,7 @@ jobs:
           check /llms.txt text/markdown
           check /index.md text/markdown
           check /manifest.webmanifest application/manifest+json
+          for l in ja de ko; do check /$l/app/manifest.webmanifest application/manifest+json; check /$l/app/index.md text/markdown; done
           check /sw.js javascript
           check /.well-known/ard.json json
           check /fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf font

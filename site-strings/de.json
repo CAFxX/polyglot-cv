@@ -1,13 +1,56 @@
 {
-  "$comment": "The site's German pages (/de/…), read by tools/site-pages.mjs; same structure as site-strings/en.json (see its $comment). The page texts were written by native German writers for that audience, not translated: change them only with a native reviewer. A page here exists in this language only (hreflang: itself and x-default). layout: the app layout its button opens (/?layout=<id>); ogImageText: the headline of its link-preview image (tools/og-image.mjs); keywords: the search phrases its writer targeted (not printed).",
+  "$comment": "The site's German pages (/de/…), read by tools/site-pages.mjs; same structure as site-strings/en.json (see its $comment). The page texts were written by native German writers for that audience, not translated: change them only with a native reviewer. A page here exists in this language only (hreflang: itself and x-default). layout: the app layout its button opens (/?layout=<id>); ogImageText: the headline of its link-preview image (tools/og-image.mjs); keywords: the search phrases its writer targeted (not printed). Besides the native form pages: the app's pitch (its entry page /de/app/: title, description, headline, featureList, ogImageAlt …) and the translated pages privacy, ats-friendly-resume and proof (translated from site-strings/en.json by a native-persona translator and checked by independent reviewers; keep them in step with the English).",
   "lang": "de",
   "locale": "de_DE",
   "dir": "ltr",
   "name": "Polyglot CV",
+  "headline": "Ein Lebenslauf. Jede Fassung richtig gelesen – von Personalern und ihrer Software.",
+  "title": "Polyglot CV – ein Lebenslauf, jede Fassung richtig gelesen",
+  "description": "Lebenslauf einmal schreiben. PDFs, die Bewerbermanagementsysteme sauber lesen, korrekte nationale Formulare und jede angepasste Fassung. Kostenlos, ohne Konto, im Browser.",
+  "proofPoints": [
+    {
+      "title": "Von Software richtig gelesen",
+      "text": "Striktes PDF/A, dessen Text in einer durchgehenden Lesereihenfolge gespeichert ist – so lesen Bewerbermanagementsysteme (ATS) ihn sauber aus, statt ihn durcheinanderzubringen."
+    },
+    {
+      "title": "Korrekte nationale Formulare",
+      "text": "Das japanische 履歴書 und 職務経歴書, der deutsche Lebenslauf, das US Federal Resume für USAJOBS und der koreanische Standardlebenslauf, jeweils so gesetzt, wie es im Land erwartet wird; Europass als Europass-CV-XML."
+    },
+    {
+      "title": "Einmal ändern, alle Fassungen neu erzeugen",
+      "text": "Sie pflegen einen Master-Lebenslauf; jede für eine Bewerbung angepasste Fassung wird daraus neu erzeugt."
+    }
+  ],
+  "supporting": "Kostenlos, ohne Konto, läuft in Ihrem Browser.",
+  "forward": "Enthält Ihre Daten außerdem in offenen Standards (JSON Resume, Europass, HR Open, schema.org, hResume), sodass Polyglot CV – und jedes Programm, das sie unterstützt – sie exakt wieder einlesen kann.",
+  "audience": "Für alle, die sich bei vielen Stellen bewerben, über Ländergrenzen hinweg oder mit nationalen Formularen, und für alle, die sich wieder bewerben, sobald sich eine gute Stelle auftut.",
+  "featureList": [
+    "PDF/A-3a + PDF/UA-1 mit Text in Lesereihenfolge, damit er sich sauber auslesen lässt",
+    "Japanisches 履歴書 und 職務経歴書",
+    "Deutscher tabellarischer Lebenslauf",
+    "US Federal Resume (USAJOBS)",
+    "Koreanischer Standardlebenslauf",
+    "Europass-CV-XML",
+    "Word (.docx) und Markdown in denselben Layouts",
+    "Ein Master-Lebenslauf mit angepassten Fassungen je Bewerbung",
+    "JSON Resume, HR Open Standards 4.3, schema.org JSON-LD und hResume im PDF eingebettet (optional)",
+    "Importiert LinkedIn-Datenexporte",
+    "Funktioniert offline; kein Konto"
+  ],
+  "ogImageAlt": "Eine gesetzte Lebenslaufseite neben dem reinen Text, den ein Lebenslauf-Parser daraus ausliest, Zeile für Zeile in Lesereihenfolge, unter der englischen Überschrift: One CV. Every copy reads right — to recruiters and to their software.",
   "nav": {
+    "app": "App öffnen",
+    "privacy": "Datenschutz",
+    "ats-friendly-resume": "ATS-freundliche Lebensläufe",
+    "proof": "Was Bewerbungssoftware liest",
     "forms": "Formulare",
     "faq": "Häufige Fragen",
-    "lebenslauf": "Lebenslauf"
+    "us-federal-resume": "US Federal Resume",
+    "europass-cv": "Europass-Lebenslauf",
+    "rirekisho": "Rirekisho (Japan)",
+    "shokumu-keirekisho": "Shokumu keirekisho (Japan)",
+    "lebenslauf": "Deutscher Lebenslauf",
+    "iryeokseo": "Koreanischer Standardlebenslauf"
   },
   "pages": {
     "lebenslauf": {
@@ -40,9 +83,9 @@
         {
           "heading": "So erstellt Polyglot CV Ihren Lebenslauf",
           "paragraphs": [
-            "Wählen Sie das Layout „Lebenslauf (Germany)“, und Polyglot CV setzt Ihre Angaben auf A4: oben „Lebenslauf“ und die persönlichen Daten als Tabelle, darunter Berufserfahrung, Ausbildung, Weiterbildungen und Zertifikate, Kenntnisse, Projekte, Ehrenamt und weitere Abschnitte – jeweils mit einer festen Datumsspalte links und neueste Einträge zuerst. Ein Foto ist optional und erscheint, wenn Sie eines hinzufügen, oben rechts.",
+            "Wählen Sie das Layout „Lebenslauf (Deutschland)“, und Polyglot CV setzt Ihre Angaben auf A4: oben „Lebenslauf“ und die persönlichen Daten als Tabelle, darunter Berufserfahrung, Ausbildung, Weiterbildungen und Zertifikate, Kenntnisse, Projekte, Ehrenamt und weitere Abschnitte – jeweils mit einer festen Datumsspalte links und neueste Einträge zuerst. Ein Foto ist optional und erscheint, wenn Sie eines hinzufügen, oben rechts.",
             "Am Ende steht auf Wunsch die Zeile „Ort, Datum“ mit einer Linie für die Unterschrift. Den Ort tragen Sie selbst ein; er wird nie aus Ihrer Anschrift übernommen. Hat Ihr Lebenslauf mehr als zwei Seiten, weist Polyglot CV Sie darauf hin.",
-            "Sie erhalten dasselbe Layout als PDF, als Word-Datei (.docx) zum Weiterbearbeiten und als Markdown. Die Beschriftungen des Lebenslaufs sind auf Deutsch; die Bedienoberfläche des Editors ist derzeit auf Englisch."
+            "Sie erhalten dasselbe Layout als PDF, als Word-Datei (.docx) zum Weiterbearbeiten und als Markdown. Die Beschriftungen des Lebenslaufs sind auf Deutsch, die Bedienoberfläche des Editors ebenfalls."
           ]
         },
         {
@@ -102,6 +145,196 @@
         "Lebenslauf mit oder ohne Foto",
         "Lebenslauf Unterschrift Ort Datum",
         "Lebenslauf Muster"
+      ]
+    },
+    "privacy": {
+      "title": "Datenschutz – Polyglot CV",
+      "heading": "Datenschutz",
+      "description": "Polyglot CV läuft in Ihrem Browser: Ihr Lebenslauf verlässt Ihr Gerät nur, wenn Sie ihn teilen oder exportieren. Besuche werden mit Cloudflare Web Analytics ohne Cookies gezählt.",
+      "sections": [
+        {
+          "heading": "Ihr Lebenslauf bleibt auf Ihrem Gerät",
+          "paragraphs": [
+            "Polyglot CV läuft vollständig in Ihrem Browser. Alles, was Sie eingeben oder importieren, wird auf Ihrem Gerät verarbeitet; es gibt kein Konto und keinen Server, der es erhält.",
+            "Ihr Lebenslauf wird im lokalen Speicher Ihres Browsers auf diesem Gerät gespeichert, bis Sie ihn löschen oder die Websitedaten löschen. Er verlässt Ihr Gerät nur, wenn Sie selbst eine Datei exportieren, herunterladen oder teilen.",
+            "Die installierte App nutzt außerdem den Cache-Speicher (Cache Storage) Ihres Browsers: für ihre eigenen Dateien und Schriften (damit sie offline funktioniert) und für eine Datei, die Sie aus einer anderen App mit ihr teilen – diese wird dort nur bis zum Import aufbewahrt und dann gelöscht.",
+            "Wenn Sie ein Foto als Webadresse statt als Datei angeben, ruft Ihr Browser es von dieser Adresse ab, wenn der Lebenslauf erstellt wird."
+          ]
+        },
+        {
+          "heading": "Besucherstatistik auf dieser Website",
+          "paragraphs": [
+            "Die Website (nicht die herunterladbare Einzeldatei-App) nutzt Cloudflare Web Analytics, um Besuche zu zählen. Der Dienst setzt keine Cookies, verwendet keine Kennungen und speichert keine IP-Adressen; er meldet aggregierte Statistiken wie Seitenaufrufe, verweisende Websites, Länder, Browser-, Betriebssystem- und Gerätetypen sowie Ladezeiten und erhält nie etwas aus Ihrem Lebenslauf. (Wie jeder Webserver verarbeitet Cloudflare Ihre IP-Adresse und den User-Agent Ihres Browsers, um jede Anfrage auszuliefern.)",
+            "Die Schriften der App werden von derselben Website ausgeliefert, nicht von einem Schriftendienst eines Drittanbieters."
+          ]
+        },
+        {
+          "heading": "So können Sie es prüfen",
+          "paragraphs": [
+            "Nach Ihrem ersten Besuch funktioniert die App offline: Trennen Sie die Netzwerkverbindung, und sie erstellt trotzdem jede Datei.",
+            "Öffnen Sie beim Bearbeiten und Exportieren die Entwicklertools Ihres Browsers, Reiter „Netzwerk“: Sie sehen keine Anfrage, die Ihren Lebenslauf hochlädt."
+          ]
+        }
+      ]
+    },
+    "ats-friendly-resume": {
+      "title": "ATS-freundlicher Lebenslauf als PDF: was Parser lesen – Polyglot CV",
+      "heading": "ATS-freundliche Lebensläufe: was die Software wirklich liest",
+      "description": "Lebenslauf-Parser ziehen den reinen Text aus Ihrem PDF oder Ihrer Word-Datei und raten dann, was was ist. Was diesen Text durcheinanderbringt – und wie Sie das vermeiden.",
+      "sections": [
+        {
+          "heading": "Was Bewerbungssoftware mit Ihrer Datei macht",
+          "paragraphs": [
+            "Wenn Sie sich über ein Bewerbermanagementsystem (ATS) oder ein Jobportal bewerben, liest meist zuerst Software Ihren Lebenslauf und erst dann ein Mensch. Ein Lebenslauf-Parser zieht zuerst den reinen Text aus der PDF- oder Word-Datei. Dann rät er, welche Teile Ihr Name, Ihre Kontaktdaten, Stellen, Zeiträume, Ausbildung und Kenntnisse sind, und trägt sie in Felder ein.",
+            "Beide Schritte können schiefgehen, aber der erste entscheidet über alles Weitere: Ein Parser kann nur Text sortieren, den er vollständig und in sinnvoller Reihenfolge erhalten hat. Ist der ausgelesene Text durcheinander, landen Stellen, Zeiträume und Kenntnisse in den falschen Feldern oder in gar keinem, die Suche von Personalern findet sie womöglich nicht, und Sie werden womöglich gebeten, alles noch einmal einzutippen.",
+            "Ein PDF speichert keine Absätze oder Spalten. Es speichert Textstücke und wo sie gezeichnet werden; das Auslesewerkzeug muss daraus die Lesereihenfolge rekonstruieren, und jedes Werkzeug macht das anders. Die folgenden Gestaltungsentscheidungen lassen das am häufigsten scheitern."
+          ]
+        },
+        {
+          "heading": "Was den Text durcheinanderbringt",
+          "list": [
+            "**Zwei Spalten und Seitenleisten.** Ein Werkzeug, das quer über die Seite liest, mischt Zeilen der Seitenleiste in die Hauptspalte; eines, das der Reihenfolge folgt, in der der Text gezeichnet wurde, setzt die ganze Seitenleiste womöglich an den Anfang oder ans Ende. Kenntnisse landen mitten in einer Stelle, Kontaktdaten weit weg vom Namen.",
+            "**Textfelder und Tabellen als Gestaltungsmittel.** Jedes Feld ist ein eigenes Textstück, oft in der Reihenfolge gespeichert, in der es dem Design hinzugefügt wurde, nicht in der Lesereihenfolge. Ein Name in einem Kopfzeilenfeld oder Zeiträume in einem Feld neben jeder Stelle können weit entfernt von dem herauskommen, wozu sie gehören.",
+            "**Text in Bildern, Symbolen und Grafiken.** Ein als Bild gezeichneter Name, ein Symbol, das für „Telefon“ steht, ein Balken oder eine Punktreihe für ein Kenntnisniveau: Nichts davon enthält Text. Der Parser bekommt nichts oder ein verirrtes Zeichen.",
+            "**Gesperrte Überschriften.** Weite Abstände zwischen Großbuchstaben kommen oft als einzelne Buchstaben heraus („E R F A H R U N G“), die ein Parser womöglich nicht mehr als Beginn des Abschnitts erkennt.",
+            "**Schriften ohne Zeichenzuordnung.** Ein PDF zeichnet Glyphen; eine Tabelle in der Schrift (ToUnicode) sagt, welche Zeichen das sind. Fehlt sie oder ist sie falsch – wie es bei Ligaturen wie „fi“, Zierschriften und manchen PDF-Werkzeugen vorkommt –, hat der Text Lücken oder Zeichensalat, wo diese Buchstaben standen.",
+            "**Kopf- und Fußzeilen.** Eine Seitenzahl oder ein wiederholter Name in der Kopfzeile wird als Inhalt gelesen, mitten in dem Text, der über den Seitenumbruch läuft.",
+            "**Verzierte Aufzählungszeichen und Symbole.** Aufzählungszeichen aus Symbolschriften oder dem privaten Bereich einer Schrift kommen als unbekannte Zeichen heraus, die die Zeile, mit der sie beginnen, zerteilen oder verfälschen können."
+          ]
+        },
+        {
+          "heading": "Wie Polyglot CV das jeweils vermeidet",
+          "list": [
+            "**Eine Lesereihenfolge.** Jedes Layout schreibt seinen Text in der Reihenfolge, in der ein Mensch ihn liest: Name, Kontaktdaten, dann jeder Abschnitt, und jeder Eintrag mit Titel, Organisation und Zeitraum beisammen. Unsere Tests lesen jedes Beispiel in jedem Layout mit mehreren Werkzeugen aus: pdftotext (in gespeicherter Reihenfolge und im Standardmodus, der die Reihenfolge aus der Position des Texts auf der Seite errät; zwei Versionen), pdfminer.six (das die Reihenfolge ebenfalls aus der Seite rekonstruiert) und PDF.js; und jedes Word-Dokument mit python-docx, docx2txt, mammoth, pandoc und LibreOffice. Sie schlagen fehl, wenn ein Wert fehlt, abgeschnitten oder in einen anderen Eintrag gemischt ist oder wenn Zeitraum oder Text eines Eintrags von seinem Titel abwandern. Die Ausnahmen, jede in der Testsuite aufgeführt: Text von rechts nach links in den Werkzeugen, die ihn in visueller Reihenfolge belassen (gespeicherte Reihenfolge von pdftotext, pdfminer.six); pdfminer.six beim Lebenslauf und beim 履歴書, deren Datumsspalten es getrennt von ihren Zeilen liest, sowie die Reihenfolge einiger Einträge im 職務経歴書; der Standardmodus von pdftotext bei einem arabischen Lebenslauf im 職務経歴書; der koreanische Standardlebenslauf in den Werkzeugen, die nach Position lesen – sie lesen seine erste Zeile (Art der Bewerbung und angestrebte Position) vor dem Namen, so wie das Formular sie druckt; pandoc, das die Word-Tabellen des 履歴書, des 職務経歴書 und des koreanischen Formulars als Raster ausgibt, und die Absatzliste von python-docx, die Tabellentext auslässt.",
+            "**Keine Textfelder, kein Text in Bildern.** Alles, was Information trägt, ist echter Text. Linien, Schattierungen und andere Verzierungen sind als Artefakte markiert, die Werkzeuge, die die Tags lesen, überspringen.",
+            "**Getaggtes PDF/A-3a und PDF/UA-1.** Schriften sind eingebettet, und jede Glyphe ist ihrem Zeichen zugeordnet (ToUnicode), ohne Ligaturen oder Zeichen aus dem privaten Bereich im Text. Ein Strukturbaum (Überschriften, Absätze, Listen, Tabellen) dient Werkzeugen und Screenreadern, die ihn nutzen. Jedes PDF aus unseren Tests wird mit veraPDF geprüft.",
+            "**Kopfzeilen und Seitenzahlen, die kein Text sind.** Sie werden als Umrisse gezeichnet und als Artefakte markiert, sodass sie den Inhalt nie unterbrechen.",
+            "**Schlichte Aufzählungszeichen.** Aufzählungszeichen sind gewöhnliche Zeichen (– oder •), als Listenbeschriftungen getaggt.",
+            "**Ein schlichtes, robustes Word-Dokument.** Die .docx-Datei nutzt Absätze, Tabstopps, einfache Tabellen und echte Listen: keine Textfelder, Rahmen oder frei schwebenden Objekte, sodass ihre Dokumentreihenfolge ihre Lesereihenfolge ist.",
+            "**Auch nationale Formulare.** Das japanische 履歴書, der deutsche Lebenslauf, das US Federal Resume und die anderen Layouts folgen denselben Regeln. Der koreanische Standardlebenslauf behält das Raster des amtlichen Formulars; in seinen Tabellen zu Berufserfahrung und Zertifikaten wird der sichtbare Text als Formen gezeichnet, und jede Zeile trägt ihren Text als eine unsichtbare Zeile (jede Zelle vollständig und in Reihenfolge, dazu der Zellinhalt für Screenreader), sodass jedes Werkzeug, auch die, die die Reihenfolge aus der Position auf der Seite erraten, ganze Zeilen in Reihenfolge liest. Die Nachteile: Wer diese Zellen mit der Maus markiert, markiert nichts, eine Suche hebt einen schmalen Streifen am oberen Rand der Zeile hervor, und manche Prüfwerkzeuge könnten unsichtbaren Text beanstanden, obwohl er genau dem sichtbaren Text entspricht."
+          ]
+        },
+        {
+          "heading": "Eine kurze Checkliste",
+          "checklist": [
+            "Markieren Sie den gesamten Text Ihres PDFs, fügen Sie ihn in einen einfachen Texteditor ein und lesen Sie ihn: Ist alles da, in der richtigen Reihenfolge?",
+            "Eine Spalte für den Inhalt; nichts Wichtiges nur in einer Seitenleiste.",
+            "Keine Information nur in Bildern, Symbolen, Balken oder Farben: Schreiben Sie „Experte“ oder „C1“, nicht fünf Punkte.",
+            "Abschnittsüberschriften in schlichten Worten: Berufserfahrung, Ausbildung, Kenntnisse.",
+            "Bei jeder Stelle Titel, Arbeitgeber und Zeitraum nebeneinander.",
+            "Überall echter Text: keine eingescannten Seiten, kein als Bild gezeichneter Name.",
+            "Senden Sie den Dateityp, den die Stellenanzeige verlangt."
+          ]
+        },
+        {
+          "heading": "Überzeugen Sie sich selbst",
+          "paragraphs": [
+            "[Sehen Sie, was Bewerbungssoftware liest](/proof/): derselbe erfundene Lebenslauf, gesetzt von Polyglot CV und von einem typischen zweispaltigen Design, neben dem Text, den ein Auslesewerkzeug jeweils erhält – mit den genauen Werkzeugen und Versionen.",
+            "[Polyglot CV öffnen](/): Schreiben Sie Ihren Lebenslauf einmal und exportieren Sie ein sauberes PDF, ein schlichtes Word-Dokument und korrekte nationale Formulare. Kostenlos, ohne Konto, im Browser."
+          ]
+        }
+      ]
+    },
+    "proof": {
+      "title": "Was Bewerbungssoftware liest – Polyglot CV",
+      "heading": "Was Bewerbungssoftware liest",
+      "description": "Derselbe erfundene Lebenslauf, gesetzt von Polyglot CV und von einem typischen zweispaltigen Design, neben dem reinen Text, den ein gängiges Auslesewerkzeug jeweils aus dem PDF erhält.",
+      "labels": {
+        "seen": "Was ein Mensch sieht (Seite 1)",
+        "read": "Was pdftotext liest (Seite 1)",
+        "raw": "Dieselbe Seite in gespeicherter Reihenfolge (pdftotext -raw)",
+        "text": "Ausgelesener Text",
+        "docx": "Was docx2txt liest",
+        "pdf": "PDF",
+        "pdfOf": "PDF: {caption}"
+      },
+      "figures": {
+        "default": {
+          "caption": "Polyglot CV, Standardlayout",
+          "alt": "Seite 1 des Beispiel-Lebenslaufs, gesetzt von Polyglot CV: einspaltig, oben der Name, darunter Kurztitel und Kontaktzeile, dann Profile, Experience, Education, Skills, Languages und Certifications, jede Überschrift in einem schmalen linken Rand."
+        },
+        "template": {
+          "caption": "Ein typisches zweispaltiges Design, für diesen Vergleich gebaut",
+          "alt": "Seite 1 desselben Lebenslaufs in einem zweispaltigen Design: eine dunkle Seitenleiste mit rundem Platzhalter für ein Foto, Kontaktdaten mit Symbolen, Kenntnisse und Sprachen als Balken sowie Zertifikate; ein Kopfzeilenfeld mit dem Namen; Berufserfahrung und Ausbildung mit ihren Zeiträumen in einer schmalen Spalte links."
+        },
+        "jp-rirekisho": {
+          "caption": "Japanisches 履歴書 (Rirekisho)",
+          "alt": "Seite 1 eines japanischen Rirekisho-Formulars für die erfundene Person 佐藤 花子 (Hanako Sato): Name mit Lesung, Adresse, Kontakt, dann die Tabelle mit Ausbildung und Berufsweg."
+        },
+        "de-lebenslauf": {
+          "caption": "Deutscher Lebenslauf",
+          "alt": "Seite 1 eines deutschen Lebenslaufs für den erfundenen Jonas Weber: persönliche Daten, dann Berufserfahrung und Ausbildung mit ihren Zeiträumen in einer Spalte links."
+        },
+        "us-federal": {
+          "caption": "US Federal Resume (USAJOBS)",
+          "alt": "Seite 1 eines US Federal Resumes für die erfundene María José Rodríguez: Zeilen zu Kontakt und Berechtigung, eine Zusammenfassung, dann die Berufserfahrung mit Besoldungsstufe, Gehalt, vorgesetzter Person und Wochenstunden."
+        },
+        "docx-default": {
+          "caption": "Word-Dokument (.docx), Standardlayout"
+        }
+      },
+      "sections": [
+        {
+          "heading": "So wurde verglichen",
+          "paragraphs": [
+            "Beide PDFs enthalten dieselbe erfundene Person: das englische Beispiel, das der App beiliegt. Das erste exportiert Polyglot CV in seinem Standardlayout. Das zweite ist ein zweispaltiges Design, das wir selbst für diese Seite gebaut haben, mit typischen Merkmalen von Designvorlagen: eine Seitenleiste, Symbole statt Beschriftungen, Kenntnisbalken, gesperrte Überschriften sowie Name und Zeiträume in eigenen Textfeldern. Es kopiert kein echtes Produkt und keine echte Vorlage und lässt, wie viele einseitige Designs, einige Abschnitte weg.",
+            "Der Text ist das, was {pdftotext} für Seite 1 ausgibt (`{pdftotextCommand}`). Das ist sein Standardmodus: Er errät die Lesereihenfolge aus der Position des Texts auf der Seite und ignoriert Tags. Viele Lebenslauf-Parser beginnen mit einem solchen Auslesen; andere nehmen den Text in der Reihenfolge, in der er in der Datei gespeichert ist – diese können Sie unter jeder Seite aufklappen (dasselbe Werkzeug mit `-raw`).",
+            "Das PDF des Designs wurde mit {chromium} gedruckt; die Bilder zeigen Seite 1 jedes PDFs, gerendert mit pdftoppm. Alles auf dieser Seite erzeugt ein Skript aus dem aktuellen Code der App neu, und ein Test schlägt fehl, sobald der hier gezeigte Text von dem abweicht, was die App exportiert."
+          ]
+        },
+        {
+          "heading": "Polyglot CV",
+          "figure": "default",
+          "paragraphs": [
+            "Name, Kurztitel und Kontaktdaten kommen zuerst; dann jeder Abschnitt der Reihe nach und jede Stelle mit Titel, Zeitraum, Arbeitgeber und Beschreibung beisammen. Die Fußzeile (Name und Seitenzahl) steht gar nicht im Text."
+          ]
+        },
+        {
+          "heading": "Ein typisches zweispaltiges Design",
+          "figure": "template",
+          "listIntro": "Was im Standardmodus schiefging:",
+          "list": [
+            "Die Seitenleiste ist in die Hauptspalte gemischt: Die Kenntnisse (FEM, SCIA Engineer, Eurocodes, Grasshopper, Python) und die Sprachen landen mitten in der Berufserfahrung.",
+            "Die Beschreibung der Auszeit erscheint unter dem Titel der nächsten Stelle.",
+            "Die Ausbildung ist mit den Zertifikaten vermischt, und beide Universitäten stehen hinter beiden Abschlüssen: Welcher Abschluss von welcher Universität stammt, geht verloren.",
+            "Die Niveaus von Kenntnissen und Sprachen sind weg: Es gab sie nur als Balken."
+          ],
+          "after": [
+            "In gespeicherter Reihenfolge (`-raw`) kommt die ganze Seitenleiste zuerst, Name und Kurztitel zuletzt, die Überschriften lauten „E X P E R I E N C E“, und die Zeiträume jeder Stelle stehen hinter ihrer Beschreibung."
+          ]
+        },
+        {
+          "heading": "Nationale Formulare",
+          "paragraphs": [
+            "Dasselbe gilt für die formularartigen Layouts. Im 履歴書 liest sich jede Zeile von Ausbildung und Berufsweg als Jahr, Monat, dann der Eintrag; im Lebenslauf und im US Federal Resume bleiben bei jedem Eintrag Zeitraum, Titel und Arbeitgeber beisammen. Klappen Sie den Text unter jeder Seite auf."
+          ],
+          "figures": [
+            "jp-rirekisho",
+            "de-lebenslauf",
+            "us-federal"
+          ]
+        },
+        {
+          "heading": "Das Word-Dokument",
+          "paragraphs": [
+            "Der .docx-Export hat dasselbe Layout und denselben Inhalt wie das PDF. Das liest {docx2txt} daraus: dieselbe Reihenfolge, jeder Wert vollständig."
+          ],
+          "figure": "docx-default"
+        },
+        {
+          "heading": "Prüfen Sie es selbst",
+          "paragraphs": [
+            "Laden Sie [das PDF von Polyglot CV](/proof/default.pdf) und [das PDF des zweispaltigen Designs](/proof/template.pdf) herunter und führen Sie dann `pdftotext file.pdf -` oder `pdftotext -raw file.pdf -` aus. Oder öffnen Sie beide in einem PDF-Reader, markieren Sie alles, kopieren Sie es und fügen Sie es in einen einfachen Texteditor ein.",
+            "Oder [öffnen Sie Polyglot CV](/), laden Sie das Beispiel (Menü ⋯) und exportieren Sie Ihr eigenes."
+          ]
+        },
+        {
+          "heading": "Was das zeigt – und was nicht",
+          "paragraphs": [
+            "Der Vergleich zeigt, was beim reinen Auslesen des Texts aus diesen Dateien herauskommt – mit einem weit verbreiteten Werkzeug in zwei Modi. Bewerbermanagementsysteme nutzen viele verschiedene Parser, und was ein System danach mit dem Text macht, liegt bei ihm: Keine Datei kann überall einen perfekten Import versprechen. Was ein Lebenslauf tun kann, ist, jedem Parser sauberen Text in der richtigen Reihenfolge zu liefern – und genau dafür ist Polyglot CV gebaut.",
+            "[Warum Lebenslauf-Parser Lebensläufe falsch lesen – mit kurzer Checkliste](/ats-friendly-resume/)."
+          ]
+        }
       ]
     }
   }

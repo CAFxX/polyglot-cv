@@ -1,4 +1,4 @@
-/* Federal resume (USA) as a Word document (mirrors js/layouts/us-federal.js): US Letter, 0.6 in margins, one plain column,
+/* US federal resume as a Word document (mirrors js/layouts/us-federal.js): US Letter, 0.6 in margins, one plain column,
  * 10 pt text; a job's title and, after it on its line, its dates and hours (as the PDF: no right tab), then its
  * organisation; accomplishments are a real bullet list. The footer holds "Page n of N" (fields) only. */
 (function () {

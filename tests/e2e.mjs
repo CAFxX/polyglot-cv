@@ -2612,14 +2612,14 @@ G('storage', async () => {
       await a.waitForTimeout(700); // past the save delay
       check(asked && await storedName(a) === 'Newer In B', 'a tab with unsaved edits does not overwrite what another tab saved; it shows a notice');
       const notice = asked ? await a.evaluate(() => { const n = document.querySelector('#storage-conflict'); return { text: n.textContent, buttons: [...n.querySelectorAll('button')].map((x) => [x.textContent, Math.round(x.getBoundingClientRect().height)]), dialog: !!document.querySelector('dialog[open]'), alert: !!n.querySelector('[role=alert]') }; }) : null;
-      check(notice && notice.buttons.map((x) => x[0]).join('|') === 'Load the other tab’s version|Keep mine' && !notice.dialog && notice.alert, 'the notice is not modal, is announced and offers both choices: ' + JSON.stringify(notice));
+      check(notice && notice.buttons.map((x) => x[0]).join('|') === 'Load the other tab’s version|Keep this tab’s version' && !notice.dialog && notice.alert, 'the notice is not modal, is announced and offers both choices: ' + JSON.stringify(notice));
       check(notice && notice.buttons.every((x) => x[1] >= 44), 'its buttons are at least 44 px high: ' + JSON.stringify(notice && notice.buttons));
       await a.waitForFunction(() => window.PCV.app.master.basics.name === 'Typed In A').catch(() => {});
       { const n0 = await a.evaluate(() => window.PCV.app.previewPDF.n); await a.waitForFunction((n) => window.PCV.app.previewPDF.n > n, n0, { timeout: 15000 }).catch(() => {}); await a.waitForTimeout(800); }
       await shot(a, 'storage-conflict.png');
       await a.fill('#f-basics-summary', 'More typing in A'); await a.waitForTimeout(700);
       check(await storedName(a) === 'Newer In B', 'edits made while the notice is open are not saved over the other tab’s');
-      await tap(a, '#storage-conflict button:has-text("Keep mine")');
+      await tap(a, '#storage-conflict button:has-text("Keep this tab’s version")');
       check(await storedName(a) === 'Typed In A' && !await a.locator('#storage-conflict').count(), '“Keep mine” saves this tab’s version and closes the notice');
       const bTook = await b.waitForFunction(() => window.PCV.app.master.basics.name === 'Typed In A', null, { timeout: 5000 }).then(() => true, () => false);
       check(bTook, 'the other tab (no unsaved edits) then shows the kept version');
@@ -2656,7 +2656,7 @@ G('storage', async () => {
       // after "Theirs Two" is written, offer Theirs Two in the notice, and "Keep mine" would rightly write over it.
       await hide(a); await visible(a);
       await writeElsewhere(a, 'Theirs Two');
-      await tap(a, '#storage-conflict button:has-text("Keep mine")');
+      await tap(a, '#storage-conflict button:has-text("Keep this tab’s version")');
       const again = await a.locator('#storage-conflict').textContent().catch(() => '');
       check(await storedName(a) === 'Theirs Two' && /again/.test(again), '“Keep mine” never overwrites a save newer than the one it was offered against; the notice asks again: ' + again);
       // leaving during a conflict: asked first, and nothing is written over the newer save
@@ -2770,7 +2770,7 @@ G('storage', async () => {
           check(!/Saved in this browser/.test(st[0]) && /not (saved|kept)/i.test(st[0]) && /reload/i.test(st[0]) && st[1] === null, 'in such a load, edits are not saved and the status says so (never “Saved in this browser”): ' + st[0]);
           await tap(p, '#storage-blank button:has-text("Reload")');
           const q = await p.evaluate(() => { const d = document.querySelector('dialog[open]'); return d && { text: d.textContent, buttons: [...d.querySelectorAll('button')].map((x) => x.textContent) }; });
-          check(q && /lost/.test(q.text) && q.buttons.some((x) => /Back up everything/.test(x)), 'Reload with edits asks first, says they will be lost and offers Back up everything: ' + JSON.stringify(q));
+          check(q && /los(t|es)/.test(q.text) && q.buttons.some((x) => /Back up everything/.test(x)), 'Reload with edits asks first, says they will be lost and offers Back up everything: ' + JSON.stringify(q));
           await shot(p, 'storage-blank-reload-ask.png');
           const dl = p.waitForEvent('download', { timeout: 5000 }).catch(() => null);
           await tap(p, 'dialog[open] button:has-text("Back up everything")');
@@ -3237,13 +3237,14 @@ G('form-layout', async () => {
   }
 });
 
-G('i18n', async () => {
-  // The interface language (js/ui.js, js/i18n/): the pseudo-locales on every screen, dialog, menu and notice (en-XA:
-  // every message accented, longer and bracketed ⟦…⟧, so text that bypasses the catalog shows; ar-XB: right to left,
-  // mirrored), no sideways overflow on a 360 px phone; switching the language at once and keeping the choice.
+/** The tour of every screen of the app in one interface language (the groups i18n and i18n-<lang>): `look` records, per
+ *  state, text outside the catalog (pseudo-locales), anything sticking out sideways and, with opts.layout, every text
+ *  cut, clipped, ellipsized or overlapping (layoutScan); opts.shots: a screenshot of every state (i18n-shots/<lang>/). */
+function i18nKit(opts = {}) {
   const { devices } = createRequire(import.meta.url)('playwright');
   const URL_ = 'file://' + (process.env.PCV_PAGE || join(root, 'index.html'));
   const shots = join(out, 'i18n-shots'); mkdirSync(shots, { recursive: true });
+  const cur = { lang: '', dev: '', n: 0 };
   const welcomed = () => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } };
   /** Visible text and labels outside the catalog: [where, text]. A text node or attribute with Latin letters must carry
    *  the pseudo-locale's brackets (a whole message, parameters inside); fragments of one message around a link or a name
@@ -3285,13 +3286,18 @@ G('i18n', async () => {
       return { bad, wide, scroll: document.documentElement.scrollWidth, vw };
     };
   };
-  const report = { bad: new Map(), wide: new Map(), states: 0 };
+  const report = { bad: new Map(), wide: new Map(), layout: new Map(), states: 0 };
   const look = async (p, what) => {
     const r = await p.evaluate(scan);
     report.states++;
     for (const b of r.bad) report.bad.set(b.join(' | '), what);
     for (const x of r.wide) report.wide.set(x, what);
     if (r.scroll > r.vw + 1) report.wide.set(`page ${r.scroll} px wide`, what);
+    if (opts.layout) for (const x of await p.evaluate(layoutScan)) if (!report.layout.has(x)) report.layout.set(x, what);
+    if (opts.shots) {
+      const dir = join(shots, cur.lang); mkdirSync(dir, { recursive: true });
+      await p.screenshot({ path: join(dir, `${cur.dev}-${String(++cur.n).padStart(2, '0')}-${what.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase()}.png`) });
+    }
   };
   const open = async (ctx, query = '', base = URL_) => {
     const p = await ctx.newPage();
@@ -3304,6 +3310,7 @@ G('i18n', async () => {
   const closeDialogs = (p) => p.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
   /** Every screen of the app in one pseudo-locale on one device: [what, async action] in order. */
   async function tour(lang, dev) {
+    Object.assign(cur, { lang, dev, n: 0 });
     const ctx = await browser.newContext(Object.assign(dev === 'mobile' ? { ...devices['Pixel 5'], viewport: { width: 360, height: 740 } } : { viewport: { width: 1280, height: 900 } }, { permissions: ['clipboard-read', 'clipboard-write'] }));
     await serveFonts(ctx);
     await ctx.addInitScript(welcomed);
@@ -3328,7 +3335,7 @@ G('i18n', async () => {
     });
     await expand(); await look(p, 'a CV: tailored, stale, translation, new entries');
     const titles = await p.evaluate(() => { const { PCV } = window, d = PCV.app.doc, C = PCV.cvs; const a = C.createCV(d, { layout: 'us-federal', locale: 'en-US' }), b = C.duplicateCV(d, a); return d.meta.polyglotcv.cvs.filter((c) => [a, b].includes(c.id)).map((c) => c.title); });
-    check(titles.length === 2 && titles.every((x) => !/[⟦⟧\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(x)) && titles[0] === 'Federal resume (USA) (en-US)' && titles[1] === 'Federal resume (USA) (en-US) (copy)',
+    check(titles.length === 2 && titles.every((x) => !/[⟦⟧\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(x)) && titles[0] === 'US federal resume (en-US)' && titles[1] === 'US federal resume (en-US) (copy)',
       `${lang} ${dev}: default CV titles (stored data) are in the CV’s language, not the interface’s, without bidi controls: ${titles.join(' | ')}`);
     await p.screenshot({ path: join(shots, `${lang}-${dev}-cv.png`), fullPage: false });
     // menus, the Export panel, the Formats tab with the notes
@@ -3413,6 +3420,64 @@ G('i18n', async () => {
       await c3.close();
     }
   }
+  return { devices, URL_, shots, welcomed, install, report, look, open, closeDialogs, tour };
+}
+/** In the page: interface text that does not fit — [what, element, text] strings. Text wider than its box that is not a
+ *  scrolling container (cut, ellipsized or spilling out), a closed select whose chosen option or an input whose placeholder
+ *  is cut, interactive elements over one another (in the same layer: the page, an open dialog, a menu, the Export panel),
+ *  and a page wider than the window. The CV itself (preview, web page, formats' code) and hidden things are left out. */
+function layoutScan() {
+  const SKIP = '#page, #pdf-view, #format-code, .pcv-resume, script, style, noscript, datalist, [hidden], dialog:not([open]), .sr-only, .visually-hidden';
+  const vis = (el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity !== 0 && !el.closest('details:not([open]) > :not(summary)') && !el.closest(SKIP); };
+  const name = (el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : el.classList.length ? '.' + el.classList[0] : ''} “${(el.textContent || el.getAttribute('placeholder') || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 50)}”`;
+  const out = new Set(), vw = document.documentElement.clientWidth;
+  if (document.documentElement.scrollWidth > vw + 1) out.add(`page scrolls sideways: ${document.documentElement.scrollWidth} px in ${vw}`);
+  const ctx = document.createElement('canvas').getContext('2d');
+  const textW = (el, t) => { const s = getComputedStyle(el); ctx.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; return ctx.measureText(t).width; };
+  const pad = (el) => { const s = getComputedStyle(el); return parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) + parseFloat(s.borderLeftWidth) + parseFloat(s.borderRightWidth); };
+  for (const el of document.body.querySelectorAll('*')) {
+    if (!vis(el)) continue;
+    const s = getComputedStyle(el);
+    if (s.display === 'inline' || s.display === 'contents') continue;
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
+    if (el.tagName === 'SELECT') {
+      const o = el.selectedOptions[0];
+      if (o && textW(el, o.textContent.trim()) > el.clientWidth - pad(el) - 22) out.add('select shows its choice cut: ' + name(o));
+      continue;
+    }
+    if (el.tagName === 'INPUT' && /^(text|url|email|tel|search|number|)$/.test(el.type) && !el.value && el.placeholder && !el.closest('[translate="no"]')) {
+      if (textW(el, el.placeholder) > el.clientWidth - pad(el) + 1) out.add('placeholder cut: ' + name(el));
+      continue;
+    }
+    if (!own || /^(INPUT|TEXTAREA|OPTION|SVG|svg|IMG|CANVAS)$/.test(el.tagName)) continue;
+    const scrollsX = /(auto|scroll)/.test(s.overflowX), scrollsY = /(auto|scroll)/.test(s.overflowY);
+    const persons = el.closest('[translate="no"], .item-title') || (el.id === 'editing-title' && document.querySelector('#switcher-title[translate="no"]'));
+    if (!scrollsX && el.scrollWidth > el.clientWidth + 1 && !(persons && s.textOverflow === 'ellipsis')) out.add(`${s.textOverflow === 'ellipsis' ? 'ellipsized' : s.overflowX === 'visible' ? 'spills out' : 'cut'} (${el.scrollWidth} px in ${el.clientWidth}): ${name(el)}`);
+    if (!scrollsY && s.overflowY !== 'visible' && el.scrollHeight > el.clientHeight + 2) out.add(`cut at the bottom (${el.scrollHeight} px in ${el.clientHeight}): ${name(el)}`);
+    if (s.webkitLineClamp && s.webkitLineClamp !== 'none') out.add('line-clamped: ' + name(el));
+    const r = el.getBoundingClientRect();
+    if (r.right > vw + 1 || r.left < -1) out.add(`outside the window (${Math.round(r.left)}…${Math.round(r.right)}): ${name(el)}`);
+  }
+  // interactive elements over one another: the control under the middle of each one must be itself (or what holds it)
+  const ACT = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=menuitem], [role=tab]';
+  const layerOf = (el) => el.closest('dialog[open], [role=menu], .menu-list, .export-panel, .toast, #notices, .pane-switch, header, .bar, .editing-bar') || document.body;
+  const vh = document.documentElement.clientHeight;
+  for (const el of document.querySelectorAll(ACT)) {
+    if (!vis(el) || (el.tagName === 'INPUT' && el.type === 'file')) continue;
+    const r = el.getClientRects()[0] || el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + Math.min(r.height / 2, 12); // (a link over two lines: its first line)
+    if (x < 0 || y < 0 || x >= vw || y >= vh) continue;
+    const hit = document.elementFromPoint(x, y), other = hit && hit.closest(ACT);
+    if (other && layerOf(other) !== layerOf(el)) continue; // (a menu, dialog, panel or bar over the page: as designed)
+    if (other && other !== el && !other.contains(el) && !el.contains(other) && !(other.tagName === 'LABEL' && other.control === el)) out.add(`overlap: ${name(other)} covers ${name(el)}`);
+  }
+  return [...out];
+}
+
+G('i18n', async () => {
+  // The interface language (js/ui.js, js/i18n/): the pseudo-locales on every screen, dialog, menu and notice (en-XA:
+  // every message accented, longer and bracketed ⟦…⟧, so text that bypasses the catalog shows; ar-XB: right to left,
+  // mirrored), no sideways overflow on a 360 px phone; switching the language at once and keeping the choice.
+  const { devices, URL_, shots, welcomed, install, report, look, open, closeDialogs, tour } = i18nKit();
   for (const lang of ['en-XA', 'ar-XB']) for (const dev of ['desktop', 'mobile']) {
     report.bad.clear(); report.wide.clear(); report.states = 0;
     try { await tour(lang, dev); } catch (e) { check(false, `${lang} ${dev}: the tour of every screen ran: ${e.stack || e}`); }
@@ -3434,19 +3499,24 @@ G('i18n', async () => {
     check(m.dir === 'rtl' && m.brand > m.exp && m.side > m.prev && m.label < 40, `ar-XB: mirrored — the brand right of Export, the form right of the preview, labels from the right (${JSON.stringify(m)})`);
     await ctx.close();
   }
-  // Switching the language: at once (no reload), kept in this browser, automatic again on request; detected from the
-  // browser's languages. A stand-in German catalog with a few messages (the rest falls back to English).
+  // a hint that differs by form: the photo's in a 履歴書 CV, a US federal one and the master
   {
-    const fake = () => {
-      let pcv;
-      Object.defineProperty(window, 'PCV', { configurable: true, get() { return pcv; }, set(v) {
-        if (v === pcv) return;
-        pcv = v; let ui = v.ui;
-        if (!ui) Object.defineProperty(v, 'ui', { configurable: true, enumerable: true, get() { return ui; }, set(u) {
-          ui = u; u.messages.de = { 'export.button': { msg: 'Exportieren' }, 'more.language': { msg: 'Sprache' }, 'lang.title': { msg: 'Sprache' }, 'cv.master': { msg: 'Master-Lebenslauf' } };
-        } });
-      } });
-    };
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(welcomed);
+    const p = await open(ctx, '?ui-lang=ja');
+    const r = await p.evaluate(() => {
+      const { PCV } = window, a = PCV.app, C = PCV.cvs, box = () => (document.querySelector('#h-f-basics-image') || {}).textContent || '';
+      a.doc = C.migrate(PCV.model.sample('all')); a.switchTo(null); a.refresh(); const master = box();
+      const jp = C.createCV(a.doc, { layout: 'jp-rirekisho', locale: 'ja-JP' }); a.switchTo(jp); a.refresh(); const rk = box();
+      const us = C.createCV(a.doc, { layout: 'us-federal', locale: 'en-US' }); a.switchTo(us); a.refresh(); const uf = box();
+      return [master, rk, uf].map((x, i) => x.includes(PCV.ui.t(['field.basics.image.hint', 'field.basics.image.hint.jp-rirekisho', 'field.basics.image.hint.us-federal'][i])));
+    });
+    check(r.every(Boolean), `ja: the photo's hint follows the CV's layout (master: general; 履歴書: a photo is expected; US federal: none printed): ${r}`);
+    await ctx.close();
+  }
+  // Switching the language: at once (no reload), kept in this browser, automatic again on request; detected from the
+  // browser's languages (the German catalog, js/i18n/ui-de.js).
+  {
     // (over http: Chromium's file:// storage now and then gives a load an empty area of its own, see AGENTS.md)
     const http = await import('node:http');
     const pageDir = process.env.PCV_PAGE ? dirname(process.env.PCV_PAGE) : root, indexFile = process.env.PCV_PAGE ? basename(process.env.PCV_PAGE) : 'index.html';
@@ -3461,7 +3531,7 @@ G('i18n', async () => {
     const HTTP = `http://127.0.0.1:${server.address().port}/`;
     const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
     await serveFonts(ctx);
-    await ctx.addInitScript(fake); await ctx.addInitScript(welcomed);
+    await ctx.addInitScript(welcomed);
     const p = await open(ctx, '', HTTP);
     const st = () => p.evaluate(() => ({ lang: window.PCV.ui.lang, source: window.PCV.ui.source, html: document.documentElement.lang, btn: document.querySelector('#export-btn').textContent.trim(), stored: localStorage.getItem('polyglotcv:ui-lang'), mark: window.__mark || 0, title: document.querySelector('#switcher-title').textContent }));
     let s = await st();
@@ -3487,7 +3557,7 @@ G('i18n', async () => {
     await ctx.close();
     const de = await browser.newContext({ locale: 'de-AT', viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
     await serveFonts(de);
-    await de.addInitScript(fake); await de.addInitScript(welcomed);
+    await de.addInitScript(welcomed);
     const q = await open(de, '', HTTP);
     const d2 = await q.evaluate(() => [window.PCV.ui.lang, window.PCV.ui.source, document.documentElement.lang]);
     check(d2[0] === 'de' && d2[1] === 'browser' && d2[2] === 'de', 'a browser set to de-AT gets the German interface, detected: ' + d2.join(' '));
@@ -3498,6 +3568,44 @@ G('i18n', async () => {
   }
   // the screenshots for review
   for (const f of ['en-XA-desktop-cv', 'en-XA-mobile-master', 'ar-XB-desktop-cv', 'ar-XB-mobile-master']) check(existsSync(join(shots, f + '.png')), `screenshot ${f}.png written (${shots})`);
+});
+
+// The real interface languages (js/i18n/ui-<lang>.js): the same tour of every screen, dialog, menu, notice and toast, at
+// 1280 and 360 px, then the site's static pages in that language: no interface text may be cut, clipped, ellipsized,
+// spill out of its box or sit on another control, and nothing may scroll the page sideways (owner's rule: a translation
+// never breaks the interface; shorten the wording or fix the layout, never hide text). A screenshot of every state is
+// written to i18n-shots/<lang>/ for review.
+for (const LANG of (process.env.PCV_I18N_LANGS || 'ja,de,ko').split(',')) G('i18n-' + LANG, async () => {
+  const K = i18nKit({ layout: true, shots: true });
+  for (const dev of ['desktop', 'mobile']) {
+    K.report.layout.clear(); K.report.wide.clear(); K.report.states = 0;
+    try { await K.tour(LANG, dev); } catch (e) { check(false, `${LANG} ${dev}: the tour of every screen ran: ${e.stack || e}`); }
+    const lay = [...K.report.layout].map(([k, v]) => `${v}: ${k}`);
+    check(K.report.states >= 27 && !lay.length, `${LANG} ${dev}: every text of ${K.report.states} screens fits its box, nothing overlaps, no sideways scroll (${dev === 'mobile' ? '360' : '1280'} px)` + (lay.length ? ` — ${lay.length}: ` + lay.slice(0, 25).join(' ‖ ') : ''));
+  }
+  // the site's static pages in this language (as tools/build-site.mjs writes them; images from assets/proof)
+  const site = await import('../tools/site-pages.mjs');
+  const pages = site.staticPaths().filter(([l]) => l === LANG);
+  check(pages.length >= 4, `${LANG}: the site has its pages in ${LANG}: ${pages.map(([, , u]) => u).join(' ')}`);
+  for (const dev of ['desktop', 'mobile']) {
+    const ctx = await browser.newContext(dev === 'mobile' ? { ...K.devices['Pixel 5'], viewport: { width: 360, height: 740 } } : { viewport: { width: 1280, height: 900 } });
+    await ctx.route((u) => u.hostname === 'site.test', (r) => {
+      const path = new URL(r.request().url()).pathname, hit = pages.find(([, , u]) => u === path);
+      if (hit) return r.fulfill({ contentType: 'text/html; charset=utf-8', body: site.staticPage(site.strings(LANG), hit[1], {}) });
+      const f = path.startsWith('/proof/') ? join(root, site.PROOF_DIR, path.slice(7)) : path.startsWith('/icons/') ? join(root, path.slice(1)) : null;
+      return f && existsSync(f) ? r.fulfill({ body: readFileSync(f) }) : r.fulfill({ status: 404, body: '' });
+    });
+    await ctx.route((u) => u.hostname !== 'site.test', (r) => r.abort());
+    const p = await ctx.newPage(), dir = join(K.shots, LANG); mkdirSync(dir, { recursive: true });
+    const bad = [];
+    for (const [, pg, u] of pages) {
+      await p.goto('http://site.test' + u); await p.evaluate(() => document.fonts.ready);
+      for (const x of await p.evaluate(layoutScan)) bad.push(`${u}: ${x}`);
+      await p.screenshot({ path: join(dir, `${dev}-site-${pg}.png`), fullPage: true });
+    }
+    check(!bad.length, `${LANG} ${dev}: the site's ${pages.length} pages in ${LANG}: every text fits, nothing overlaps, no sideways scroll` + (bad.length ? ` — ${bad.length}: ` + bad.slice(0, 20).join(' ‖ ') : ''));
+    await ctx.close();
+  }
 });
 
 // Reference validators, over the files the groups run by this process made (each group adds its own to the lists).
@@ -3539,8 +3647,8 @@ const validatedEnough = (n, fail) => {
 // ones first and to balance --shard).
 const EST = { 'ui': 192, 'docx-read': 160, 'markdown': 105, 'docx-1': 80, 'pdf-extract': 75, 'share': 69, 'docx-3': 66, 'import-misc': 62, 'storage': 60,
   'layouts': 50, 'docx-4': 48, 'samples': 47, 'docx-2': 39, 'pdf-text': 39, 'tel': 37, 'a11y': 29, 'samples-ui': 30,
-  'phones': 13, 'layout-link': 15, 'i18n': 60, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
-const TASK_EST = { parity: 93, unit: 16, catalogs: 4 };
+  'phones': 13, 'layout-link': 15, 'i18n': 60, 'i18n-ja': 70, 'i18n-de': 70, 'i18n-ko': 70, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
+const TASK_EST = { parity: 150, unit: 16, catalogs: 4 };
 // A --jobs task running longer than this is stopped and fails: 3× the longest seen on the CI runner (ui, 339 s).
 const TASK_TIMEOUT = +process.env.E2E_TASK_TIMEOUT || 3 * 340;
 // The groups whose behaviour depends on how the app is built (index.html + js/ + css/ files, or the single file with

@@ -175,8 +175,18 @@ export function headTags(s, page, { origin, ogImageUrl, ogImageAlt = (page !== '
 
 /** Inline markup of the catalog's page texts: **bold**, `code`, [text](href); {tool} placeholders from the proof manifest. */
 const fill = (t, vars = {}) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
-const inline = (t, vars) => esc(fill(t, vars)).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2">$1</a>');
-const mdInline = (t, vars, origin) => fill(t, vars).replace(/\]\((\/[^)\s]*)\)/g, (m, p) => `](${origin}${p})`);
+const inline = (t, vars, lang) => esc(fill(t, vars)).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, href) => `<a href="${localHref(lang, href)}">${text}</a>`);
+const mdInline = (t, vars, origin, lang) => fill(t, vars).replace(/\]\((\/[^)\s]*)\)/g, (m, p) => `](${origin}${localHref(lang, p)})`);
+/** A site link (`/proof/`, `/`, `/privacy/#x`) as a page in `lang` links it: that language's version of the page where it
+ *  exists (the app: its entry page in that language), else the link as written (files, pages in one language). */
+export function localHref(lang, href) {
+  if (!lang || lang === DEFAULT_LANG || !href.startsWith('/') || href.startsWith('//')) return href;
+  const [, path, rest] = /^([^?#]*)(.*)$/.exec(href);
+  const hit = pageAt(path);
+  if (!hit || hit.lang !== DEFAULT_LANG) return href;
+  if (hit.page === 'app') return appPath(lang) + rest;
+  return pageLangs(hit.page).includes(lang) ? pagePath(lang, hit.page) + rest : href;
+}
 
 /** The evidence of the /proof/ page: { tools, images, text(id) } (null when assets/proof/ is missing). */
 export function proofData() {
@@ -202,12 +212,12 @@ function figureHtml(s, p, id, proof, { eager = false, small = false } = {}) {
 function sectionHtml(s, p, x, proof, state) {
   const v = vars(proof), out = [`<section>`, `<h2>${esc(x.heading)}</h2>`];
   const fig = (id, o) => { const h = figureHtml(s, p, id, proof, { eager: !state.figures++, ...o }); return h; };
-  for (const q of x.paragraphs || []) out.push(`<p>${inline(q, v)}</p>`);
+  for (const q of x.paragraphs || []) out.push(`<p>${inline(q, v, s.lang)}</p>`);
   if (x.figure && proof) out.push(fig(x.figure));
-  if (x.listIntro) out.push(`<p>${inline(x.listIntro, v)}</p>`);
-  if (x.list) out.push(`<ul>\n${x.list.map((q) => `<li>${inline(q, v)}</li>`).join('\n')}\n</ul>`);
-  if (x.checklist) out.push(`<ul class="checklist">\n${x.checklist.map((q) => `<li>${inline(q, v)}</li>`).join('\n')}\n</ul>`);
-  for (const q of x.after || []) out.push(`<p>${inline(q, v)}</p>`);
+  if (x.listIntro) out.push(`<p>${inline(x.listIntro, v, s.lang)}</p>`);
+  if (x.list) out.push(`<ul>\n${x.list.map((q) => `<li>${inline(q, v, s.lang)}</li>`).join('\n')}\n</ul>`);
+  if (x.checklist) out.push(`<ul class="checklist">\n${x.checklist.map((q) => `<li>${inline(q, v, s.lang)}</li>`).join('\n')}\n</ul>`);
+  for (const q of x.after || []) out.push(`<p>${inline(q, v, s.lang)}</p>`);
   if (x.figures && proof) out.push(`<div class="figures">\n${x.figures.map((id) => fig(id, { small: true })).join('\n')}\n</div>`);
   out.push('</section>');
   return out.join('\n');
@@ -267,7 +277,7 @@ function cjkCss(lang) {
 }
 const ui = '"Source Sans 3",-apple-system,"Segoe UI",system-ui,"Noto Sans",var(--cjk),sans-serif';
 
-/** The footers' links: the site's own pages (English), then every form page. A form page is named in its own language
+/** The footers' links: the site's own pages (in the footer's language where they exist, else English), then every form page. A form page is named in its own language
  *  on pages of that language, else in the footer's language when its catalog names it, else in English (so a page in
  *  another script never needs a CJK font for its footer). */
 function footerLinks(s, current) {
@@ -277,7 +287,7 @@ function footerLinks(s, current) {
     return u === current ? `<span aria-current="page"${l}>${esc(label)}</span>` : `<a href="${u}"${l}${lang === s.lang ? '' : ` hreflang="${lang}"`}>${esc(label)}</a>`;
   };
   return {
-    site: STATIC_PAGES.filter((x) => en.pages[x] && en.nav[x]).map((x) => link(DEFAULT_LANG, x, en.nav[x], DEFAULT_LANG)),
+    site: STATIC_PAGES.filter((x) => en.pages[x] && en.nav[x]).map((x) => (pageLangs(x).includes(s.lang) && s.nav[x] ? link(s.lang, x, s.nav[x], s.lang) : link(DEFAULT_LANG, x, en.nav[x], DEFAULT_LANG))),
     forms: FORM_PAGES.map((x) => {
       const f = formPage(x), [label, ll] = f.lang === s.lang ? [f.s.nav[x], f.lang] : s.nav[x] ? [s.nav[x], s.lang] : [en.nav[x], DEFAULT_LANG];
       return link(f.lang, x, label, ll);
@@ -291,8 +301,8 @@ export function staticPage(s, page, { head = '', analytics = '' } = {}) {
   const proof = p.figures ? proofData() : null, state = { figures: 0 };
   if (p.figures && !proof) throw new Error(`${page}: no ${PROOF_DIR}/manifest.json (run node tools/proof-assets.mjs)`);
   const form = FORM_PAGES.includes(page);
-  const cta = form ? `<p class="cta"><a class="btn" href="${esc(layoutHref(s.lang, p.layout || 'default'))}">${esc(p.cta)}</a></p>${p.ctaNote ? `\n<p class="note">${inline(p.ctaNote)}</p>` : ''}` : '';
-  const faq = p.faq && p.faq.length ? `\n<section class="faq">\n<h2>${esc(s.nav.faq)}</h2>\n${p.faq.map((x) => `<h3>${esc(x.q)}</h3>\n<p>${inline(x.a)}</p>`).join('\n')}\n</section>` : '';
+  const cta = form ? `<p class="cta"><a class="btn" href="${esc(layoutHref(s.lang, p.layout || 'default'))}">${esc(p.cta)}</a></p>${p.ctaNote ? `\n<p class="note">${inline(p.ctaNote, {}, s.lang)}</p>` : ''}` : '';
+  const faq = p.faq && p.faq.length ? `\n<section class="faq">\n<h2>${esc(s.nav.faq)}</h2>\n${p.faq.map((x) => `<h3>${esc(x.q)}</h3>\n<p>${inline(x.a, {}, s.lang)}</p>`).join('\n')}\n</section>` : '';
   const body = p.sections.map((x) => sectionHtml(s, p, x, proof, state)).join('\n') + faq + (cta ? '\n' + cta : '');
   const f = footerLinks(s, current);
   return `<!DOCTYPE html>
@@ -317,6 +327,8 @@ body{margin:0;font:16px/1.55 ${ui};color:var(--ink);background:var(--bg)}
 :lang(ja),:lang(ko){font-family:${ui};line-break:strict}
 :lang(ja) main,:lang(ko) main{line-height:1.75}
 :lang(ko){word-break:keep-all;overflow-wrap:anywhere}
+:lang(de) main{hyphens:auto;-webkit-hyphens:auto}
+:lang(de) :is(h1,h2,h3,figcaption){overflow-wrap:anywhere}
 .bar{display:flex;align-items:center;gap:8px;padding:8px 18px;min-height:61px;background:var(--panel);border-bottom:1px solid var(--line)}
 .logo{color:var(--accent);font-family:Georgia,serif;font-size:22px;line-height:1}
 .brand{font-weight:600;font-size:17px;color:inherit;text-decoration:none;white-space:nowrap}
@@ -395,7 +407,7 @@ export function siteFooter(s) {
 
 /** The Markdown version of a static page (served at its URL for Accept: text/markdown). */
 export function staticPageMarkdown(s, page, origin) {
-  const p = s.pages[page], proof = p.figures ? proofData() : null, v = vars(proof), md = (t) => mdInline(t, v, origin);
+  const p = s.pages[page], proof = p.figures ? proofData() : null, v = vars(proof), md = (t) => mdInline(t, v, origin, s.lang);
   const fence = (t) => '```text\n' + t + '\n```';
   const fig = (id) => {
     const f = p.figures[id], L = p.labels, img = proof.images[id];

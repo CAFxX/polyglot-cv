@@ -100,11 +100,25 @@ for (const lang of Object.keys(ui.messages).filter((l) => l !== 'en')) {
   arr(editor, /const LABEL_NAMES = \[([^\]]+)\]/).forEach((k) => used.add('labels.' + k));
   const unused = keys.filter((k) => !used.has(k));
   check(!unused.length, `every catalog key is used (${used.size} keys reached)` + (unused.length ? ` — unused ${unused.length}: ${unused.slice(0, 15).join(', ')}` : ''));
+  const regMissing = PCV.fields.messageKeys().filter((k) => !(k in en));
+  check(!regMissing.length, 'every word the field registry reads (labels, hints, per-layout hints, placeholders, options) is in the catalog' + (regMissing.length ? ': ' + regMissing.join(', ') : ''));
+  const img = PCV.fields.get('basics.image');
+  check(PCV.fields.hintFor(img, 'jp-rirekisho') === en['field.basics.image.hint.jp-rirekisho'].msg && PCV.fields.hintFor(img, 'default') === en['field.basics.image.hint'].msg && PCV.fields.hintFor(img, null) === en['field.basics.image.hint'].msg,
+    'a field with per-layout hints shows its layout\'s hint in a CV of that layout, the general one elsewhere (the photo: 履歴書 vs default)');
   const sections = ['profiles', ...PCV.fields.sectionOrder];
   const secMissing = sections.flatMap((s) => ['title', 'add', 'entry'].map((x) => `section.${s}.${x}`)).filter((k) => !(k in en));
   check(!secMissing.length, 'every section of the form has its title, “Add” button and entry name' + (secMissing.length ? ': ' + secMissing.join(', ') : ''));
   const layMissing = layouts.flatMap((id) => [`layout.${id}.label`, `layout.${id}.description`]).filter((k) => !(k in en));
   check(!layMissing.length, 'every layout has its name and description' + (layMissing.length ? ': ' + layMissing.join(', ') : ''));
+}
+
+/* ---------- decisions of the translations (wave 1) ---------- */
+{
+  const ko = ui.messages.ko || {}, msg = (c, k) => (typeof c[k] === 'string' ? c[k] : c[k] && c[k].msg) || '';
+  const latinMd = Object.keys(ko).filter((k) => /Markdown/.test(msg(ko, k)));
+  check(!ui.messages.ko || !latinMd.length, 'ko: Markdown is 마크다운 in every Korean message (only “.md” stays)' + (latinMd.length ? ': ' + latinMd.join(', ') : ''));
+  const sp = Object.keys(ui.messages.ja || {}).filter((k) => /[？！] (?=\S)/.test(msg(ui.messages.ja, k)));
+  check(!sp.length, 'ja: no half-width space after a full-width ？ or ！' + (sp.length ? ': ' + sp.join(', ') : ''));
 }
 
 /* ---------- English text outside the catalog that must match it ---------- */

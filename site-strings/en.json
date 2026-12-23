@@ -70,7 +70,7 @@
         {
           "heading": "Analytics on this website",
           "paragraphs": [
-            "The website (not the downloadable single-file app) uses Cloudflare Web Analytics to count visits. It sets no cookies, uses no identifiers and stores no IP addresses; it reports aggregate page views, referring sites, countries and page-load performance, and never receives anything from your CV. (Like any web server, Cloudflare processes your IP address and browser user agent to deliver each request.)",
+            "The website (not the downloadable single-file app) uses Cloudflare Web Analytics to count visits. It sets no cookies, uses no identifiers and stores no IP addresses; it reports aggregate statistics such as page views, referring sites, countries, browser, operating system and device types, and page-load performance, and never receives anything from your CV. (Like any web server, Cloudflare processes your IP address and browser user agent to deliver each request.)",
             "The app's fonts are served from this same website, not from a third-party font service."
           ]
         },
@@ -276,7 +276,7 @@
         {
           "heading": "How Polyglot CV builds it",
           "paragraphs": [
-            "Pick the \"Federal resume (USA)\" layout and fill in what the federal format prints: position and announcement number, citizenship, federal status, veterans' preference, and for each job the series and grade, hours per week, employment type, salary and supervisor, including \"may contact: Yes/No\".",
+            "Pick the \"US federal resume\" layout and fill in what the federal format prints: position and announcement number, citizenship, federal status, veterans' preference, and for each job the series and grade, hours per week, employment type, salary and supervisor, including \"may contact: Yes/No\".",
             "The page is US Letter, one plain column, 10-point text with 0.6-inch margins. Each job starts with its title and grade, with the dates on the same line; then the agency, office and location, with the hours per week; then salary and supervisor; then a short description and your accomplishments as real bullet points. Jobs, education and certifications are sorted newest first.",
             "If a job is missing its hours per week, the app tells you right on that field. If the resume runs past two pages, it warns you instead of quietly shrinking the font below 10 points, so you trim the content and keep it readable. You get the same resume as a PDF, as a Word (.docx) document and as Markdown, in the same layout. There's no security clearance field yet; for now, put your clearance in your summary or the federal status line."
           ]

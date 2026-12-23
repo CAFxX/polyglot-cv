@@ -18,6 +18,8 @@
  *   label, placeholder, hint, options' labels   the words, in the UI language (getters reading js/i18n/ui-<lang>.js, below):
  *   placeholder the expected form, with a fictitious example (in an empty text control).
  *   hint        what the field is for, where it prints, what is optional (behind an (i) button next to the label).
+ *   layoutHints the layouts with a hint of their own for the field (field.<key>.hint.<layout>), shown in a CV of that
+ *               layout instead of the general hint (hintFor), where advice differs by form (a 履歴書 expects a photo).
  * Every field and every part has a placeholder, a hint or both. */
 (function () {
   'use strict';
@@ -46,7 +48,7 @@
   app('you', 'position', 'text', { layouts: [JPS, KR, USF] });
   app('you', 'announcementNumber', 'text', { layouts: [USF] });
   app('you', 'applicantType', 'select', { layouts: [KR], options: ['', 'new', 'experienced'] });
-  you('image', 'photo', { wide: true, layouts: ['default', DE, JPR] });
+  you('image', 'photo', { wide: true, layouts: ['default', DE, JPR], layoutHints: [JPR, DE, KR, USF] });
   add('you', 'cv', 'settings.showPhoto', 'check', { layouts: ['default', DE, JPR] });
   /* 2. Contact */
   const contact = (k, t, e) => add('contact', 'master', 'basics.' + k, t, e);
@@ -57,7 +59,7 @@
     { key: 'network', type: 'text' }, { key: 'username', type: 'text' }, { key: 'url', type: 'url', wide: true }] });
   /* 3. Where you live */
   const where = (k, t, e) => add('where', 'master', 'basics.location.' + k, t, e);
-  where('countryCode', 'country');
+  where('countryCode', 'country', { wide: true });
   where('address', 'textarea', { wide: true, rows: 2 });
   where('postalCode'); where('city'); where('region');
   where('addressReading', 'text', { wide: true, layouts: [JPR] });
@@ -115,7 +117,7 @@
   sec('work', 'occupationCode', 'text', { wide: true, advanced: true });
 
   sec('education', 'institution');
-  sec('education', 'level', 'select', { layouts: [KR], options: ['', 'secondary', 'shortCycle', 'bachelor', 'master', 'doctorate', 'nonFormal'] });
+  sec('education', 'level', 'select', { layouts: [KR], wide: true, options: ['', 'secondary', 'shortCycle', 'bachelor', 'master', 'doctorate', 'nonFormal'] });
   sec('education', 'studyType', 'text', { translatable: true });
   sec('education', 'area', 'text', { translatable: true });
   sec('education', 'startDate', 'date');
@@ -222,6 +224,7 @@
       if (!key.startsWith('include.')) out.add('field.' + key + '.label');
       for (const kind of ['hint', 'placeholder']) { const sh = sharedOf(kind, key); const k = sh ? `field.${kind}.${sh}` : `field.${key}.${kind}`; if (HAS(k)) out.add(k); }
       if (obj.type === 'lines') out.add('field.' + key + '.short');
+      (obj.layoutHints || []).forEach((l) => out.add(`field.${key}.hint.${l}`));
       (Object.getOwnPropertyDescriptor(obj, 'options') ? obj.options : []).forEach(([v]) => { if (v !== '') out.add(`field.${key}.opt.${v}`); });
     };
     list.forEach((f) => { one(f, f.key); (f.parts || []).forEach((p) => one(p, f.key + '.' + p.key)); });
@@ -236,6 +239,8 @@
   list.forEach((f) => (f.parts || []).forEach((p) => partKeys.set(f.key + '.' + p.key, f)));
   const field = (key) => byKey.get(key) || partKeys.get(key) || null;
 
+  /** The hint of the field `fd` in a CV of `layout`: the layout's own (layoutHints) or the field's general hint. */
+  const hintFor = (fd, layout) => (fd && layout && (fd.layoutHints || []).includes(layout) ? T(`field.${fd.key}.hint.${layout}`) : fd && fd.hint);
   /** The layouts that print `key` (a field or a part of one), or null when every layout does. */
   function usedBy(key) {
     const f = field(key);
@@ -280,5 +285,5 @@
     return list.filter((f) => f.group === group && (!f.layouts || !lay || f.layouts.some((l) => lay.includes(l)) || (f.scope !== 'cv' && filled(f, o.values))));
   }
 
-  PCV.fields = { list, groups: GROUPS.slice(), sectionOrder: SECTION_ORDER.slice(), get: field, usedBy, translatable, translatableOf, forGroup, messageKeys, SHARED };
+  PCV.fields = { list, groups: GROUPS.slice(), sectionOrder: SECTION_ORDER.slice(), get: field, usedBy, translatable, translatableOf, forGroup, messageKeys, hintFor, SHARED };
 })();

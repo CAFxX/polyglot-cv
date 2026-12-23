@@ -49,7 +49,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .export-panel{position:absolute;inset-inline-end:0;top:calc(100% + 6px);width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 80px);overflow:auto;overscroll-behavior:contain;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.14);padding:4px 8px 10px;z-index:30}
 .export-panel[hidden]{display:none}
 .export-head{display:flex;align-items:center;gap:8px;padding-block:2px;padding-inline:8px 0}
-.export-head h2{flex:1;min-width:0;margin:0;font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.export-head h2{flex:1;min-width:0;margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .export-cv{font-weight:400;color:var(--muted);unicode-bidi:plaintext}
 .export-panel .icon.export-close{width:44px;height:44px;font-size:15px}
 .export-group{margin:10px 8px 2px;font-size:12.5px;font-weight:600;color:var(--muted)}
@@ -268,7 +268,7 @@ li.bullet input{flex:1;min-width:0;border:1px solid var(--line);border-radius:7p
 .marker{font-size:11.5px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:0 8px;white-space:nowrap}
 .lang-code{color:var(--muted)}
 /* validation status of the generated file (js/validate.js) */
-.format-valid{align-self:center;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%}
+.format-valid{align-self:center;font-size:12.5px;color:var(--muted);max-width:46%;overflow-wrap:anywhere}
 .format-valid[data-state="ok"]{color:var(--ok)}.format-valid[data-state="bad"]{color:var(--danger);font-weight:600}
 .notes li.invalid{color:var(--danger)}
 details.item>details.more{margin:0 10px 10px;border-top:1px dashed var(--line)}
@@ -410,3 +410,10 @@ li.bullet>.field-notes{order:4;flex-basis:100%}
   .menu-list,.export-panel{box-shadow:0 10px 30px rgba(0,0,0,.5)}
   .photo-prev{background:var(--line)}
 }
+/* the interface's language (html lang, js/ui.js): line breaking by its rules, never by cutting text. Japanese: strict
+   kinsoku; Korean: break between words (eojeol), not inside them; German: hyphenate long compounds, and break anywhere
+   only where a word still does not fit. CJK text in the system's own fonts (no web font is fetched for the interface). */
+:lang(ja){--ui:"PCV Sans","Source Sans 3","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic",Meiryo,"Noto Sans CJK JP","Noto Sans JP",-apple-system,"Segoe UI",system-ui,sans-serif;line-break:strict}
+:lang(ko){--ui:"PCV Sans","Source Sans 3","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",-apple-system,"Segoe UI",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+:lang(de){hyphens:auto;-webkit-hyphens:auto;overflow-wrap:anywhere}
+:lang(de) :is(input,textarea,select,code,pre,[translate="no"]){hyphens:manual;-webkit-hyphens:manual}

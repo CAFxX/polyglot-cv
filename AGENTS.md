@@ -11,7 +11,7 @@ into `dist/polyglot-cv.html`.
 
 ## Layout of the code
 - `js/core.js` utilities (dates, XML, ZIP, `PCV.VERSION`); `js/model.js` the canonical model (JSON Resume 1.0.0 +
-  optional extensions, documented in its header) and samples; `js/fields.js` the field registry (every form field: group, scope, layouts that print it, translatable, sensitive, placeholder and hint); `js/cvs.js` the document model (master CV + derived
+  optional extensions, documented in its header) and samples; `js/fields.js` the field registry (every form field: group, scope, layouts that print it, translatable, sensitive, placeholder and hint, per-layout hints `layoutHints`); `js/cvs.js` the document model (master CV + derived
   CVs in `meta.polyglotcv.cvs`, internal ids, tailoring: overrides/staleness/show/order/new-item review, `materialize` → plain JSON Resume, import migration, backup); `js/names.js` the family-name choices of a name (grapheme-aware splits, never guessed) and their application; `js/i18n.js` section labels; `js/codes.js` ISO codes,
   phones (libphonenumber), CEFR.
 - `js/ui.js` the interface's language (`PCV.ui.t(key, params)`: ICU-style placeholders, plural, select, Intl numbers and
@@ -45,7 +45,7 @@ into `dist/polyglot-cv.html`.
   and notices are `PCV.ui.note(key, params, { path })` (English `message` for agents and files, shown with `PCV.ui.text`);
   errors a person reads are `PCV.ui.error`. The person's text and proper names in the page are `translate="no"`. Words
   printed in a CV are not the interface's (`js/i18n.js`, the layouts). CSS uses logical properties only. `tests/i18n.mjs`
-  and the e2e group `i18n` (pseudo-locales) enforce it.
+  and the e2e groups `i18n` (pseudo-locales) and `i18n-<lang>` (each real language: no text cut, clipped or overlapping at 1280 and 360 px) enforce it. A translation never breaks the layout: shorten the wording first, otherwise fix the layout, never hide text; change a translated message only with its English source.
 - Never encode falsehoods about people: never split or reorder a name in code (only explicit `givenName` /
   `familyName` given by the person); every field optional; addresses free-form; dates may be partial; no gender
   binary; no required birth date, photo, nationality or phone country.

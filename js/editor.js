@@ -183,7 +183,8 @@
    * height and their controls start on the same line, however the labels wrap. A check field has no label row: its
    * checkbox and label are in the body, on the controls' line. */
   function wrapper(fd, id, path, kids, cls, cvx) {
-    const tp = fd.hint ? tip(fd.hint, 'h-' + id, fd.label) : null;
+    const hint = PCV.fields.hintFor(fd, ctx && ctx.cv && ctx.cv.settings && ctx.cv.settings.layout);
+    const tp = hint ? tip(hint, 'h-' + id, fd.label) : null;
     const list = withTip(kids, tp);
     const isHead = (k) => k.nodeType === 1 && (k.classList.contains('label-row') || k.tagName === 'LABEL');
     const i = list.findIndex(isHead);

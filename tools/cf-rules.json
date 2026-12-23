@@ -5,14 +5,26 @@
   "refPrefix": "polyglotcv-md-",
   "pages": [
     "/",
+    "/de/app/",
+    "/ja/app/",
+    "/ko/app/",
     "/privacy/",
     "/ats-friendly-resume/",
     "/proof/",
     "/us-federal-resume/",
     "/europass-cv/",
+    "/de/privacy/",
+    "/de/ats-friendly-resume/",
+    "/de/proof/",
     "/de/lebenslauf/",
+    "/ja/privacy/",
+    "/ja/ats-friendly-resume/",
+    "/ja/proof/",
     "/ja/rirekisho/",
     "/ja/shokumu-keirekisho/",
+    "/ko/privacy/",
+    "/ko/ats-friendly-resume/",
+    "/ko/proof/",
     "/ko/iryeokseo/"
   ]
 }

@@ -3,7 +3,7 @@
 // randomness (document ids, PDF file ids), then make every export: each sample (and an empty CV) in each layout, as
 // PDF, Word and Markdown, with the data and without it (PDF without attachments, Word without its Custom XML parts,
 // Markdown without data definitions), and its five data files; and a PDF and a Word document with maximum compression (Zopfli:
-// slow). Also the same app surface: the PCV modules,
+// slow). Then the single file again with its interface in each translated language (ja, de, ko): the same bytes. Also the same app surface: the PCV modules,
 // formats, layouts, WebMCP tools and their schemas, the agent docs. Any difference fails, and both files are written
 // to <outDir>/parity/{a,b}/ for a diff.
 // The full e2e suite (tests/e2e.mjs) runs on the single file; this check carries its export results over to the source
@@ -22,7 +22,7 @@ const SAMPLE_LIST = ['en', 'ar', 'ja', 'ko', 'de', 'us', 'all', 'empty'], NODATA
 const NOW = new Date('2026-03-04T05:06:07Z');
 
 const browser = await chromium.launch();
-const open = async (file) => {
+const open = async (file, query = '') => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await ctx.addInitScript(() => {
     // the same "random" numbers in both builds: a PRNG, reseeded before every export (window.__seed)
@@ -40,7 +40,7 @@ const open = async (file) => {
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   await page.clock.setFixedTime(NOW);
-  await page.goto('file://' + file);
+  await page.goto('file://' + file + query);
   await page.waitForFunction(() => window.PCV && window.PCV.app);
   // the app's own work at start (the preview PDF) done: nothing else draws on the seeded numbers meanwhile
   await page.waitForFunction(() => window.PCV.app.previewPDF && window.PCV.app.previewPDF.n > 0 && !/Typesetting/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 90000 });
@@ -105,6 +105,14 @@ check(!a.errors.length && !b.errors.length, 'no console/page errors in either bu
 // the check itself is deterministic: some of the single file's exports again, in a second page, are the same
 const c = await open(B), rc = await exportsOf(c.page, ['ar'], ['ar']), unstable = Object.keys(rc.out).filter((k) => rb.out[k] !== rc.out[k]);
 check(!unstable.length, 'the exports are deterministic (fixed clock, seeded randomness): a second run gives the same bytes' + (unstable.length ? ': ' + unstable.slice(0, 12).join(' ') : ''));
+// the interface's language changes no export: the single file with its interface in each translated language makes the
+// same bytes (the CV's words come from the CV's language and layout, never from the interface's)
+for (const [lang, samples, nodata] of [['ja', SAMPLE_LIST, ['all']], ['de', ['all', 'de', 'en'], ['all']], ['ko', ['all', 'ko', 'us'], ['all']]]) {
+  const u = await open(B, '?ui-lang=' + lang), shown = await u.page.evaluate(() => window.PCV.ui.lang), ru = await exportsOf(u.page, samples, nodata);
+  const diff = Object.keys(ru.out).filter((k) => rb.out[k] !== ru.out[k]);
+  check(shown === lang && Object.keys(ru.out).length > 50 && !diff.length && ru.agentDocs === rb.agentDocs && !u.errors.length, `with the interface in ${lang}: the same ${Object.keys(ru.out).length} exports, byte for byte, and the same agent instructions` + (diff.length ? ': ' + diff.slice(0, 12).join(' ') : '') + (u.errors.length ? ' — errors: ' + u.errors.join(' | ') : ''));
+  await u.page.context().close();
+}
 await browser.close();
 console.log(`  (${Math.round((Date.now() - t0) / 1000)} s)`);
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
