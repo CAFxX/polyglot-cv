@@ -88,6 +88,15 @@ export function layoutScan(opts = {}) {
     for (const el of document.body.querySelectorAll('*')) {
       if (el.closest(CV) || el.closest('.sr-only') || !shown(el)) continue;
       const s = getComputedStyle(el), own = s.direction, up = dirOf(el.parentElement);
+      // real right-to-left text (no pseudo-locale marker needed): a value or a block that takes its direction from its
+      // first letter (<bdi>, dir="auto", plaintext) laid out left to right although it holds the interface's words (a
+      // translated layout name that starts with Latin, “(ألمانيا) Lebenslauf”; a message under dir="auto"): PCV.ui.label
+      // isolates such a value right to left, and a message keeps the interface's direction. The person's own text
+      // (translate="no") may go either way.
+      if (ui && own === 'ltr' && up === 'rtl' && (el.localName === 'bdi' || el.getAttribute('dir') === 'auto' || s.unicodeBidi === 'plaintext') && !el.closest('[translate="no"], input, textarea, select, option, pre, code, [dir="ltr"]')) {
+        const mine = [...el.childNodes].filter((c) => c.nodeType === 3).map((c) => c.nodeValue).join('');
+        if (RTLCHAR.test(mine) && !mine.includes(RLO)) out.add(`rtl: the interface's words laid out left to right in a value or block that takes its first letter's direction (PCV.ui.label for a translated value; no dir="auto" on a message): ${name(el)}`);
+      }
       // an inline element in another direction than its line: its logical margin lands on the other side (".pdfPDF")
       if (/^inline/.test(s.display) && own !== up && Math.abs(parseFloat(s.marginLeft) - parseFloat(s.marginRight)) > 0.5) out.add(`rtl: an inline element in another direction than its line has its margin on the wrong side (glued to its neighbour): ${name(el)}`);
       // a block in its own direction (dir="auto", direction, plaintext) aligned by it, away from the interface's start

@@ -202,6 +202,10 @@
     },
   };
   const sharedOf = (kind, key) => Object.keys(SHARED[kind]).find((n) => SHARED[kind][n].includes(key));
+  /** Values of hints and placeholders that are data, not words (the same in every language, e.g. a code a form expects):
+   *  parameters, so a right-to-left interface isolates them (in Arabic, “10-point (CPS)” written into the text would be
+   *  laid out out of order). */
+  const PARAMS = { 'field.basics.application.veteransPreference.hint': { example: '10-point (CPS)' } };
   const ui = () => PCV.ui;
   const T = (k, p) => (ui() ? ui().t(k, p) : k);
   const HAS = (k) => !!(ui() && ui().has(k));
@@ -211,7 +215,7 @@
     const get = (name, fn) => Object.defineProperty(obj, name, { get: fn, enumerable: true, configurable: true });
     get('label', () => (key.startsWith('include.') ? T('field.include.label', { label: T('field.basics.application.' + key.slice(8) + '.label') }) : T('field.' + key + '.label')));
     for (const kind of ['hint', 'placeholder']) {
-      get(kind, () => { const sh = sharedOf(kind, key); const k = sh ? `field.${kind}.${sh}` : `field.${key}.${kind}`; return HAS(k) ? T(k) : undefined; });
+      get(kind, () => { const sh = sharedOf(kind, key); const k = sh ? `field.${kind}.${sh}` : `field.${key}.${kind}`; return HAS(k) ? T(k, PARAMS[k]) : undefined; });
     }
     if (obj.type === 'lines') get('short', () => T('field.' + key + '.short'));
     if (Array.isArray(values)) get('options', () => values.map((v) => [v, v === '' ? T('field.none') : T(`field.${key}.opt.${v}`)]));

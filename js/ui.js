@@ -33,7 +33,9 @@
  *          from the eye, so tests/layout-scan.mjs (opts.only 'rtl', on every screen of the e2e group i18n) reads them:
  *          a value outside its isolate, a message under dir="auto" or plaintext, code not left to right …
  * Right to left: in an rtl language every value put into a message is isolated (FSI … PDI; PCV.ui.dom and the editor's
- * h() make them <bdi> elements); left-to-right languages get no isolates (English unchanged). Arabic writes Western digits
+ * h() make them <bdi> elements); a value that is itself text in the interface's language (PCV.ui.label: a layout's name,
+ * another message) is isolated right to left when it has right-to-left letters (RLI … PDI, <bdi dir="rtl">), as its
+ * words are in the interface's order; left-to-right languages get no isolates (English unchanged). Arabic writes Western digits
  * (Intl with -u-nu-latn: numbers, dates, times, plural #); its plural forms come from Intl.PluralRules.
  * A catalog's name is its tag in the page, except where it leaves the script open: zh (Simplified Chinese) is zh-Hans in
  * <html lang> and lang attributes (tagOf), as in the site's hreflang. */
@@ -224,8 +226,18 @@
    *  the isolates into <bdi> elements (PCV.ui.dom); in plain text (a title, an aria-label, confirm()) they stay as they
    *  are. Never in a left-to-right language (English is byte for byte as before), never in stored text (tIn) or the
    *  English messages of notes and errors (en). Not the markers of DOM nodes (parts): those nodes are the caller's. */
-  const FSI = '\u2068', PDI = '\u2069';
+  const FSI = '\u2068', PDI = '\u2069', RLI = '\u2067';
   const iso = (l, v) => (v === '' || dirOf(l) !== 'rtl' || /^\u0000\d+\u0000$/.test(v) ? v : FSI + v + PDI);
+  /** Text in the interface's language put into a message as a value (a layout's name, another message: PCV.ui.label):
+   *  in a right-to-left interface it is isolated right to left when it has right-to-left letters (RLI … PDI), so a
+   *  translated name that starts with Latin or CJK, “Lebenslauf (ألمانيا)”, keeps its words in the interface's order;
+   *  a name all in Latin letters, “Europass CV (XML)”, keeps the first-strong isolate (its closing bracket stays its own). */
+  const RTL_LETTER = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+  const isoUi = (l, v) => (v === '' || dirOf(l) !== 'rtl' ? v : RTL_LETTER.test(v) ? RLI + v + PDI : iso(l, v));
+  const LABEL = typeof Symbol === 'function' ? Symbol('PCV.ui.label') : '__pcvLabel';
+  /** A value that is text in the interface's language (see isoUi): t(key, { layout: PCV.ui.label(name) }). Its text is
+   *  String(value); for parameters of t / parts only (not notes, not stored text). */
+  const label = (text) => { const o = { toString: () => String(text) }; o[LABEL] = String(text); return Object.freeze(o); };
   function render(ns, p, l, cl, pound) {
     let out = '';
     for (const n of ns) {
@@ -242,6 +254,7 @@
       else if (n.type === 'number') out += Number.isFinite(Number(v)) && v !== '' && v != null ? iso(l, fmtNumber(l, Number(v))) : '{' + n.arg + '}';
       else if (n.type === 'date' || n.type === 'time') out += iso(l, fmtDate(l, v, n.type, n.style));
       else if (v == null) out += '{' + n.arg + '}';
+      else if (typeof v === 'object' && v[LABEL] != null) out += isoUi(l, v[LABEL]);
       else out += iso(l, typeof v === 'number' ? fmtNumber(l, v) : String(v));
     }
     return out;
@@ -298,12 +311,24 @@
     try { return format(current(), key, p); } catch (e) { return String(key); }
   }
   /** The message in the language `tag` (a CV's language: the person's data written in it): that language's message
-   *  (or its base language's); for a language the app has no catalog for, the interface's language (the person reads
+   *  (or its base language's in the same script; another script: OTHER_SCRIPT); for a language the app has no catalog for, the interface's language (the person reads
    *  it), not English; never a pseudo-locale (unless pseudoOk: text shown, not stored; English then), and without
    *  bidirectional control characters (stored text). */
+  /** The language of stored text for a CV in a script the app has no catalog for, whose language has one in another
+   *  script (zh-TW, zh-HK, zh-Hant: Traditional Chinese; the catalog zh is Simplified): never the other script. English,
+   *  as the interface of such a browser falls back to; null would give the interface's language instead. */
+  const OTHER_SCRIPT = SOURCE;
+  /** The catalog for stored text in a CV's language `c` (canonical), as tIn picks it. */
+  function catalogIn(c) {
+    if (messages[c]) return c;
+    const m = match(c, false); // (same language and script: de-AT → de, zh-CN → zh)
+    if (m) return m;
+    if (OTHER_SCRIPT && available(false).includes(baseOf(c))) return OTHER_SCRIPT; // (zh-TW: the language's catalog is in another script)
+    return isPseudo(current()) ? SOURCE : current();
+  }
   function tIn(tag, key, p, pseudoOk) {
     let l = SOURCE;
-    try { const c = Intl.getCanonicalLocales(String(tag || ''))[0]; if (c && isPseudo(c)) l = pseudoOk ? c : SOURCE; else if (c) l = messages[c] ? c : messages[baseOf(c)] ? baseOf(c) : (match(c, false) || (isPseudo(current()) ? SOURCE : current())); } catch (e) { /* English */ }
+    try { const c = Intl.getCanonicalLocales(String(tag || ''))[0]; if (c && isPseudo(c)) l = pseudoOk ? c : SOURCE; else if (c) l = catalogIn(c); } catch (e) { /* English */ }
     if (pseudoOk && isPseudo(l)) { try { return format(l, key, p); } catch (e) { return String(key); } }
     try { return format(l, key, p).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ''); } catch (e) { return String(key); }
   }
@@ -321,17 +346,17 @@
     return t(key, q).split(/(\u0000\d+\u0000)/).filter(Boolean).map((x) => nodes.get(x) || x);
   }
 
-  /** Text with isolated values (render) as a list of strings and <bdi data-param> elements, for the DOM (nested
-   *  isolates nest). Text without them comes back as it is: [text]. */
+  /** Text with isolated values (render) as a list of strings and <bdi data-param> elements (dir="rtl" for an RLI isolate,
+   *  isoUi), for the DOM (nested isolates nest). Text without them comes back as it is: [text]. */
   function dom(text) {
     const s = String(text);
-    if (s.indexOf(FSI) < 0) return s ? [s] : [];
+    if (s.indexOf(FSI) < 0 && s.indexOf(RLI) < 0) return s ? [s] : [];
     const top = [], open = []; // (the <bdi> elements still open, innermost last)
     let buf = '';
     const put = (x) => { if (open.length) open[open.length - 1].append(x); else top.push(x); };
     const flush = () => { if (buf) put(buf); buf = ''; };
     for (const c of s) {
-      if (c === FSI) { flush(); const b = document.createElement('bdi'); b.setAttribute('data-param', ''); put(b); open.push(b); }
+      if (c === FSI || c === RLI) { flush(); const b = document.createElement('bdi'); b.setAttribute('data-param', ''); if (c === RLI) b.dir = 'rtl'; put(b); open.push(b); }
       else if (c === PDI && open.length) { flush(); open.pop(); }
       else buf += c;
     }
@@ -339,7 +364,7 @@
     return top;
   }
   /** Text without the isolates of its values (to compare with an element's textContent built by dom()). */
-  const plain = (text) => String(text).replace(/[\u2068\u2069]/g, '');
+  const plain = (text) => String(text).replace(/[\u2067-\u2069]/g, '');
 
   /** A warning or notice: English `message` (agents, files), localized on screen by text(). `extra`: e.g. { path }. */
   function note(key, p, extra) {
@@ -395,7 +420,7 @@
     messages, PSEUDO: Object.keys(PSEUDO), SOURCE, STORE, load,
     /** A subset of a language's messages (tools/build-site.mjs): kept unless the full catalog is already here. */
     partial: (l, msgs) => { if (!messages[l]) { messages[l] = msgs; partial.add(l); } },
-    t, tIn, en, has, parts, note, text, error, errorText, apply, setLang, dom, plain,
+    t, tIn, en, has, parts, note, text, error, errorText, apply, setLang, dom, plain, label,
     /** The direction for a warning's or notice's text: the interface's for a catalog message, else its own ('auto'). */
     dirOfNote: (w) => (w && typeof w === 'object' && w.key && has(w.key) ? dirOf(current()) : 'auto'),
     get lang() { return current(); },

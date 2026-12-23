@@ -3654,13 +3654,13 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
         // right to left: a zoomed page can be panned to both edges (the rtl scan of the state checks every part is in reach)
         const zoom = await p.evaluate(async () => {
           const v = document.querySelector('#pdf-view'), r = v.getBoundingClientRect();
-          for (let i = 0; i < 3; i++) v.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, clientX: r.left + r.width / 2, clientY: r.top + 40, bubbles: true, cancelable: true }));
+          for (let i = 0; i < 3; i++) v.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, clientX: r.left + r.width / 2, clientY: r.top + 110, bubbles: true, cancelable: true })); // (around the page's first line: a zoom into its top margin shows a blank sheet)
           await new Promise((ok) => setTimeout(ok, 100));
           const before = v.scrollLeft; v.scrollLeft = -1e6; const a = v.scrollLeft; v.scrollLeft = 1e6; const b = v.scrollLeft; v.scrollLeft = before;
           return { range: Math.abs(b - a), cw: v.clientWidth, w: Math.round(v.firstElementChild.getBoundingClientRect().width) };
         });
         if (!(zoom.w > zoom.cw * 1.5 && zoom.range >= zoom.w - zoom.cw - 40)) check(false, `${lang} ${dev}: a zoomed preview can be panned across the whole page (${JSON.stringify(zoom)})`);
-        await over('Preview zoomed in');
+        await p.waitForTimeout(400); await over('Preview zoomed in'); // (the pages redrawn sharp at the zoom)
         await p.evaluate(() => { const v = document.querySelector('#pdf-view'); for (let i = 0; i < 3; i++) v.dispatchEvent(new WheelEvent('wheel', { deltaY: 200, ctrlKey: true, bubbles: true, cancelable: true })); });
       }
       await edit();
@@ -3668,7 +3668,14 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
         await p.click(btn);
         await p.evaluate((k) => [...document.querySelectorAll('[role=menuitem]')].filter((x) => x.offsetParent)[k].click(), pick);
         await p.waitForSelector('dialog[open]'); await over(what + ' dialog');
-        if (what === 'Source') { await p.fill('#json-edit', '[1, 2]'); await p.waitForTimeout(400); await over('Source dialog: not applied'); await p.click('#json-dialog button[value="apply"]'); await over('Source dialog: refused'); }
+        if (what === 'Source') {
+          await p.fill('#json-edit', '[1, 2]'); await p.waitForTimeout(400); await over('Source dialog: not applied');
+          // refused: a resume that would remove the open CV, and its confirm() answered No (Playwright dismisses it)
+          await p.fill('#json-edit', JSON.stringify({ basics: { name: 'Other' } })); await p.click('#json-dialog button[value="apply"]');
+          await p.waitForFunction(() => document.querySelector('#json-status').textContent === window.PCV.ui.plain(window.PCV.ui.t('source.kept')), null, { timeout: 5000 });
+          if (await p.evaluate(() => window.PCV.app.doc.basics.name === 'Other')) check(false, `${K.cur.lang} ${dev}: the refused Source edit was not applied`);
+          await over('Source dialog: refused');
+        }
         await K.closeDialogs(p);
       }
       await p.click('#more-btn'); await p.evaluate(() => [...document.querySelectorAll('#more-menu [role=menuitem]')][1].click());

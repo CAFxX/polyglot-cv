@@ -47,7 +47,7 @@ into `dist/polyglot-cv.html`.
   CV's language when the app has a catalog for it, else in the interface's language (never English the person may not
   read, never a pseudo-locale); exports never depend on the interface's language (tests/parity.mjs). Words
   printed in a CV are not the interface's (`js/i18n.js`, the layouts). CSS uses logical properties only. Right to left: a message's values come isolated from `PCV.ui.t` (FSI … PDI in an rtl
-  interface): put messages into the page with `h()` / `add()` or `PCV.ui.dom` (they become `<bdi>`), not `textContent`;
+  interface): put messages into the page with `h()` / `add()` or `PCV.ui.dom` (they become `<bdi>`), not `textContent`; a value that is itself the interface's text (a layout's name, another message) goes in as `PCV.ui.label(text)` (isolated right to left when it holds right-to-left letters), data written in no language (a code a form expects) as a parameter, never as Latin text in an Arabic message;
   catalog warnings take `PCV.ui.dirOfNote(w)`, never `dir="auto"`; code, JSON, addresses, phones, dates and file names
   stay `direction:ltr` (never `unicode-bidi:plaintext` for code); no bidi control characters in catalogs. `tests/i18n.mjs`
   and the e2e groups `i18n` (pseudo-locales), `i18n-ja-de-ko`, `i18n-latin` and `i18n-zh-ar` (each real language: no text cut, clipped or overlapping at 1280 and 360 px) enforce it. A translation never breaks the layout: shorten the wording first, otherwise fix the layout, never hide text; change a translated message only with its English source.

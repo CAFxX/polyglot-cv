@@ -100,7 +100,7 @@
     const go = (path) => { showPane('edit'); PCV.editor.reveal(path); };
     el.append(h('details', { open: warningsOpen, ontoggle: (e) => { warningsOpen = e.target.open; } },
       h('summary', null, t('warnings.summary', { count: w.length })),
-      h('ul', null, w.map((x) => h('li', null, h('b', null, t('warnings.item', { source: x.source })), h('span', { dir: ui.dirOfNote(x) }, ui.text(x)),
+      h('ul', null, w.map((x) => h('li', null, h('b', null, t('warnings.item', { source: ui.label(x.source) })), h('span', { dir: ui.dirOfNote(x) }, ui.text(x)),
         x.path && PCV.editor.hasField(x.path) ? [' ', h('button', { type: 'button', class: 'link go-field', 'data-path': x.path, onclick: () => go(x.path) }, t('warnings.goToField'))] : null)))));
   }
 
@@ -335,7 +335,7 @@
     const cv = activeRecord(), title = cv ? cv.title : t('cv.master');
     const bar = $('#editing-title'), text = t('bar.editing', { title });
     // live region: announced when the CV changes. Only the title may be cut short (ellipsis), never “Editing:”.
-    if (bar.textContent !== ui.plain(text)) bar.replaceChildren(...ui.parts('bar.editing', { title: h('span', { class: 'editing-name', translate: cv ? 'no' : null }, title) }).map((x) => (typeof x === 'string' ? h('span', null, x) : x)));
+    if (ui.plain(bar.textContent) !== ui.plain(text)) bar.replaceChildren(...ui.parts('bar.editing', { title: h('span', { class: 'editing-name', translate: cv ? 'no' : null }, title) }).map((x) => (typeof x === 'string' ? h('span', null, x) : x)));
     $('#open-settings').hidden = !cv;
     labelPreview(title);
     $('#switcher-title').textContent = title;
@@ -351,7 +351,7 @@
     const act = (label, run, cls) => h('button', { type: 'button', role: 'menuitem', tabindex: '-1', class: cls, onclick: () => { closeMenus(true); run(); } }, label);
     $('#switcher-menu').replaceChildren(
       radio(null, t('cv.master'), t('switcher.masterDetail')),
-      ...cvs().map((c) => { const n = counts.get(c.id); return radio(c.id, c.title, n ? t('switcher.toReview', { count: n }) : t('switcher.cvDetail', { layout: layoutLabel(c.settings.layout), locale: c.settings.locale })); }),
+      ...cvs().map((c) => { const n = counts.get(c.id); return radio(c.id, c.title, n ? t('switcher.toReview', { count: n }) : t('switcher.cvDetail', { layout: ui.label(layoutLabel(c.settings.layout)), locale: c.settings.locale })); }),
       h('hr', { role: 'separator' }),
       act(t('switcher.newCv'), newCV),
       ...(cv ? [h('hr', { role: 'separator' }), h('div', { class: 'menu-group', role: 'presentation' }, t('switcher.thisCv')),
@@ -468,7 +468,7 @@
       const { bytes, pages } = await makePDF({ compress: 'fast' });
       Object.assign(pdf, { key, bytes, n: pdf.n + 1, pages });
       labelPreview();
-      setStatus('preview.status', { pages, kb: (bytes.length / 1024).toFixed(0), embed: embedOn() ? 'yes' : 'no' });
+      setStatus('preview.status', { pages, size: ((kb) => () => ui.label(t('preview.size', { kb })))((bytes.length / 1024).toFixed(0)), embed: embedOn() ? 'yes' : 'no' });
       showPDF();
     } catch (e) { console.error(e); pdf.key = null; setStatus('preview.error', { error: ui.errorText(e) }); }
     finally { pdfBusy = false; }
@@ -635,7 +635,7 @@
   function renderExport() {
     if (!panel) return;
     const keep = document.activeElement && panel.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-    const embed = embedOn(), layout = layoutLabel(layoutOf(PCV.layouts));
+    const embed = embedOn(), layout = ui.label(layoutLabel(layoutOf(PCV.layouts)));
     const cv = activeRecord(), title = cv ? cv.title : t('cv.master');
     const inside = embed ? 'yes' : 'no';
     const detail = { pdf: t('export.detail.layout', { layout, inside }), docx: t('export.detail.layout', { layout, inside }), md: t('export.detail.md', { inside }),
@@ -663,7 +663,7 @@
         h('ul', { class: 'pkgs' }, row(pkg('zip')))),
       h('section', { class: 'export-data' },
         h('h3', { class: 'export-group' }, h('button', { type: 'button', class: 'export-more', id: 'export-data-btn', 'data-key': 'data', 'aria-expanded': String(dataOpen), 'aria-controls': 'export-data',
-          onclick: () => { dataOpen = !dataOpen; renderExport(); } }, h('span', { class: 'caret', 'aria-hidden': 'true' }), t('export.dataFiles'), h('span', { class: 'export-count' }, ' ' + t('export.count', { count: data.length })))),
+          onclick: () => { dataOpen = !dataOpen; renderExport(); } }, h('span', { class: 'caret', 'aria-hidden': 'true' }), t('export.dataFiles'), h('span', { class: 'export-count' }, ((c) => (/^[\u3000-\u303f\uff00-\uffef]/.test(c) ? c : ' ' + c))(t('export.count', { count: data.length }))))),
         h('ul', { class: 'pkgs', id: 'export-data', hidden: !dataOpen }, data.map(row))));
     const back = keep && panel.querySelector(`[data-key="${keep}"]`);
     if (back) back.focus();
@@ -718,7 +718,7 @@
   async function replaceOk(what) {
     if (isEmpty()) return true;
     const n = cvs().length;
-    return !!(await ask({ title: t('replace.title'), text: t('replace.text', { what, count: n }),
+    return !!(await ask({ title: t('replace.title'), text: t('replace.text', { what: ui.label(what), count: n }),
       buttons: [['replace', t('replace.ok'), 'danger']] }));
   }
   async function samples() {
@@ -804,7 +804,7 @@
     const rank = (f) => { const base = f.name.split('/').pop(); const i = PREFER.indexOf(base); return i < 0 ? (/\.pdf$/i.test(base) ? 50 : /\.docx$/i.test(base) ? 51 : /\.(md|markdown)$/i.test(base) ? 52 : 99) : i; };
     const sorted = files.slice().sort((a, b) => rank(a) - rank(b));
     for (const f of sorted) {
-      try { const r = await importFile(f.name, f.data); return Object.assign({}, r, { source: `${r.source} (from ${container}: ${f.name})`, sourceText: t('import.source.inside', { source: r.sourceText || r.source, container, file: f.name }) }); }
+      try { const r = await importFile(f.name, f.data); return Object.assign({}, r, { source: `${r.source} (from ${container}: ${f.name})`, sourceText: t('import.source.inside', { source: ui.label(r.sourceText || r.source), container, file: f.name }) }); }
       catch (e) { /* try the next file */ }
     }
     throw ui.error('import.nothingIn', { container });
@@ -844,7 +844,7 @@
       const name = M.displayName(M.normalize(r.model).basics) || file.name, source = r.sourceText || r.source;
       let how = 'replace';
       if (!isEmpty()) {
-        const a = await ask({ title: t('import.title', { name }), text: t('import.question', { source }), list: true,
+        const a = await ask({ title: t('import.title', { name }), text: t('import.question', { source: ui.label(source) }), list: true,
           body: h('ul', { class: 'hint import-choices' },
             h('li', null, t('import.masterHint')),
             h('li', null, t('import.cvHint')),
@@ -856,7 +856,7 @@
       if (how === 'master') { const x = C.useAsMaster(doc, r.model); setDoc(x.doc); switchTo(x.cvId || activeCv); }
       else if (how === 'cv') switchTo(C.addAsCV(doc, r.model, { title: ui.tIn(doc.meta.polyglotcv.locale, 'import.cvTitle', { name }) })); // (stored: in the document's language)
       else replaceAll(r.model, true);
-      toast([t('import.done', { source, lossy: /JSON Resume|PDF|DOCX|ZIP|Markdown/.test(r.source) ? 'no' : 'yes' }), ...(r.notices || []).map(ui.text)].join(' '));
+      toast([t('import.done', { source: ui.label(source), lossy: /JSON Resume|PDF|DOCX|ZIP|Markdown/.test(r.source) ? 'no' : 'yes' }), ...(r.notices || []).map(ui.text)].join(' '));
     } catch (e) { console.error(e); toast(ui.errorText(e), 'error'); }
   }
   $('#import-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) doImport(f); e.target.value = ''; });
@@ -915,6 +915,8 @@
   function offerLayout(id) {
     const cv = activeRecord(), label = layoutLabel(id);
     if (cv ? cv.settings.layout === id : id === 'default') return; // already shown in it
+    // (a layout's name in the interface's direction, never split inside a CJK word: “履歴書 (Japan)”)
+    const named = (x) => h('bdi', { class: 'layout-name', dir: ui.dir }, x), name = () => named(label);
     const done = () => { const n = $('#layout-offer'); if (n) { const back = n.contains(document.activeElement); n.remove(); if (back) $('#switcher-btn').focus({ preventScroll: true }); } };
     const newCv = () => { done(); const nid = C.createCV(doc, { layout: id }); switchTo(nid); toast(t('toast.created', { title: activeRecord().title })); };
     const switchCv = () => {
@@ -923,15 +925,15 @@
       if (!rec) return;
       rec.settings.layout = id;
       switchTo(rec.id);
-      toast(withOwn('layoutOffer.switched', { layout: label }, { title: rec.title }));
+      toast(withOwn('layoutOffer.switched', { layout: name() }, { title: rec.title }));
     };
-    const text = cv ? withOwn('layoutOffer.viewingCv', { layout: layoutLabel(cv.settings.layout || 'default') }, { title: cv.title }) : t('layoutOffer.viewingMaster');
+    const text = cv ? withOwn('layoutOffer.viewingCv', { layout: named(layoutLabel(cv.settings.layout || 'default')) }, { title: cv.title }) : t('layoutOffer.viewingMaster');
     const old = $('#layout-offer');
     const n = h('div', { class: 'notice', id: 'layout-offer' },
-      h('p', { role: 'status' }, h('b', null, t('layoutOffer.title', { layout: label })), ' ', h('span', null, text)),
+      h('p', { role: 'status' }, h('b', null, ui.parts('layoutOffer.title', { layout: name() })), ' ', h('span', null, text)),
       h('div', { class: 'notice-actions' },
-        cv ? h('button', { type: 'button', class: 'btn primary', 'data-act': 'switch', 'data-wrap': 'ok', onclick: switchCv }, withOwn('layoutOffer.switch', { layout: label }, { title: cv.title })) : null,
-        h('button', { type: 'button', class: 'btn' + (cv ? '' : ' primary'), 'data-act': 'new', onclick: newCv }, t('layoutOffer.new', { layout: label })),
+        cv ? h('button', { type: 'button', class: 'btn primary', 'data-act': 'switch', 'data-wrap': 'ok', onclick: switchCv }, withOwn('layoutOffer.switch', { layout: name() }, { title: cv.title })) : null,
+        h('button', { type: 'button', class: 'btn' + (cv ? '' : ' primary'), 'data-act': 'new', onclick: newCv }, h('span', null, ui.parts('layoutOffer.new', { layout: name() }))),
         h('button', { type: 'button', class: 'btn ghost', 'data-act': 'dismiss', onclick: done }, t('notice.dismiss'))));
     if (old) old.replaceWith(n); else $('#notices').append(n);
     redraw.layoutOffer = () => { if ($('#layout-offer')) offerLayout(id); };
@@ -983,7 +985,7 @@
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       if (win) win.location = url; else U.download(fileBase() + '.pdf', bytes, 'application/pdf');
       setTimeout(() => URL.revokeObjectURL(url), 120000);
-    } catch (err) { console.error(err); if (win) win.close(); toast(t('export.failed', { name: t('export.pdf.name'), error: ui.errorText(err) }), 'error'); }
+    } catch (err) { console.error(err); if (win) win.close(); toast(t('export.failed', { name: ui.label(t('export.pdf.name')), error: ui.errorText(err) }), 'error'); }
   });
 
   /* ---------- opened from a local file (file://) ---------- */
@@ -1084,10 +1086,13 @@
     const spec = document.documentElement.getAttribute('data-ui-entries');
     if (!spec || ui.source !== 'page') return;
     const entries = Object.fromEntries(spec.split(';').map((x) => x.split('=')).filter((x) => x.length === 2));
-    const tags = Object.keys(entries), base = (x) => String(x).split('-')[0].toLowerCase();
+    const tags = Object.keys(entries);
     let want = null;
     for (const l of navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]) {
-      want = tags.find((e) => e.toLowerCase() === String(l).toLowerCase()) || tags.find((e) => !ui.isPseudo(e) && base(e) === base(l)) || null;
+      // (the same language in the same script, as the interface's own choice: a Traditional Chinese browser is not
+      // offered the Simplified pages)
+      const m = ui.match(l, false);
+      want = tags.find((e) => e.toLowerCase() === String(l).toLowerCase()) || (m && tags.find((e) => !ui.isPseudo(e) && e.toLowerCase() === m.toLowerCase())) || null;
       if (want) break;
     }
     if (!want || want === ui.lang || tryStore(() => localStorage.getItem('polyglotcv:ui-suggest'), null) === want) return;

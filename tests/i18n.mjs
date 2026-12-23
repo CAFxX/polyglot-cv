@@ -346,6 +346,29 @@ function lintSource(src, file) {
     const k = x.parts('r.a', Object.assign({}, p, { file: { nodeType: 1, tag: 'node' } }));
     check(k.some((y) => y && y.tag === 'node') && !k.some((y) => typeof y === 'string' && /\u2068\u0000/.test(y)), `${lang}: parts() keeps a node parameter as the caller's node (no isolate around its marker)`);
   }
+  // a value that is text in the interface's language (PCV.ui.label: a layout's name, another message) is isolated right
+  // to left when it has right-to-left letters, so a translated name that starts with Latin or CJK keeps the interface's
+  // order (“Lebenslauf (ألمانيا)”, not “(ألمانيا) Lebenslauf”); one all in Latin letters keeps the first-strong isolate
+  {
+    x.messages.en['r.b'] = { msg: 'Layout: {layout}; format: {format}', note: 'test' };
+    x.messages.ar['r.b'] = { msg: 'القالب: {layout}؛ الصيغة: {format}' };
+    const q = { layout: x.label('Lebenslauf (ألمانيا)'), format: x.label('Europass CV (XML)') };
+    x.setLang('ar');
+    const v = x.t('r.b', q);
+    check(v.includes('\u2067Lebenslauf (ألمانيا)\u2069') && v.includes('\u2068Europass CV (XML)\u2069') && String(q.layout) === 'Lebenslauf (ألمانيا)',
+      `ar: a label with right-to-left letters is isolated right to left (RLI … PDI), one without in its own direction (FSI … PDI): ${JSON.stringify(v)}`);
+    x.setLang('en');
+    check(x.t('r.b', q) === 'Layout: Lebenslauf (ألمانيا); format: Europass CV (XML)' && x.plain('\u2067a\u2069\u2068b\u2069') === 'ab', 'en: a label is its text, without isolates; plain() drops both kinds of isolate');
+  }
+  // stored text in a CV's language (tIn): the catalog of the same language and script, never another script's: a
+  // Traditional Chinese CV (zh-TW, zh-HK, zh-Hant) gets English (OTHER_SCRIPT in js/ui.js), whatever the interface's
+  {
+    const y = load([]).PCV.ui, master = (l) => y.tIn(l, 'cv.master');
+    y.setLang('zh');
+    const got = ['zh-TW', 'zh-HK', 'zh-Hant', 'zh-CN', 'zh', 'de-AT', 'he'].map(master);
+    check(got.slice(0, 3).every((v) => v === y.en('cv.master')) && got[3] === y.messages.zh['cv.master'].msg && got[4] === got[3] && got[5] === y.messages.de['cv.master'].msg && got[6] === got[3],
+      `tIn: a Traditional Chinese CV gets English stored text, not Simplified; zh-CN → zh, de-AT → de, a language without a catalog → the interface's: ${got.join(' | ')}`);
+  }
   // left to right: byte for byte as before, no isolates (English, the pseudo-locale en-XA, every left-to-right catalog)
   const leaks = [];
   for (const lang of ['en', 'en-XA', ...Object.keys(x.messages).filter((l) => !['en', 'ar', 'xx'].includes(l) && x.dirOf(l) === 'ltr')]) {
@@ -365,6 +388,25 @@ function lintSource(src, file) {
     if (BIDI.test(m || '')) ctl.push(`${lang} ${kk}`);
     if (x.dirOf(lang) === 'rtl' && /[→⇒⟶]/.test(m || '')) arrows.push(`${lang} ${kk}`);
   }
+  // right to left: Latin text written into a message (not a value) that the bidi algorithm lays out out of order. A value
+  // (an isolate) is neutral here. Two shapes: a Latin term that starts with digits (“10-point (CPS)” → “10-(CPS) point”);
+  // Latin letters, a separator, then digits that belong to the right-to-left words after them (“{kb} KB · 5 ملفات”: the 5
+  // joins the Latin run). Such data goes into the message as a value (PCV.ui.label, a parameter), so it is isolated.
+  const scrambled = [];
+  const variants = (ns) => ns.reduce((acc, n) => {
+    const opts = typeof n === 'string' ? [n] : n.pound ? ['2'] : n.options ? Object.values(n.options).flatMap(variants) : ['\u2068v\u2069'];
+    return acc.flatMap((a) => opts.map((o) => a + o)).slice(0, 256);
+  }, ['']);
+  for (const [lang, cat] of Object.entries(load([]).PCV.ui.messages)) {
+    if (x.dirOf(lang) !== 'rtl') continue;
+    for (const [kk, e] of Object.entries(cat)) {
+      let vs; try { vs = variants(x.parse(typeof e === 'string' ? e : e.msg)); } catch (err) { continue; }
+      const lit = vs.map((v) => v.replace(/\u2068[^\u2069]*\u2069/g, '\u2068\u2069'));
+      const hit = lit.find((v) => /(?:^|[^\p{L}\p{N}])\d[\d.,]*[-\u2010\u2011\u2013]\p{Script=Latin}/u.test(v) || /\p{Script=Latin}[^\p{L}\p{N}\u2068\u2069]*[·•|،,;؛][^\p{L}\p{N}\u2068\u2069]*\d/u.test(v));
+      if (hit) scrambled.push(`${lang} ${kk}: ${hit.slice(0, 50)}`);
+    }
+  }
+  check(!scrambled.length, 'right-to-left catalogs write no Latin text the bidi algorithm reorders (a term led by digits; Latin, a separator, then digits): data goes in as a value' + (scrambled.length ? ': ' + scrambled.slice(0, 10).join(' ‖ ') : ''));
   check(!ctl.length, 'no catalog message carries bidi control characters (LRM, RLM, embeddings, isolates)' + (ctl.length ? ': ' + ctl.slice(0, 10).join(', ') : ''));
   check(!arrows.length, 'right-to-left catalogs write a step arrow as ← (→ points backwards in right-to-left text)' + (arrows.length ? ': ' + arrows.slice(0, 10).join(', ') : ''));
   // Arabic writes Western digits in the interface (numbers, dates, times, plural #; Intl with -u-nu-latn): every message

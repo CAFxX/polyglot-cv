@@ -33,7 +33,7 @@
     for (const c of kids.flat(Infinity)) {
       if (c == null || typeof c === 'boolean') continue;
       if (c.nodeType) el.append(c);
-      else if (typeof c === 'string' && c.includes('\u2068') && !/^(OPTION|TEXTAREA|TITLE|STYLE|SCRIPT)$/.test(el.tagName)) el.append(...ui.dom(c)); // (a message's values isolated in a right-to-left interface: <bdi>)
+      else if (typeof c === 'string' && /[\u2067\u2068]/.test(c) && !/^(OPTION|TEXTAREA|TITLE|STYLE|SCRIPT)$/.test(el.tagName)) el.append(...ui.dom(c)); // (a message's values isolated in a right-to-left interface: <bdi>)
       else if (typeof c === 'string' || typeof c === 'number') el.append(document.createTextNode(String(c)));
       else console.error('PCV.editor: not a node or text, skipped:', c);
     }
@@ -135,7 +135,7 @@
   /** "Used by" note of a ◇ field: in the master view the CVs that print it, in a CV view whether this CV does. */
   function usedNote(fd) {
     if (!fd.layouts) return null;
-    const labels = ui.list(fd.layouts.map(layoutLabel));
+    const labels = ui.label(ui.list(fd.layouts.map(layoutLabel)));
     if (ctx.cv && fd.key === 'basics.image') return prints(fd) ? null : h('small', { class: 'used-by' }, t('used.noPhoto', { layouts: labels }));
     if (ctx.cv) return prints(fd) ? null : h('small', { class: 'used-by' }, t('used.notThisCv', { layouts: labels }));
     const using = cvsOf(ctx.doc).filter((c) => fd.layouts.includes(c.settings && c.settings.layout)).map((c) => c.title);
@@ -495,7 +495,8 @@
         const opts = splits.map((s, i) => opt(String(i), same(s), familyGiven(s.family, s.given)));
         if (choice.kind === 'custom') opts.unshift(opt('custom', true, [t('name.customStored'), ' ', familyGiven(choice.family, choice.given)]));
         opts.push(opt('none', choice.kind === 'none', t(splits.length ? 'name.noFamily' : 'name.single')));
-        const result = choice.kind === 'split' ? [t('name.result'), ' ', familyGiven(choice.split.family, choice.split.given)]
+        const lead = t('name.result'); // (no space after a full-width colon: it has its own, “将存为：”)
+        const result = choice.kind === 'split' ? [lead, /[\u3000-\u303f\uff00-\uffef]$/.test(lead) ? '' : ' ', familyGiven(choice.split.family, choice.split.given)]
           : choice.kind === 'none' ? ui.parts('name.resultNone', { name: h('bdi', { translate: 'no' }, name) })
             : choice.kind === 'custom' ? [t('name.customStale')]
               : [choice.stale ? t('name.stale') + ' ' : '', t('name.notChosen')];
@@ -659,7 +660,7 @@
     const more = h('details', { class: 'more', id: 'g-thiscv-more', open: !!openGroups.get(mkey), ontoggle: (e) => openGroups.set(mkey, e.target.open) }, h('summary', null, t('thisCv.advanced')), h('div', { class: 'grid' }, adv));
     const body = h('div', { class: 'grid thiscv' }, main, more);
     return group('thiscv', t('group.thiscv'), body, false,
-      h('span', { class: 'marker' }, h('bdi', { dir: ui.dir }, t('switcher.cvDetail', { layout: layoutLabel(lay), locale: s.locale }))));
+      h('span', { class: 'marker' }, h('bdi', { dir: ui.dir }, t('switcher.cvDetail', { layout: ui.label(layoutLabel(lay)), locale: s.locale }))));
   }
 
   /* ---------- groups ---------- */
@@ -836,7 +837,7 @@
       let showBox = null;
       if (cv) {
         const sbid = 'f-show-' + cid;
-        const cb = h('input', { type: 'checkbox', id: sbid, 'aria-label': t('items.action', { action: t('show.inCv'), item: about }),
+        const cb = h('input', { type: 'checkbox', id: sbid, 'aria-label': t('items.action', { action: ui.label(t('show.inCv')), item: about }),
           onchange: (ev) => { C.setShown(ctx.doc, cv.id, iid, ev.target.checked); focusNext = sbid; changed(true); } });
         cb.checked = !hiddenHere;
         showBox = h('label', { class: 'show-item', title: t('show.inCv') }, cb);
@@ -845,7 +846,7 @@
       return h('li', { class: 'bullet' + (cvx.cls ? ' ' + cvx.cls : '') + (hiddenHere ? ' hidden-here' : ''), id: 'w-' + cid, 'data-path': ipath }, showBox, inp,
         cvx.reveal.length ? h('span', { class: 'cv-reveal' }, cvx.reveal) : null, cvx.label, mv(-1, '↑', t('move.up'), i === 0), mv(1, '↓', t('move.down'), i === n - 1),
         h('button', { type: 'button', class: 'icon danger', title: cv ? t('remove.fromMaster') : t('remove.title'),
-          'aria-label': cv ? t('items.action', { action: t('remove.fromMaster'), item: about }) : t('remove.item', { item: about }), onclick: () => {
+          'aria-label': cv ? t('items.action', { action: ui.label(t('remove.fromMaster')), item: about }) : t('remove.item', { item: about }), onclick: () => {
           // in a CV view the bullet goes from the master and so from every CV (with any CV's tailored text of it)
           if (cv && !confirm(t('remove.itemConfirm', { kind }))) return;
           const next = n > 1 ? `${id}-${ids[i ? i - 1 : 1]}` : `${id}-add`; // before removeItem: it splices this same list
