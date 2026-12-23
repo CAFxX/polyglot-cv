@@ -16,9 +16,10 @@
 //   - a control lying over another one in the same layer; a page wider than the window;
 //   - opts.english: text of the English catalog left in a screen of another language (a message the translation
 //     words differently, at least 8 characters, no parameters), outside the person's text and names.
+// opts.skip: a selector of more parts to leave out (a part already scanned as it is, e.g. the form behind a dialog).
 // The CV itself (preview, web page, the formats' code) and hidden things are left out.
 export function layoutScan(opts = {}) {
-  const SKIP = '#page, #pdf-view, #format-code, .pcv-resume, pre.extract, script, style, noscript, datalist, [hidden], dialog:not([open]), .sr-only, .visually-hidden';
+  const SKIP = '#page, #pdf-view, #format-code, .pcv-resume, pre.extract, script, style, noscript, datalist, [hidden], dialog:not([open]), .sr-only, .visually-hidden' + (opts.skip ? ', ' + opts.skip : '');
   const vis = (el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity !== 0 && !el.closest('details:not([open]) > :not(summary)') && !el.closest(SKIP); };
   const name = (el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : el.classList && el.classList.length ? '.' + el.classList[0] : ''} “${(el.textContent || el.getAttribute('placeholder') || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 50)}”`;
   const out = new Set(), vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
