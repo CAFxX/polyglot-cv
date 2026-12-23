@@ -356,7 +356,7 @@ body{margin:0;font:16px/1.55 ${ui};color:var(--ink);background:var(--bg)}
 :lang(ar) main{line-height:1.7}
 :lang(ko){word-break:keep-all;overflow-wrap:anywhere}
 :lang(ja){word-break:auto-phrase}
-:where(:root:not(:lang(ja)):not(:lang(zh))){word-break:keep-all;overflow-wrap:break-word}
+:where(:root:not(:lang(ja)):not(:lang(zh)):not(:lang(ko)) :is(p,li,a,span,strong,em,figcaption,h1,h2,h3,dd,dt,summary,th,td):not(:is(pre,code) *)){word-break:keep-all}
 :is(:lang(ja),:lang(ko),:lang(zh),:lang(ar)) code{font-family:var(--mono)}
 h1,h2,h3,figcaption,summary{text-wrap:balance}
 main p,main li{text-wrap:pretty}

@@ -451,10 +451,12 @@ p,small,li,dd,.hint{text-wrap:pretty}
 html:lang(ar) body{line-height:1.6}
 html:lang(ar) :is(.field small,.field-note,.pkg-detail,.embed-text span,.parts>small.used-by,.cefr>label){line-height:1.55}
 html:lang(ar) #welcome .steps{line-height:1.7}
-/* a CJK word is never split at a line's end (“履 / 歴書”, “職務経 / 歴書”): in an interface not written in Japanese or
-   Chinese everywhere (keep-all leaves Latin and Arabic as they were; a word longer than its box still breaks), and in a
-   Japanese or Chinese one in a layout's name and a value put into a message */
-:where(:root:not(:lang(ja)):not(:lang(zh))){word-break:keep-all;overflow-wrap:break-word}
+/* a CJK word in the interface's own text is never split at a line's end (“履 / 歴書”, “職務経 / 歴書”): in an interface
+   not written in Japanese, Chinese or Korean (Korean keeps words whole already), on the interface's elements; keep-all
+   leaves Latin and Arabic as they were. Never the person's content: form fields, the CV (#page, .pcv-resume) and their
+   text (translate="no") break as before. In a Japanese or Chinese interface: a layout's name and a value in a message. */
+:where(:root:not(:lang(ja)):not(:lang(zh)):not(:lang(ko)) :is(p,li,dd,dt,small,label,button,a,summary,h1,h2,h3,h4,b,strong,em,span,bdi,th,td,figcaption,legend,div):not(:is(#page,.pcv-resume,[translate="no"],input,textarea,select) *):not([translate="no"])){word-break:keep-all}
+:where(:root:not(:lang(ja)):not(:lang(zh)):not(:lang(ko)) :is([translate="no"],input,textarea,select,#page,.pcv-resume)){word-break:normal}
 .layout-name,bdi[data-param]{word-break:keep-all;overflow-wrap:break-word}
 :lang(ko){--ui:"PCV Sans","Source Sans 3","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",-apple-system,"Segoe UI",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 :is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)){overflow-wrap:anywhere;hyphenate-limit-chars:10 5 5}

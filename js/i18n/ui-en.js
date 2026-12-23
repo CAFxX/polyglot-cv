@@ -272,7 +272,7 @@
     'export.dataFiles': { msg: 'Data files',
       note: 'Expandable group in the Export panel: each data format as its own file.' },
     'export.count': { msg: '({count, number})',
-      note: 'Number of data files after “Data files”, in parentheses.' },
+      note: 'Number of data files after “Data files”, in parentheses. A count that starts with a full-width bracket (“（”) is joined to that label with no space or gap; otherwise a space separates them.' },
 
     /* ---- share ---- */
     'share.untitled': { msg: 'Resume',
