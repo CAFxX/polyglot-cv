@@ -144,7 +144,7 @@
     'storage.blankText': { msg: "Laad de pagina opnieuw om het terug te krijgen, vóór je iets bewerkt: Chrome, Edge en vergelijkbare browsers openen een lokaal bestand soms zonder de opgeslagen gegevens." },
     'storage.fresh': { msg: "Hier opnieuw beginnen" },
     'storage.freshTitle': { msg: "Opnieuw beginnen in dit tabblad?" },
-    'storage.freshText': { msg: "Is je opgeslagen cv gewoon niet geladen? Laad dan liever de pagina opnieuw: het is hier niet geladen en wat je hier bewerkt, blijft misschien niet bewaard. Begin alleen opnieuw als je de gegevens van deze browser hebt gewist of hier nog nooit een cv hebt opgeslagen; dit tabblad slaat je bewerkingen dan op." },
+    'storage.freshText': { msg: "Heb je een opgeslagen cv dat niet is geladen? Laad dan liever de pagina opnieuw: wat je hier bewerkt, blijft misschien niet bewaard. Begin alleen opnieuw als je de gegevens van deze browser hebt gewist of hier nog nooit een cv hebt opgeslagen. Dit tabblad slaat je bewerkingen dan op." },
     'storage.reloadTitle': { msg: "Opnieuw laden en je bewerkingen kwijtraken?" },
     'storage.reloadText': { msg: "Wil je de bewerkingen in dit tabblad houden? Maak dan eerst een volledige back-up (of exporteer), laad daarna opnieuw en importeer de back-up. Dit tabblad is geopend zonder je opgeslagen gegevens, dus bij opnieuw laden ben je die bewerkingen kwijt." },
     'storage.backupFirst': { msg: "Eerst volledige back-up maken" },

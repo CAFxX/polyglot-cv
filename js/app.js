@@ -707,7 +707,7 @@
       item(t('more.language'), cur ? cur.name : ui.lang, chooseLanguage, 'more-language', { 'data-lang-detail': '' }),
       item(t('more.about'), t('more.aboutDetail'), about),
     );
-    const d = $('#more-language span'); if (d) { d.lang = ui.lang; d.dir = ui.dir; d.setAttribute('translate', 'no'); }
+    const d = $('#more-language span'); if (d) { d.lang = ui.tagOf(ui.lang); d.dir = ui.dir; d.setAttribute('translate', 'no'); }
   }
   moreMenu();
   function backupAll() {
@@ -1093,10 +1093,10 @@
     if (!want || want === ui.lang || tryStore(() => localStorage.getItem('polyglotcv:ui-suggest'), null) === want) return;
     const name = ui.ownName(want), say = (k, p) => ui.tIn(want, k, p, true);
     const done = () => { tryStore(() => localStorage.setItem('polyglotcv:ui-suggest', want)); const n = $('#lang-suggest'); if (n) n.remove(); };
-    $('#notices').append(h('div', { class: 'notice', id: 'lang-suggest', lang: want, dir: ui.dirOf(want) },
+    $('#notices').append(h('div', { class: 'notice', id: 'lang-suggest', lang: ui.tagOf(want), dir: ui.dirOf(want) },
       h('p', { role: 'status' }, say('lang.suggest', { name })),
       h('div', { class: 'notice-actions' },
-        h('a', { class: 'btn primary', href: entries[want], hreflang: want }, say('lang.suggestOpen', { name })),
+        h('a', { class: 'btn primary', href: entries[want], hreflang: ui.tagOf(want) }, say('lang.suggestOpen', { name })),
         h('button', { type: 'button', class: 'btn ghost', onclick: done }, say('notice.dismiss')))));
   }
   suggestLanguage();
@@ -1107,7 +1107,7 @@
     const mark = (on) => (on ? { 'aria-current': 'true' } : {});
     const r = await ask({ id: 'ui-language', title: t('lang.title'), text: t('lang.text'), list: true,
       buttons: [['auto', t('lang.auto'), stored ? '' : 'current', mark(!stored && !ui.isPseudo(ui.lang))],
-        ...langs.map((l) => [l.tag, h('bdi', { dir: l.dir }, l.name), l.tag === ui.lang && (stored || ui.isPseudo(l.tag)) ? 'current' : '', Object.assign({ lang: l.tag, translate: 'no' }, mark(l.tag === ui.lang && (stored || ui.isPseudo(l.tag))))])] });
+        ...langs.map((l) => [l.tag, h('bdi', { dir: l.dir }, l.name), l.tag === ui.lang && (stored || ui.isPseudo(l.tag)) ? 'current' : '', Object.assign({ lang: ui.tagOf(l.tag), translate: 'no' }, mark(l.tag === ui.lang && (stored || ui.isPseudo(l.tag))))])] });
     if (!r) return;
     if (r.value === 'auto') ui.setLang(null, { store: true, force: true });
     else ui.setLang(r.value, { store: !ui.isPseudo(r.value), force: true });

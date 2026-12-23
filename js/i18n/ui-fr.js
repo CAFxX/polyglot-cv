@@ -144,7 +144,7 @@
     'storage.blankText': { msg: "Rechargez la page pour le retrouver, avant toute modification\u00a0: Chrome, Edge et les navigateurs similaires ouvrent parfois un fichier local sans ses données enregistrées." },
     'storage.fresh': { msg: "Repartir de zéro ici" },
     'storage.freshTitle': { msg: "Repartir de zéro dans cet onglet\u202f?" },
-    'storage.freshText': { msg: "Si votre CV enregistré ne s’est simplement pas chargé, rechargez plutôt la page\u00a0: il n’est pas chargé ici, et les modifications faites ici risquent de ne pas être conservées. Ne repartez de zéro que si vous avez effacé les données de ce navigateur ou n’y avez jamais enregistré de CV\u202f; cet onglet enregistrera alors vos modifications." },
+    'storage.freshText': { msg: "Si un CV enregistré ne s’est pas chargé, rechargez plutôt la page\u00a0: les modifications faites ici risquent de ne pas être conservées. Ne repartez de zéro que si vous avez effacé les données de ce navigateur ou n’y avez jamais enregistré de CV. Cet onglet enregistrera alors vos modifications." },
     'storage.reloadTitle': { msg: "Recharger et perdre vos modifications\u202f?" },
     'storage.reloadText': { msg: "Pour garder les modifications faites dans cet onglet, sauvegardez tout (ou exportez) d’abord, puis rechargez et importez la sauvegarde. Cet onglet s’est ouvert sans vos données enregistrées\u00a0: recharger fait perdre ces modifications." },
     'storage.backupFirst': { msg: "Tout sauvegarder d’abord" },

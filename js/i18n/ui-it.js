@@ -144,7 +144,7 @@
     'storage.blankText': { msg: "Ricarica la pagina per recuperarlo, prima di modificare: Chrome, Edge e browser simili a volte aprono un file locale senza i suoi dati salvati." },
     'storage.fresh': { msg: "Ricomincia da zero" },
     'storage.freshTitle': { msg: "Ricominciare da zero in questa scheda?" },
-    'storage.freshText': { msg: "Se il CV salvato semplicemente non si è caricato, ricarica invece la pagina: qui non è caricato e le modifiche fatte qui potrebbero non essere conservate. Ricomincia da zero solo se hai cancellato i dati di questo browser o non hai mai salvato un CV qui; da quel momento questa scheda salva le tue modifiche." },
+    'storage.freshText': { msg: "Se hai un CV salvato che non si è caricato, ricarica invece la pagina: le modifiche fatte qui potrebbero non essere conservate. Ricomincia da zero solo se hai cancellato i dati di questo browser o non hai mai salvato un CV qui. Da quel momento questa scheda salva le tue modifiche." },
     'storage.reloadTitle': { msg: "Ricaricare e perdere le modifiche?" },
     'storage.reloadText': { msg: "Per conservare le modifiche fatte in questa scheda, prima fai un backup completo (o esporta), poi ricarica e importa il backup. Questa scheda si è aperta senza i tuoi dati salvati, quindi ricaricando quelle modifiche andranno perse." },
     'storage.backupFirst': { msg: "Fai prima un backup completo" },

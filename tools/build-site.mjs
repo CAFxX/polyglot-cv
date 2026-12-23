@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { uiLangs, isTinKey, uiFor, strings, langs, pagePath, pageLangs, appLangs, alternates, localizeHtml, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, siteFooter, ogImageFile, fontTable, fontSources, mirrorPathOf, PAGES, FORM_PAGES, DEFAULT_LANG, PROOF_DIR } from './site-pages.mjs';
+import { uiLangs, tagOf, isTinKey, uiFor, strings, langs, pagePath, pageLangs, appLangs, alternates, localizeHtml, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, siteFooter, ogImageFile, fontTable, fontSources, mirrorPathOf, PAGES, FORM_PAGES, DEFAULT_LANG, PROOF_DIR } from './site-pages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2), opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args.splice(i, 2)[1]; };
@@ -72,7 +72,7 @@ function appEntry(lang) {
   {
     const n = html.length;
     html = html.replace(/^<!DOCTYPE html>\n<html lang="en">/, lang === DEFAULT_LANG ? `<!DOCTYPE html>\n<html lang="en" data-ui-lang="en" data-ui-entries="${entries}">`
-      : `<!DOCTYPE html>\n<html lang="${lang}" dir="${s.dir}" data-ui-lang="${lang}" data-ui-entries="${entries}" data-manifest="${pagePath(lang, 'app')}manifest.webmanifest">`);
+      : `<!DOCTYPE html>\n<html lang="${tagOf(lang)}" dir="${s.dir}" data-ui-lang="${lang}" data-ui-entries="${entries}" data-manifest="${pagePath(lang, 'app')}manifest.webmanifest">`);
     if (html.length === n) throw new Error('index.html: no <html lang="en"> to preset the language on');
   }
   // The interface's catalogs: English and this page's language in full; of every other language only the messages written
@@ -128,7 +128,7 @@ for (const lang of appLangs().filter((l) => l !== DEFAULT_LANG)) {
   writeFileSync(join(site, u, 'index.html'), appEntry(lang));
   // its manifest: the same app, started at this page, named and described in this language
   writeFileSync(join(site, u, 'manifest.webmanifest'), JSON.stringify(Object.assign({}, manifest, {
-    id: u, start_url: u, scope: u, lang, dir: s.dir, description: s.description,
+    id: u, start_url: u, scope: u, lang: tagOf(lang), dir: s.dir, description: s.description,
     icons: manifest.icons.map((i) => Object.assign({}, i, { src: '/' + i.src })),
     file_handlers: manifest.file_handlers.map((f) => Object.assign({}, f, { action: u })),
     share_target: Object.assign({}, manifest.share_target, { action: u + 'share-target' }),

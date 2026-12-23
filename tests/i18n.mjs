@@ -296,9 +296,9 @@ function lintSource(src, file) {
   t.messages['xx-yy'] = {};
   t.setLang('xx-YY');
   check(t.lang === 'xx-yy' && t.t('a.b', { name: 'Ada' }) === 'Hallo Ada', 'fallback chain: the language (xx-YY) → its base language (xx) → English');
-  t.setLang('ar');
+  t.setLang('he');
   check(t.lang === 'xx-yy', 'a language without a catalog is not set (no partial switch)');
-  t.messages.ar = {};
+  t.messages.ar = {}; // (an Arabic catalog without this test's messages)
   t.setLang('ar');
   const cats = [0, 1, 2, 5].map((n) => t.t('a.g', { count: n }).replace(/[\u2068\u2069]/g, '').replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)));
   check(t.dir === 'rtl' && cats.join('|') === 'none|one|2 other|5 other', `plural categories of the message’s own language (an English message in an Arabic interface: one/other, never “two”): ${cats.join(' | ')}`);
@@ -367,6 +367,21 @@ function lintSource(src, file) {
   }
   check(!ctl.length, 'no catalog message carries bidi control characters (LRM, RLM, embeddings, isolates)' + (ctl.length ? ': ' + ctl.slice(0, 10).join(', ') : ''));
   check(!arrows.length, 'right-to-left catalogs write a step arrow as ← (→ points backwards in right-to-left text)' + (arrows.length ? ': ' + arrows.slice(0, 10).join(', ') : ''));
+  // Arabic writes Western digits in the interface (numbers, dates, times, plural #; Intl with -u-nu-latn): every message
+  // of the real Arabic catalog, rendered with numbers and dates, has no Arabic-Indic digit
+  {
+    const y = load([]).PCV.ui; y.setLang('ar');
+    const eastern = [];
+    for (const kk of keys) {
+      const sg = y.signature(en[kk].msg), q = {};
+      for (const [a, ty] of Object.entries(sg)) q[a] = ty === 'plural' || ty === 'number' ? 1234 : ty === 'date' || ty === 'time' ? new Date(2026, 10, 23, 18, 5) : ty === 'select' ? 'other' : 'v';
+      if (/[\u0660-\u0669\u06f0-\u06f9]/.test(y.t(kk, q))) eastern.push(kk);
+    }
+    const n = y.number(1234.5);
+    check(y.lang === 'ar' && !eastern.length && n.replace(/[\u2068\u2069]/g, '') === '1,234.5' && /^ar-u-nu-latn$/.test(y.intl), `ar: Western digits in every message and in ui.number (${n}; Intl ${y.intl})` + (eastern.length ? ': ' + eastern.slice(0, 8).join(', ') : ''));
+    check(y.match('zh-CN') === 'zh' && y.match('zh-Hans-SG') === 'zh' && y.match('zh-TW') === null && y.match('zh-HK') === null && y.match('ar-EG') === 'ar' && y.match('pt-PT') === 'pt', 'a browser language matches a catalog of the same language and script: zh-CN → zh (Simplified); zh-TW and zh-HK (Traditional) → none');
+    check(y.tagOf('zh') === 'zh-Hans' && y.tagOf('ar') === 'ar' && y.tagOf('de') === 'de', 'the page’s language tag: zh-Hans for the Simplified Chinese catalog (zh), the catalog’s name otherwise');
+  }
   // the code, the zoomed preview and the Export panel's extensions (css/app.css): code reads left to right line by
   // line (never unicode-bidi:plaintext, which turns a line that starts with an Arabic value around); the PDF view
   // scrolls left to right (a zoomed page can be panned to both edges); an extension's gap follows the panel's direction

@@ -56,6 +56,8 @@ export const BEACON_SRC = 'https://static.cloudflareinsights.com/beacon.min.js';
 
 const realLangs = () => readdirSync(join(root, 'site-strings')).filter((f) => /^[a-z]{2,3}(-[A-Za-z0-9]+)*\.json$/.test(f)).map((f) => f.slice(0, -5)).sort((a, b) => (a === DEFAULT_LANG ? -1 : b === DEFAULT_LANG ? 1 : a < b ? -1 : 1));
 export const langs = () => realLangs().concat(testLangs());
+/** A language's BCP 47 tag in pages and hreflang (its catalog's `tag`, else its name: zh → zh-Hans; paths keep the name). */
+export const tagOf = (lang) => strings(lang).tag || lang;
 /** A language's site catalog. A pseudo-locale's (test builds) is the English one with the app's pitch pseudo-localized. */
 export function strings(lang = DEFAULT_LANG) {
   if (PSEUDO_LANGS.includes(lang)) {
@@ -80,7 +82,7 @@ export const appPath = (lang) => pagePath(appLangs().includes(lang) ? lang : DEF
  *  or the page itself when it exists in one language only). The head's <link rel="alternate"> and the sitemap's
  *  <xhtml:link> both list exactly these. */
 export function alternates(page) {
-  const ls = pageLangs(page), out = ls.map((l) => [l, pagePath(l, page)]);
+  const ls = pageLangs(page), out = ls.map((l) => [tagOf(l), pagePath(l, page)]);
   const xDefault = ls.includes(DEFAULT_LANG) ? DEFAULT_LANG : ls.length === 1 ? ls[0] : null;
   if (xDefault) out.push(['x-default', pagePath(xDefault, page)]);
   return out;
@@ -154,7 +156,7 @@ export function jsonLd(s, { origin, ogImageUrl } = {}) {
     '@context': 'https://schema.org', '@type': 'WebApplication', name: s.name,
     applicationCategory: 'BusinessApplication', operatingSystem: 'Any (web browser)',
     browserRequirements: 'A current web browser with JavaScript',
-    description: s.description, inLanguage: s.lang, isAccessibleForFree: true,
+    description: s.description, inLanguage: tagOf(s.lang), isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     featureList: s.featureList,
   };
@@ -246,7 +248,7 @@ function sectionHtml(s, p, x, proof, state) {
  * fonts/mirror/) only where none of them is installed; never a third-party font host. Regular weight only (headings are
  * synthesised bold), so at most one file per script. Other pages declare no web font (their footers name the forms in
  * English, and CJK samples on /proof/ use the reader's fonts), so they never download one. */
-export const CJK_LANGS = { ja: 'jp', ko: 'kr' };
+export const CJK_LANGS = { ja: 'jp', ko: 'kr', zh: 'sc' };
 const CJK_FONTS = {
   jp: { face: 'PCV JP', families: ['Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'YuGothic', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans JP'],
     local: ['Hiragino Sans W3', 'HiraginoSans-W3', 'Hiragino Kaku Gothic ProN W3', 'HiraKakuProN-W3', 'Yu Gothic UI Regular', 'YuGothicUI-Regular', 'Yu Gothic Regular', 'YuGothic-Regular', 'Meiryo', 'Noto Sans CJK JP Regular', 'NotoSansCJKjp-Regular', 'Noto Sans JP Regular', 'NotoSansJP-Regular', 'Source Han Sans JP Regular', 'SourceHanSansJP-Regular'],
@@ -254,6 +256,9 @@ const CJK_FONTS = {
   kr: { face: 'PCV KR', families: ['Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans KR'],
     local: ['Apple SD Gothic Neo Regular', 'AppleSDGothicNeo-Regular', 'Malgun Gothic', 'MalgunGothic', 'Noto Sans CJK KR Regular', 'NotoSansCJKkr-Regular', 'Noto Sans KR Regular', 'NotoSansKR-Regular', 'Source Han Sans KR Regular', 'SourceHanSansKR-Regular'],
     range: 'U+1100-11FF, U+3000-303F, U+3130-318F, U+3200-32FF, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF, U+4E00-9FFF, U+FF00-FFEF' },
+  sc: { face: 'PCV SC', families: ['PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC'],
+    local: ['PingFangSC-Regular', 'PingFang SC Regular', 'Microsoft YaHei UI', 'MicrosoftYaHeiUI', 'Microsoft YaHei', 'MicrosoftYaHei', 'Noto Sans CJK SC Regular', 'NotoSansCJKsc-Regular', 'Noto Sans SC Regular', 'NotoSansSC-Regular', 'Source Han Sans SC Regular', 'SourceHanSansSC-Regular'],
+    range: 'U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF' },
 };
 /** js/font-table.js's table. */
 export const fontTable = () => JSON.parse(readFileSync(join(root, 'js', 'font-table.js'), 'utf8').match(/PCV\.FONT_TABLE = (\{.*\});/s)[1]);
@@ -287,8 +292,11 @@ export function cjkFontPath(key) {
 const quoteFont = (f) => `"${f}"`;
 function cjkCss(lang) {
   if (!CJK_LANGS[lang]) return `:root{--cjk:${[...CJK_FONTS.jp.families, ...CJK_FONTS.kr.families].map(quoteFont).join(',')}}`;
-  const faces = Object.entries(CJK_FONTS).map(([k, f]) => `@font-face{font-family:"${f.face}";font-style:normal;font-weight:400;font-display:swap;src:${f.local.map((n) => `local("${n}")`).join(',')},url("${cjkFontPath(k)}") format("truetype");unicode-range:${f.range}}`);
+  // (Chinese pages: Simplified Chinese faces first, then the Japanese ones for the kana of a Japanese form's name)
+  const used = lang === 'zh' ? ['sc', 'jp'] : ['jp', 'kr'];
+  const faces = used.map((k) => [k, CJK_FONTS[k]]).map(([k, f]) => `@font-face{font-family:"${f.face}";font-style:normal;font-weight:400;font-display:swap;src:${f.local.map((n) => `local("${n}")`).join(',')},url("${cjkFontPath(k)}") format("truetype");unicode-range:${f.range}}`);
   const stack = (first, second) => [...first.families, first.face, ...second.families, second.face].map(quoteFont).join(',');
+  if (lang === 'zh') return [...faces, `:root{--cjk:${stack(CJK_FONTS.sc, CJK_FONTS.jp)}}`].join('\n');
   return [...faces,
     `:root{--cjk:${stack(CJK_FONTS.jp, CJK_FONTS.kr)}}`,
     `:lang(ko){--cjk:${stack(CJK_FONTS.kr, CJK_FONTS.jp)}}`].join('\n');
@@ -301,8 +309,8 @@ const ui = '"Source Sans 3",-apple-system,"Segoe UI",system-ui,"Noto Sans",var(-
 function footerLinks(s, current) {
   const en = strings(DEFAULT_LANG);
   const link = (lang, page, label, labelLang) => {
-    const u = pagePath(lang, page), l = labelLang === s.lang ? '' : ` lang="${labelLang}"`;
-    return u === current ? `<span aria-current="page"${l}>${esc(label)}</span>` : `<a href="${u}"${l}${lang === s.lang ? '' : ` hreflang="${lang}"`}>${esc(label)}</a>`;
+    const u = pagePath(lang, page), l = labelLang === s.lang ? '' : ` lang="${tagOf(labelLang)}"`;
+    return u === current ? `<span aria-current="page"${l}>${esc(label)}</span>` : `<a href="${u}"${l}${lang === s.lang ? '' : ` hreflang="${tagOf(lang)}"`}>${esc(label)}</a>`;
   };
   return {
     site: STATIC_PAGES.filter((x) => en.pages[x] && en.nav[x]).map((x) => (pageLangs(x).includes(s.lang) && s.nav[x] ? link(s.lang, x, s.nav[x], s.lang) : link(DEFAULT_LANG, x, en.nav[x], DEFAULT_LANG))),
@@ -324,7 +332,7 @@ export function staticPage(s, page, { head = '', analytics = '' } = {}) {
   const body = p.sections.map((x) => sectionHtml(s, p, x, proof, state)).join('\n') + faq + (cta ? '\n' + cta : '');
   const f = footerLinks(s, current);
   return `<!DOCTYPE html>
-<html lang="${s.lang}" dir="${s.dir}">
+<html lang="${tagOf(s.lang)}" dir="${s.dir}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -342,8 +350,10 @@ ${head}
 ${cjkCss(s.lang)}
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.55 ${ui};color:var(--ink);background:var(--bg)}
-:lang(ja),:lang(ko){font-family:${ui};line-break:strict}
-:lang(ja) main,:lang(ko) main{line-height:1.75}
+:lang(ja),:lang(ko),:lang(zh){font-family:${ui};line-break:strict}
+:lang(ja) main,:lang(ko) main,:lang(zh) main{line-height:1.75}
+:lang(ar){font-family:"Source Sans 3","Segoe UI","Geeza Pro","Noto Sans Arabic","Noto Naskh Arabic",-apple-system,system-ui,"Noto Sans",sans-serif}
+:lang(ar) main{line-height:1.7}
 :lang(ko){word-break:keep-all;overflow-wrap:anywhere}
 :lang(ja){word-break:auto-phrase}
 h1,h2,h3,figcaption,summary{text-wrap:balance}

@@ -144,7 +144,7 @@
     'storage.blankText': { msg: "Recarregue a página para recuperá-lo antes de editar: o Chrome, o Edge e navegadores parecidos às vezes abrem um arquivo local sem os dados salvos." },
     'storage.fresh': { msg: "Começar do zero aqui" },
     'storage.freshTitle': { msg: "Começar do zero nesta aba?" },
-    'storage.freshText': { msg: "Se o currículo salvo simplesmente não carregou, recarregue a página: ele não está carregado aqui e as edições feitas aqui podem se perder. Comece do zero só se você apagou os dados deste navegador ou nunca salvou um currículo aqui; a partir daí, esta aba salva suas edições." },
+    'storage.freshText': { msg: "Se você tem um currículo salvo que não carregou, recarregue a página: as edições feitas aqui podem se perder. Comece do zero só se você apagou os dados deste navegador ou nunca salvou um currículo aqui. A partir daí, esta aba salva suas edições." },
     'storage.reloadTitle': { msg: "Recarregar e perder suas edições?" },
     'storage.reloadText': { msg: "Para manter as edições feitas nesta aba, faça backup de tudo (ou exporte) antes, depois recarregue e importe o backup. Esta aba abriu sem seus dados salvos; ao recarregar, essas edições serão perdidas." },
     'storage.backupFirst': { msg: "Fazer backup de tudo antes" },

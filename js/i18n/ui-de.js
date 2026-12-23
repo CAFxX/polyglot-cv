@@ -139,7 +139,7 @@
     'storage.blankText': { msg: "Laden Sie die Seite neu, bevor Sie etwas bearbeiten, um ihn zurückzubekommen: Chrome, Edge und ähnliche Browser öffnen eine lokale Datei manchmal ohne ihre gespeicherten Daten." },
     'storage.fresh': { msg: "Hier neu anfangen" },
     'storage.freshTitle': { msg: "In diesem Tab neu anfangen?" },
-    'storage.freshText': { msg: "Wurde Ihr gespeicherter Lebenslauf nur nicht geladen, laden Sie stattdessen die Seite neu: Er fehlt hier, und Änderungen hier gehen womöglich verloren. Fangen Sie nur neu an, wenn Sie die Daten dieses Browsers gelöscht oder hier nie einen Lebenslauf gespeichert haben; dann speichert dieser Tab Ihre Änderungen." },
+    'storage.freshText': { msg: "Wurde ein gespeicherter Lebenslauf nicht geladen, laden Sie stattdessen die Seite neu: Änderungen hier gehen womöglich verloren. Fangen Sie nur neu an, wenn Sie die Daten dieses Browsers gelöscht oder hier nie einen Lebenslauf gespeichert haben. Dann speichert dieser Tab Ihre Änderungen." },
     'storage.reloadTitle': { msg: "Neu laden und Änderungen verwerfen?" },
     'storage.reloadText': { msg: "Um die Änderungen in diesem Tab zu behalten, sichern Sie zuerst alles (oder exportieren Sie), laden Sie dann neu und importieren Sie die Sicherung. Die Seite wurde ohne Ihre gespeicherten Daten geladen; beim Neuladen gehen diese Änderungen verloren." },
     'storage.backupFirst': { msg: "Zuerst alles sichern" },

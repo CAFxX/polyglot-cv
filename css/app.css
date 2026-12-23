@@ -337,6 +337,9 @@ dialog.ask .fields>small{color:var(--muted);font-size:12px;margin-top:-8px}
 .ask-actions .btn{min-height:44px}
 .ask-actions.list{flex-direction:column;align-items:stretch}
 .ask-actions.list .btn{justify-content:flex-start;white-space:normal;text-align:start}
+/* (the Language dialog: the languages in two columns, so a phone shows them all and its Cancel without scrolling) */
+#ui-language .ask-actions.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(120px,100%),1fr))}
+#ui-language .ask-actions.list>:first-child,#ui-language .ask-actions.list>.ghost{grid-column:1/-1}
 .btn.danger{border-color:var(--danger);color:var(--danger)}
 dialog.ask a{color:var(--accent)}
 /* a field in a CV view (js/editor.js cvField): tailored, translated, this CV's own, to review — said in text, not colour alone */
@@ -434,14 +437,20 @@ li.bullet>.field-notes{order:4;flex-basis:100%}
    balanced, running text without a lone last word. Japanese: strict kinsoku, phrases kept together (auto-phrase, where
    the browser has it); Korean: break between words (eojeol); CJK never in a synthetic italic. German, French, Spanish, Italian, Portuguese, Dutch: hyphenate long
    words in running text only (never names, code, links, buttons, labels, headings or the person's text), and break
-   anywhere only where a word still does not fit. CJK text in the system's own fonts (no web font for the interface).
+   anywhere only where a word still does not fit. CJK text in the system's own fonts (no web font for the interface); Chinese and Japanese break lines by their
+   strict rules (no small kana or closing punctuation at a line's start).
    (The ◇ notes and untranslated fields are italic, except in a CJK or right-to-left interface: CJK, Arabic and Hebrew
    fonts have no italic.) Arabic: the system's Arabic fonts after the web font's Latin. */
 h1,h2,h3,dialog h2,.parts-title{text-wrap:balance}
 p,small,li,dd,.hint{text-wrap:pretty}
 :is(:lang(ja),:lang(ko),:lang(zh),:lang(ar),:lang(fa),:lang(he),:lang(ur)) :is(.field small.used-by,.parts>small.used-by,.field small.unused,.field.untranslated input,.field.untranslated textarea,li.bullet.untranslated input){font-style:normal}
 :lang(ja){--ui:"PCV Sans","Source Sans 3","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic",Meiryo,"Noto Sans CJK JP","Noto Sans JP",-apple-system,"Segoe UI",system-ui,sans-serif;line-break:strict;word-break:auto-phrase}
+:lang(zh){--ui:"PCV Sans","Source Sans 3","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC","Source Han Sans SC",-apple-system,"Segoe UI",system-ui,sans-serif;line-break:strict}
 :lang(ar){--ui:"PCV Sans","Source Sans 3","Segoe UI","Geeza Pro","Noto Sans Arabic","Noto Naskh Arabic",-apple-system,system-ui,"Noto Sans",sans-serif}
+/* (Arabic: a taller line for its marks above and below the letters (ḍamma, kasra, shadda) in the interface's small text) */
+html:lang(ar) body{line-height:1.6}
+html:lang(ar) :is(.field small,.field-note,.pkg-detail,.embed-text span,.parts>small.used-by,.cefr>label){line-height:1.55}
+html:lang(ar) #welcome .steps{line-height:1.7}
 :lang(ko){--ui:"PCV Sans","Source Sans 3","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",-apple-system,"Segoe UI",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 :is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)){overflow-wrap:anywhere;hyphenate-limit-chars:10 5 5}
 :is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)) :where(p,small,li,dd,.hint){hyphens:auto;-webkit-hyphens:auto}

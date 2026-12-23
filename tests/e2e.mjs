@@ -2791,7 +2791,7 @@ G('storage', async () => {
         await tap(p, '#storage-blank button:has-text("Start fresh here")');
         await p.waitForSelector('dialog[open]', { timeout: 5000 }).catch(() => {});
         const q = await p.evaluate(() => { const d = document.querySelector('dialog[open]'); return d ? d.textContent : ''; });
-        check(/not loaded/.test(q) && /may not be kept/.test(q) && /reload/i.test(q), '“Start fresh here” asks first: a saved CV is then not loaded, edits may not be kept, a reload is the right choice if it just didn’t load: ' + q);
+        check(/didn’t load/.test(q) && /may not be kept/.test(q) && /reload/i.test(q), '“Start fresh here” asks first: a saved CV that didn’t load, edits may not be kept, a reload is the right choice then: ' + q);
         await shot(p, 'storage-blank-fresh-ask.png');
         await tap(p, 'dialog[open] button:has-text("Start fresh here")');
         // (the dialog closes, and the choice takes effect, in a later task: wait for it before typing)
@@ -3302,6 +3302,7 @@ function i18nKit(opts = {}) {
     else if (cur.lang === 'ar-XB') for (const x of await p.evaluate(layoutScan, { only: 'rtl' })) if (!report.rtl.has(x)) report.rtl.set(x, what); // (right to left: values isolated, messages rtl, code ltr …)
     if (opts.shots) {
       const dir = join(shots, cur.lang); mkdirSync(dir, { recursive: true });
+      await p.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); }))); // (every image painted)
       await p.screenshot({ path: join(dir, `${cur.dev}-${String(++cur.n).padStart(2, '0')}-${what.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase()}.png`) });
     }
   };
@@ -3476,12 +3477,13 @@ G('i18n', async () => {
         + '<pre id="pl-code" style="unicode-bidi:plaintext">"x"</pre><p><span>CV<span id="pl-glue" style="margin-inline-start:6px;direction:ltr;unicode-bidi:isolate">.pdf</span></span></p>'
         + '<div id="pl-align" dir="auto" style="display:block">Ada Lovelace</div>'
         + `<small id="pl-italic" style="font-style:italic">⟦${ps}ĥíñţ${pd}⟧</small>`
-        + '<div id="pl-zoom" style="overflow:auto;inline-size:100px;block-size:40px"><div style="inline-size:100px;block-size:10px;transform:scale(3);transform-origin:0 0"></div></div>';
+        + '<div id="pl-zoom" style="overflow:auto;inline-size:100px;block-size:40px"><div style="inline-size:100px;block-size:10px;transform:scale(3);transform-origin:0 0"></div></div>'
+        + '<p id="pl-order">اتصل على +44 20 7946 0958</p>';
       box.id = 'pl-box'; document.body.append(box);
     });
     const planted = (await p.evaluate(layoutScan, { only: 'rtl' })).filter((x) => /pl-|“\.pdf”|“Ada Lovelace”|“"x"”|div “”/.test(x));
     await p.evaluate(() => document.querySelector('#pl-box').remove());
-    const kinds = ['not isolated', 'laid out left to right', 'code, data', 'margin on the wrong side', 'aligned to the left', 'synthetic italic', 'cannot be scrolled to'];
+    const kinds = ['not isolated', 'laid out left to right', 'code, data', 'margin on the wrong side', 'aligned to the left', 'synthetic italic', 'cannot be scrolled to', 'out of order'];
     const miss = kinds.filter((k) => !planted.some((x) => x.includes(k)));
     check(!miss.length, `the rtl scan finds every kind of fault planted in an ar-XB page (${planted.length} found)` + (miss.length ? ` — missed: ${miss.join(', ')}; found: ${planted.join(' ‖ ')}` : ''));
     await ctx.close();
@@ -3565,9 +3567,11 @@ G('i18n', async () => {
 // in turn by switching the interface's language in the page (PCV.ui.setLang: the static text, then everything drawn by
 // script, as the Language menu does). Screenshots of every state, for native review, only with PCV_I18N_SHOTS set (not
 // in CI): <outDir>/i18n-shots/<lang>/. PCV_I18N_LANGS=fr,de runs just these, in the group i18n-langs.
-const I18N_GROUPS = process.env.PCV_I18N_LANGS ? { 'i18n-langs': process.env.PCV_I18N_LANGS.split(',') } : { 'i18n-ja-de-ko': ['ja', 'de', 'ko'], 'i18n-latin': ['fr', 'es', 'it', 'pt', 'nl'] };
+const I18N_GROUPS = process.env.PCV_I18N_LANGS ? { 'i18n-langs': process.env.PCV_I18N_LANGS.split(',') } : { 'i18n-ja-de-ko': ['ja', 'de', 'ko'], 'i18n-latin': ['fr', 'es', 'it', 'pt', 'nl'], 'i18n-zh-ar': ['zh', 'ar'] };
 for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
   const K = i18nKit({ layout: true, shots: !!process.env.PCV_I18N_SHOTS });
+  // (the interface language, <html lang> (Simplified Chinese is tagged zh-Hans) and the page's direction)
+  const want = (l) => `${l} ${l === 'zh' ? 'zh-Hans' : l} ${l === 'ar' ? 'rtl' : 'ltr'}`;
   const vp = (dev) => (dev === 'mobile' ? { ...K.devices['Pixel 5'], viewport: { width: 360, height: 740 } } : { viewport: { width: 1280, height: 900 } });
   for (const dev of ['desktop', 'mobile']) {
     const found = new Map(LANGS.map((l) => [l, new Map()])), states = new Map(LANGS.map((l) => [l, 0])), shotN = new Map(LANGS.map((l) => [l, 0]));
@@ -3577,7 +3581,7 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
       for (const lang of LANGS) {
         await p.evaluate((l) => { window.PCV.ui.setLang(l, { force: true }); document.querySelectorAll('.toast').forEach((x) => x.remove()); }, lang);
         const L = await p.evaluate(() => [window.PCV.ui.lang, document.documentElement.lang, document.documentElement.dir]);
-        if (L.join(' ') !== `${lang} ${lang} ltr`) check(false, `${lang} ${dev}: the interface language, <html lang> and dir follow: ${L.join(' ')}`);
+        if (L.join(' ') !== want(lang)) check(false, `${lang} ${dev}: the interface language, <html lang> and dir follow: ${L.join(' ')} (want ${want(lang)})`);
         Object.assign(K.cur, { lang, dev, n: shotN.get(lang) }); K.report.states = 0; K.report.layout.clear();
         try { await fn(p, lang); } catch (e) {
           check(false, `${lang} ${dev}: the tour ran: ${e.stack || e}`);
@@ -3623,6 +3627,16 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
       if (!(titles.length === 2 && titles.every((x) => !/[⟦⟧\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(x)) && titles[0] === 'US federal resume (en-US)' && titles[1] === 'US federal resume (en-US) (copy)'))
         check(false, `${lang} ${dev}: default CV titles (stored data) are in the CV’s language, not the interface’s, without bidi controls: ${titles.join(' | ')}`);
       await p.evaluate(() => window.PCV.app.switchTo(null)); await expand(); await K.look(p, 'master, every group open');
+      if (dev === 'desktop' && await p.evaluate(() => document.documentElement.dir === 'rtl')) {
+        // right to left: the layout is mirrored (the brand right of Export, the form right of the preview, labels from
+        // the right); code, data and addresses stay left to right (the rtl part of every state's scan)
+        const m = await p.evaluate(() => {
+          const r = (s) => document.querySelector(s).getBoundingClientRect(), label = document.querySelector('#editor .field label'), field = label.closest('.field');
+          return { brand: r('.brand').left, exp: r('#export-btn').left, side: r('section.side').left, prev: r('section.preview').left, label: field.getBoundingClientRect().right - label.getBoundingClientRect().right,
+            email: getComputedStyle(document.querySelector('#f-basics-email')).direction, phone: getComputedStyle(document.querySelector('#f-basics-phone')).direction };
+        });
+        if (!(m.brand > m.exp && m.side > m.prev && m.label < 40 && m.email === 'ltr' && m.phone === 'ltr')) check(false, `${lang}: mirrored — the brand right of Export, the form right of the preview, labels from the right; email and phone left to right (${JSON.stringify(m)})`);
+      }
       await p.evaluate((id) => window.PCV.app.switchTo(id), cvId); await expand(); await K.look(p, 'a CV: tailored, stale, translation, new entries');
       await p.focus('#editor .untranslated input, #editor .untranslated textarea').catch(() => {});
       await K.look(p, 'Tailor and Translate shown on a field');
@@ -3636,6 +3650,19 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
       await p.click('#tab-btn-preview');
       await p.waitForFunction(() => /\d/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 90000 }).catch(() => {});
       await over('Preview');
+      if (await p.evaluate(() => document.documentElement.dir === 'rtl')) {
+        // right to left: a zoomed page can be panned to both edges (the rtl scan of the state checks every part is in reach)
+        const zoom = await p.evaluate(async () => {
+          const v = document.querySelector('#pdf-view'), r = v.getBoundingClientRect();
+          for (let i = 0; i < 3; i++) v.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, clientX: r.left + r.width / 2, clientY: r.top + 40, bubbles: true, cancelable: true }));
+          await new Promise((ok) => setTimeout(ok, 100));
+          const before = v.scrollLeft; v.scrollLeft = -1e6; const a = v.scrollLeft; v.scrollLeft = 1e6; const b = v.scrollLeft; v.scrollLeft = before;
+          return { range: Math.abs(b - a), cw: v.clientWidth, w: Math.round(v.firstElementChild.getBoundingClientRect().width) };
+        });
+        if (!(zoom.w > zoom.cw * 1.5 && zoom.range >= zoom.w - zoom.cw - 40)) check(false, `${lang} ${dev}: a zoomed preview can be panned across the whole page (${JSON.stringify(zoom)})`);
+        await over('Preview zoomed in');
+        await p.evaluate(() => { const v = document.querySelector('#pdf-view'); for (let i = 0; i < 3; i++) v.dispatchEvent(new WheelEvent('wheel', { deltaY: 200, ctrlKey: true, bubbles: true, cancelable: true })); });
+      }
       await edit();
       for (const [what, btn, pick] of [['New CV', '#switcher-btn', 0], ['Rename', '#switcher-btn', 2], ['Delete', '#switcher-btn', 3], ['Samples', '#more-btn', 2], ['Source', '#more-btn', 3], ['Language', '#more-btn', 4], ['About', '#more-btn', 5]]) {
         await p.click(btn);
@@ -3666,7 +3693,7 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
     const loaded = async (lang) => {
       await p.waitForFunction(() => window.PCV && window.PCV.app); await p.evaluate(K.install);
       const L = await p.evaluate(() => [window.PCV.ui.lang, document.documentElement.lang, document.documentElement.dir]);
-      check(L.join(' ') === `${lang} ${lang} ltr`, `${lang} ${dev}: ?ui-lang= sets the interface language, <html lang> and dir on load: ${L.join(' ')}`);
+      check(L.join(' ') === want(lang), `${lang} ${dev}: ?ui-lang= sets the interface language, <html lang> and dir on load: ${L.join(' ')} (want ${want(lang)})`);
     };
     // 3. a link for a layout while CVs are stored (the open CV is in another layout: the notice offers both actions)
     await p.evaluate((id) => window.PCV.app.switchTo(id), cvId);
@@ -3766,8 +3793,8 @@ const validatedEnough = (n, fail) => {
 // ones first and to balance --shard).
 const EST = { 'ui': 192, 'docx-read': 160, 'markdown': 105, 'docx-1': 80, 'pdf-extract': 75, 'share': 69, 'docx-3': 66, 'import-misc': 62, 'storage': 60,
   'layouts': 50, 'docx-4': 48, 'samples': 47, 'docx-2': 39, 'pdf-text': 39, 'tel': 37, 'a11y': 29, 'samples-ui': 30,
-  'phones': 13, 'layout-link': 15, 'i18n': 60, 'i18n-ja-de-ko': 80, 'i18n-latin': 120, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
-const TASK_EST = { parity: 230, site: 110, unit: 16, catalogs: 4 }; // (wave 2, local pool: parity 171 s, site 84 s; ×1.33 for the runner)
+  'phones': 13, 'layout-link': 15, 'i18n': 60, 'i18n-ja-de-ko': 80, 'i18n-latin': 120, 'i18n-zh-ar': 57, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
+const TASK_EST = { parity: 275, site: 148, unit: 16, catalogs: 4 }; // (wave 3, local pool: parity 207 s, site 111 s, i18n-zh-ar 43 s; ×1.33 for the runner)
 // A --jobs task running longer than this is stopped and fails: 3× the longest seen on the CI runner (ui, 339 s).
 const TASK_TIMEOUT = +process.env.E2E_TASK_TIMEOUT || 3 * 340;
 // The groups whose behaviour depends on how the app is built (index.html + js/ + css/ files, or the single file with

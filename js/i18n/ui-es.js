@@ -144,7 +144,7 @@
     'storage.blankText': { msg: "Recarga la página para recuperarlo antes de editar: Chrome, Edge y navegadores similares a veces abren un archivo local sin sus datos guardados." },
     'storage.fresh': { msg: "Empezar de cero aquí" },
     'storage.freshTitle': { msg: "¿Empezar de cero en esta pestaña?" },
-    'storage.freshText': { msg: "Si tu CV guardado simplemente no se cargó, mejor recarga la página: aquí no está cargado y puede que no se conserven los cambios que hagas. Empieza de cero solo si borraste los datos de este navegador o nunca guardaste un CV aquí; a partir de entonces, esta pestaña guarda tus cambios." },
+    'storage.freshText': { msg: "Si tienes un CV guardado que no se cargó, mejor recarga la página: puede que no se conserven los cambios que hagas aquí. Empieza de cero solo si borraste los datos de este navegador o nunca guardaste un CV aquí. A partir de entonces, esta pestaña guarda tus cambios." },
     'storage.reloadTitle': { msg: "¿Recargar y perder tus cambios?" },
     'storage.reloadText': { msg: "Para conservar los cambios hechos en esta pestaña, primero haz una copia de seguridad completa (o exporta), luego recarga e importa la copia. Esta pestaña se abrió sin tus datos guardados, así que al recargar se pierden esos cambios." },
     'storage.backupFirst': { msg: "Hacer copia de seguridad antes" },

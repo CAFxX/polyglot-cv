@@ -33,7 +33,10 @@
  *          from the eye, so tests/layout-scan.mjs (opts.only 'rtl', on every screen of the e2e group i18n) reads them:
  *          a value outside its isolate, a message under dir="auto" or plaintext, code not left to right …
  * Right to left: in an rtl language every value put into a message is isolated (FSI … PDI; PCV.ui.dom and the editor's
- * h() make them <bdi> elements); left-to-right languages get no isolates (English unchanged). */
+ * h() make them <bdi> elements); left-to-right languages get no isolates (English unchanged). Arabic writes Western digits
+ * (Intl with -u-nu-latn: numbers, dates, times, plural #); its plural forms come from Intl.PluralRules.
+ * A catalog's name is its tag in the page, except where it leaves the script open: zh (Simplified Chinese) is zh-Hans in
+ * <html lang> and lang attributes (tagOf), as in the site's hreflang. */
 (function () {
   'use strict';
   const PCV = (window.PCV = window.PCV || {});
@@ -87,8 +90,8 @@
     const real = [...new Set(Object.keys(messages).concat(LISTED))].sort((a, b) => (a === SOURCE ? -1 : b === SOURCE ? 1 : a.localeCompare(b)));
     return withPseudo ? real.concat(Object.keys(PSEUDO)) : real;
   }
-  /** The supported tag for `tag` (a catalog's language, or a pseudo-locale), or null: exact, then same language and
-   *  script (zh-TW → zh-Hant), then the same base language. */
+  /** The supported tag for `tag` (a catalog's language, or a pseudo-locale), or null: exact, then the same language and
+   *  script (de-AT → de, zh-CN → zh, which is Simplified; zh-TW, Traditional, matches no catalog). */
   function match(tag, withPseudo) {
     if (!tag) return null;
     let canon;
@@ -100,7 +103,8 @@
     if (exact) return exact;
     const max = (t) => { try { const m = new Intl.Locale(t).maximize(); return m.language + '-' + m.script; } catch (e) { return baseOf(t); } };
     const ls = max(canon);
-    return list.find((l) => max(l) === ls) || list.find((l) => baseOf(l) === baseOf(canon)) || null;
+    // (never across scripts: a Traditional Chinese browser, zh-TW → zh-Hant, is not given the Simplified catalog zh)
+    return list.find((l) => max(l) === ls) || null;
   }
   function resolve() {
     const q = params().get('ui-lang');
@@ -118,6 +122,10 @@
   }
   const current = () => lang || (lang = resolve());
   const dirOf = (tag) => (isPseudo(tag) ? PSEUDO[tag].dir : RTL.has(baseOf(tag)) ? 'rtl' : 'ltr');
+  /** The BCP 47 tag of a catalog's language in the page (<html lang>, lang attributes): the script where the catalog's
+   *  name leaves it open (zh: Simplified Chinese, zh-Hans; the site's pages and hreflang use the same tags). */
+  const TAGS = { zh: 'zh-Hans' };
+  const tagOf = (l) => TAGS[l] || l;
   /** A language's name in that language ("Deutsch", "日本語"), first letter capitalised as a menu shows it. */
   function ownName(tag) {
     let n = tag;
@@ -194,7 +202,9 @@
     walk(parse(text));
     return out;
   }
-  const intlLang = (l) => (l === 'en-XA' ? 'en' : l === 'ar-XB' ? 'ar' : l);
+  /** Languages written with Western digits in the interface (Intl's default for them may be another numbering system). */
+  const LATN = new Set(['ar']);
+  const intlLang = (l) => { const b = l === 'en-XA' ? 'en' : l === 'ar-XB' ? 'ar' : l; return LATN.has(baseOf(b)) ? b + '-u-nu-latn' : b; };
   const fmtNumber = (l, n) => { try { return new Intl.NumberFormat(intlLang(l)).format(n); } catch (e) { return String(n); } };
   const toDate = (v) => (v instanceof Date ? v : new Date(v));
   function fmtDate(l, v, type, style) {
@@ -359,7 +369,7 @@
   function applyRoot() {
     if (typeof document === 'undefined') return;
     const h = document.documentElement, l = current();
-    h.lang = l; h.dir = dirOf(l);
+    h.lang = tagOf(l); h.dir = dirOf(l);
     if (document.body) apply(document);
   }
   /** Sets the UI language. store: true = the person chose it (kept in this browser); null tag + store = back to automatic. */
@@ -395,7 +405,7 @@
     /** The person's stored choice, or null (automatic). */
     get stored() { return match(store.get(), false); },
     get dev() { return dev(); },
-    isPseudo, dirOf, ownName, match,
+    isPseudo, dirOf, tagOf, ownName, match,
     /** The languages to offer: [{ tag, name (its own), dir }] (pseudo-locales in dev mode). */
     languages: () => available(dev()).map((tag) => ({ tag, name: ownName(tag), dir: dirOf(tag) })),
     /** The language for Intl (names of countries and languages, numbers): the UI language, pseudo-locales as their base. */

@@ -18,7 +18,8 @@
 //   - opts.english: text of the English catalog left in a screen of another language (a message the translation
 //     words differently, at least 8 characters, no parameters), outside the person's text and names.
 //   - right to left (dir="rtl"; opts.only = 'rtl': these alone): in a pseudo-localized message (ar-XB) every value
-//     isolated (FSI … PDI / <bdi>) and the message laid out right to left (no dir="auto", no plaintext); code, data,
+//     isolated (FSI … PDI / <bdi>) and the message laid out right to left (no dir="auto", no plaintext); in any
+//     right-to-left text (a real catalog too) a phone number or a file name laid out in its own order; code, data,
 //     addresses and number fields left to right and never plaintext; no inline element in another direction with its
 //     margin on the wrong side; no block in its own direction aligned away from the interface's start; no right-to-left
 //     text in a synthetic italic; every part of a scrolling box within reach (a zoomed preview);
@@ -58,6 +59,20 @@ export function layoutScan(opts = {}) {
         else if (s.unicodeBidi === 'plaintext') out.add(`rtl: the interface's text in unicode-bidi:plaintext (its direction from its first letter, Latin for a message that starts with a name): ${name(el)}`);
       }
       if (ui && (v.includes(RLO) || RTLCHAR.test(v)) && s.fontStyle !== 'normal' && !el.closest('.sr-only')) out.add(`rtl: right-to-left text in a synthetic ${s.fontStyle}: ${name(el)}`);
+    }
+    // a left-to-right value in its order, in real right-to-left text too (no pseudo-locale marker needed): a phone
+    // number's digit groups or a file name with spaces put into right-to-left text without an isolate are laid out
+    // backwards (“0958 7946 20 44+”); isolated (<bdi>, FSI … PDI) they read as written
+    const VALUE = /\+?\d+(?: \d+){2,}|[A-Za-z0-9_.()-]+(?: [A-Za-z0-9_.()-]+)+\.(?:pdf|docx|md|zip|json|xml|html)\b/g;
+    const tw2 = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = tw2.nextNode());) {
+      const el = n.parentElement, v = n.nodeValue;
+      if (!el || v.includes(RLO) || !/\d|\./.test(v) || el.closest(CV) || el.closest('input, textarea, select, option') || !shown(el)) continue;
+      for (const m of v.matchAll(VALUE)) {
+        const at = (i) => { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); return r.getBoundingClientRect(); };
+        const a = at(m.index), b = at(m.index + m[0].length - 1);
+        if (Math.abs(a.top - b.top) < 2 && a.left > b.left + 1) out.add(`rtl: a left-to-right value laid out out of order (not isolated: <bdi> or FSI … PDI): “${m[0].slice(0, 30)}” in ${name(el)}`);
+      }
     }
     for (const el of document.querySelectorAll('[title], [aria-label], [placeholder]')) {
       if (el.closest(CV) || !shown(el)) continue;
