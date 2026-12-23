@@ -320,11 +320,15 @@
   function fitBar() {
     const bar = $('header.bar'), tt = $('#switcher-title');
     if (!bar || !tt) return;
-    bar.classList.remove('tight');
-    if (!activeRecord() && tt.scrollWidth > tt.clientWidth + 1) bar.classList.add('tight');
+    bar.classList.remove('tight', 'tighter');
+    if (activeRecord()) return;
+    // (with room to spare: text metrics differ a little between systems, so it must fit with 8 px more)
+    const short = () => { tt.style.paddingInlineEnd = '8px'; const s = tt.scrollWidth > tt.clientWidth + 1; tt.style.paddingInlineEnd = ''; return s; };
+    if (short()) bar.classList.add('tight');
+    if (short()) bar.classList.add('tighter');
   }
   window.addEventListener('resize', () => fitBar());
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitBar());
+  if (document.fonts) { if (document.fonts.ready) document.fonts.ready.then(() => fitBar()); if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => fitBar()); }
   /** A validator's name in the interface's language (its English name, r.validator, is for agents and files). */
   const validatorName = (r) => (r.label && ui.has(r.label.key) ? t(r.label.key, r.label.params) : r.validator);
   function renderBar() {
@@ -341,7 +345,7 @@
     const total = [...counts.values()].reduce((a, b) => a + b, 0), badge = $('#switcher-count');
     badge.hidden = !total;
     badge.replaceChildren(ui.number(total), h('span', { class: 'sr-only' }, ' ' + t('switcher.toReviewSr', { count: total })));
-    fitBar();
+    fitBar(); requestAnimationFrame(() => fitBar()); // (and once laid out)
     const radio = (id, name, detail) => h('button', { type: 'button', role: 'menuitemradio', tabindex: '-1', 'aria-checked': String(id === activeCv), onclick: () => { closeMenus(true); switchTo(id); } },
       h('b', id ? { translate: 'no' } : null, name), h('span', null, detail));
     const act = (label, run, cls) => h('button', { type: 'button', role: 'menuitem', tabindex: '-1', class: cls, onclick: () => { closeMenus(true); run(); } }, label);

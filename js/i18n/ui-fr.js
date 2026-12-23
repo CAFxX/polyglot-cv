@@ -767,7 +767,7 @@
     'labels.grade': { msg: "Note" },
     'labels.page': { msg: "Page" },
     'labels.embedded': { msg: "Note sur les fichiers intégrés" },
-    'thisCv.directionAuto': { msg: "Automatique ({dir, select, rtl {droite à gauche} other {gauche à droite}})" },
+    'thisCv.directionAuto': { msg: "Auto ({dir, select, rtl {droite à gauche} other {gauche à droite}})" },
     'thisCv.advanced': { msg: "Avancé\u00a0: sens du texte, intitulés" },
     'thisCv.include': { msg: "Inclure dans ce CV" },
     'where.printedAs': { msg: "Imprimé ainsi\u00a0:" },

@@ -351,11 +351,12 @@ main p,main li{text-wrap:pretty}
 :is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)) :is(h1,h2,h3,figcaption,a,code,strong,.nobr){hyphens:manual;-webkit-hyphens:manual}
 :is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)) :is(h1,h2,h3,figcaption){overflow-wrap:anywhere}
 code.nobr,.nobr{white-space:nowrap}
-.bar{display:flex;align-items:center;gap:8px;padding:8px 18px;min-height:61px;background:var(--panel);border-bottom:1px solid var(--line)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 18px;min-height:61px;background:var(--panel);border-bottom:1px solid var(--line)}
 .logo{color:var(--accent);font-family:Georgia,serif;font-size:22px;line-height:1}
 .brand{font-weight:600;font-size:17px;color:inherit;text-decoration:none;white-space:nowrap}
 .spacer{flex:1}
-.btn{display:inline-flex;align-items:center;min-height:44px;padding:7px 13px;border-radius:8px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600}
+.bar>.btn{margin-inline-start:auto}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:7px 13px;border-radius:8px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600;white-space:nowrap} /* (one line; where the bar has no room, the button goes under the name, end-aligned) */
 @media (prefers-color-scheme:dark){.btn{color:#0a2227}}
 main{max-width:44rem;margin:28px auto;padding:8px 28px 20px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
 main.wide{max-width:72rem}

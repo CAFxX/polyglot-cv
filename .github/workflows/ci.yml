@@ -139,6 +139,7 @@ jobs:
           E2E_JOBS: 3
         run: |
           echo "$(nproc) CPUs, $(free -g | awk '/Mem:/{print $2}') GB"
+          echo "fonts: sans-serif → $(fc-match sans-serif), system-ui → $(fc-match system-ui), $(fc-list | wc -l) files; $(fc-match -v sans-serif | grep -E 'hintstyle|rgba' | tr -s '\t ' ' ' | tr '\n' ' ')"
           node tests/e2e.mjs test-out --self-check # (every --shard split covers each group exactly once)
           node tests/e2e.mjs test-out/dist --jobs "$E2E_JOBS" --source test-out/source \
             --task 'unit=env -u PCV_PAGE node tests/unit.mjs' --task 'catalogs=node tests/i18n.mjs' --task 'parity=node tests/parity.mjs test-out' \

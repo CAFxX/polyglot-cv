@@ -3655,10 +3655,14 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
       await p.waitForSelector('#fresh-ask[open]', { timeout: 5000 });
       await over('start fresh question'); await K.closeDialogs(p);
     });
+    // (named with a failure: the faces the page has and how wide a sample is in each, to tell font differences between
+    // systems from layout bugs)
+    const fonts = await p.evaluate(() => { const c = document.createElement('canvas').getContext('2d'), w = (f) => { c.font = f; return Math.round(c.measureText('Master-Lebenslauf ⋯ ▾').width * 10) / 10; };
+      return `faces: ${[...document.fonts].filter((f) => /PCV Sans/.test(f.family)).map((f) => `${f.family} ${f.weight} ${f.status}`).join(', ')}; “Master-Lebenslauf ⋯ ▾” at 600 16px: PCV Sans ${w('600 16px "PCV Sans"')}, sans-serif ${w('600 16px sans-serif')}, system-ui ${w('600 16px system-ui')}`; }).catch((e) => String(e));
     await ctx.close();
     for (const lang of LANGS) {
       const lay = [...found.get(lang)].map(([k, v]) => `${v}: ${k}`);
-      check(states.get(lang) >= 29 && !lay.length, `${lang} ${dev}: every text of ${states.get(lang)} screens fits its box, nothing overlaps, no sideways scroll (${dev === 'mobile' ? '360' : '1280'} px)` + (lay.length ? ` — ${lay.length}: ` + lay.slice(0, 25).join(' ‖ ') : ''));
+      check(states.get(lang) >= 29 && !lay.length, `${lang} ${dev}: every text of ${states.get(lang)} screens fits its box, nothing overlaps, no sideways scroll (${dev === 'mobile' ? '360' : '1280'} px)` + (lay.length ? ` — ${lay.length}: ` + lay.slice(0, 25).join(' ‖ ') + ` [${fonts}]` : ''));
     }
   }
   // the site's static pages in these languages (as tools/build-site.mjs writes them; images from assets/proof), one page per width

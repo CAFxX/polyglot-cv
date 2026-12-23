@@ -322,6 +322,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 /* the decorative ¶ gives its room to the CV switcher only when the master's name (interface text, never cut) does not fit
    (js/app.js fitBar: a long name with a to-review count on a narrow phone) */
 .bar.tight .logo{display:none}
+.bar.tighter{gap:4px;padding-inline:8px}.bar.tighter .btn{padding-inline:9px} /* (and if that is still not enough, tighter spacing) */
 /* questions (js/app.js ask()) */
 dialog.ask{border:0;background:var(--panel);color:var(--ink);border-radius:14px;padding:22px 24px 16px;max-width:480px;width:calc(100vw - 32px);box-shadow:0 24px 60px rgba(0,0,0,.25)}
 dialog.ask.wide{max-width:900px}
