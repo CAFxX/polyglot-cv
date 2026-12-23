@@ -795,6 +795,8 @@
       note: 'Hint behind the (i) button of the field “Photo — optional” (the form, group You; the master CV and the default layout): what it is for, where it prints, what is optional. One to three short sentences.' },
     'field.basics.image.hint.jp-rirekisho': { msg: 'A 履歴書 has a photo box, and a photo is usually expected. Without one, the box prints empty.',
       note: 'Hint behind the (i) button of the field “Photo — optional” in a CV whose layout is 履歴書 (Japan).' },
+    'field.basics.image.hint.jp-shokumu': { msg: 'A 職務経歴書 prints no photo.',
+      note: 'Hint behind the (i) button of the field “Photo — optional” in a CV whose layout is 職務経歴書 (Japan).' },
     'field.basics.image.hint.de-lebenslauf': { msg: 'Optional in Germany: employers should not ask for one (AGG). If you add one, it prints at the top right.',
       note: 'Hint behind the (i) button of the field “Photo — optional” in a CV whose layout is Lebenslauf (Germany). AGG: the German equal-treatment act.' },
     'field.basics.image.hint.kr-standard': { msg: 'The Korean standard form prints no photo.',

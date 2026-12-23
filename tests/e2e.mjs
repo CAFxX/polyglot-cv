@@ -18,6 +18,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 import { mkdirSync, writeFileSync, readFileSync, existsSync, copyFileSync, rmSync } from 'node:fs';
 import { join, resolve, dirname, basename, extname } from 'node:path';
 import { spawn, spawnSync as spawnL } from 'node:child_process';
+import { layoutScan } from './layout-scan.mjs';
 
 const argv = process.argv.slice(2), flags = {}, pos = [];
 for (let i = 0; i < argv.length; i++) {
@@ -1608,7 +1609,7 @@ G('ui', async () => {
   // UI interactions
   console.log('\n== UI');
   page.on('dialog', (d) => d.accept());
-  const editing = () => page.locator('#editing-title').innerText();
+  const editing = () => page.locator('#editing-title').textContent(); // (its prefix and the title are flex items: innerText would put a line break between them)
   /** Answers the app's question dialog (dialog.ask) with the button labelled `label`. */
   const answer = async (label) => {
     await page.locator('dialog.ask[open]').waitFor({ timeout: 10000 });
@@ -3290,12 +3291,13 @@ function i18nKit(opts = {}) {
   };
   const report = { bad: new Map(), wide: new Map(), layout: new Map(), states: 0 };
   const look = async (p, what) => {
+    if (!/toast/i.test(what)) await p.evaluate(() => document.querySelectorAll('.toast').forEach((x) => x.remove())); // (a toast belongs to its own state)
     const r = await p.evaluate(scan);
     report.states++;
     for (const b of r.bad) report.bad.set(b.join(' | '), what);
     for (const x of r.wide) report.wide.set(x, what);
     if (r.scroll > r.vw + 1) report.wide.set(`page ${r.scroll} px wide`, what);
-    if (opts.layout) for (const x of await p.evaluate(layoutScan)) if (!report.layout.has(x)) report.layout.set(x, what);
+    if (opts.layout) for (const x of await p.evaluate(layoutScan, { english: true })) if (!report.layout.has(x)) report.layout.set(x, what);
     if (opts.shots) {
       const dir = join(shots, cur.lang); mkdirSync(dir, { recursive: true });
       await p.screenshot({ path: join(dir, `${cur.dev}-${String(++cur.n).padStart(2, '0')}-${what.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase()}.png`) });
@@ -3388,6 +3390,7 @@ function i18nKit(opts = {}) {
     await p.fill('#f-basics-label', 'Edited here').catch(() => {});
     await p.evaluate(() => { const C = window.PCV.cvs, d = JSON.parse(JSON.stringify(window.PCV.app.doc)); d.basics.name = 'Other tab'; C.save(d, undefined, { rev: 999, by: 'other', at: Date.now() }); window.dispatchEvent(new StorageEvent('storage', { key: C.STORAGE_KEY, storageArea: localStorage })); });
     await p.waitForSelector('#storage-conflict', { timeout: 5000 }).catch(() => {});
+    await p.evaluate(() => { const n = document.querySelector('#storage-conflict'); if (n) n.scrollIntoView({ block: 'start' }); window.scrollTo(0, 0); });
     await look(p, 'conflict notice');
     await p.screenshot({ path: join(shots, `${lang}-${dev}-notice.png`) });
     await p.click('#storage-conflict .notice-actions button >> nth=0').catch(() => {});
@@ -3424,57 +3427,6 @@ function i18nKit(opts = {}) {
   }
   return { devices, URL_, shots, welcomed, install, report, look, open, closeDialogs, tour };
 }
-/** In the page: interface text that does not fit — [what, element, text] strings. Text wider than its box that is not a
- *  scrolling container (cut, ellipsized or spilling out), a closed select whose chosen option or an input whose placeholder
- *  is cut, interactive elements over one another (in the same layer: the page, an open dialog, a menu, the Export panel),
- *  and a page wider than the window. The CV itself (preview, web page, formats' code) and hidden things are left out. */
-function layoutScan() {
-  const SKIP = '#page, #pdf-view, #format-code, .pcv-resume, script, style, noscript, datalist, [hidden], dialog:not([open]), .sr-only, .visually-hidden';
-  const vis = (el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity !== 0 && !el.closest('details:not([open]) > :not(summary)') && !el.closest(SKIP); };
-  const name = (el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : el.classList.length ? '.' + el.classList[0] : ''} “${(el.textContent || el.getAttribute('placeholder') || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 50)}”`;
-  const out = new Set(), vw = document.documentElement.clientWidth;
-  if (document.documentElement.scrollWidth > vw + 1) out.add(`page scrolls sideways: ${document.documentElement.scrollWidth} px in ${vw}`);
-  const ctx = document.createElement('canvas').getContext('2d');
-  const textW = (el, t) => { const s = getComputedStyle(el); ctx.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; return ctx.measureText(t).width; };
-  const pad = (el) => { const s = getComputedStyle(el); return parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) + parseFloat(s.borderLeftWidth) + parseFloat(s.borderRightWidth); };
-  for (const el of document.body.querySelectorAll('*')) {
-    if (!vis(el)) continue;
-    const s = getComputedStyle(el);
-    if (s.display === 'inline' || s.display === 'contents') continue;
-    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
-    if (el.tagName === 'SELECT') {
-      const o = el.selectedOptions[0];
-      if (o && textW(el, o.textContent.trim()) > el.clientWidth - pad(el) - 22) out.add('select shows its choice cut: ' + name(o));
-      continue;
-    }
-    if (el.tagName === 'INPUT' && /^(text|url|email|tel|search|number|)$/.test(el.type) && !el.value && el.placeholder && !el.closest('[translate="no"]')) {
-      if (textW(el, el.placeholder) > el.clientWidth - pad(el) + 1) out.add('placeholder cut: ' + name(el));
-      continue;
-    }
-    if (!own || /^(INPUT|TEXTAREA|OPTION|SVG|svg|IMG|CANVAS)$/.test(el.tagName)) continue;
-    const scrollsX = /(auto|scroll)/.test(s.overflowX), scrollsY = /(auto|scroll)/.test(s.overflowY);
-    const persons = el.closest('[translate="no"], .item-title') || (el.id === 'editing-title' && document.querySelector('#switcher-title[translate="no"]'));
-    if (!scrollsX && el.scrollWidth > el.clientWidth + 1 && !(persons && s.textOverflow === 'ellipsis')) out.add(`${s.textOverflow === 'ellipsis' ? 'ellipsized' : s.overflowX === 'visible' ? 'spills out' : 'cut'} (${el.scrollWidth} px in ${el.clientWidth}): ${name(el)}`);
-    if (!scrollsY && s.overflowY !== 'visible' && el.scrollHeight > el.clientHeight + 2) out.add(`cut at the bottom (${el.scrollHeight} px in ${el.clientHeight}): ${name(el)}`);
-    if (s.webkitLineClamp && s.webkitLineClamp !== 'none') out.add('line-clamped: ' + name(el));
-    const r = el.getBoundingClientRect();
-    if (r.right > vw + 1 || r.left < -1) out.add(`outside the window (${Math.round(r.left)}…${Math.round(r.right)}): ${name(el)}`);
-  }
-  // interactive elements over one another: the control under the middle of each one must be itself (or what holds it)
-  const ACT = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=menuitem], [role=tab]';
-  const layerOf = (el) => el.closest('dialog[open], [role=menu], .menu-list, .export-panel, .toast, #notices, .pane-switch, header, .bar, .editing-bar') || document.body;
-  const vh = document.documentElement.clientHeight;
-  for (const el of document.querySelectorAll(ACT)) {
-    if (!vis(el) || (el.tagName === 'INPUT' && el.type === 'file')) continue;
-    const r = el.getClientRects()[0] || el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + Math.min(r.height / 2, 12); // (a link over two lines: its first line)
-    if (x < 0 || y < 0 || x >= vw || y >= vh) continue;
-    const hit = document.elementFromPoint(x, y), other = hit && hit.closest(ACT);
-    if (other && layerOf(other) !== layerOf(el)) continue; // (a menu, dialog, panel or bar over the page: as designed)
-    if (other && other !== el && !other.contains(el) && !el.contains(other) && !(other.tagName === 'LABEL' && other.control === el)) out.add(`overlap: ${name(other)} covers ${name(el)}`);
-  }
-  return [...out];
-}
-
 G('i18n', async () => {
   // The interface language (js/ui.js, js/i18n/): the pseudo-locales on every screen, dialog, menu and notice (en-XA:
   // every message accented, longer and bracketed ⟦…⟧, so text that bypasses the catalog shows; ar-XB: right to left,
@@ -3602,7 +3554,8 @@ for (const LANG of (process.env.PCV_I18N_LANGS || 'ja,de,ko').split(',')) G('i18
     const bad = [];
     for (const [, pg, u] of pages) {
       await p.goto('http://site.test' + u); await p.evaluate(() => document.fonts.ready);
-      for (const x of await p.evaluate(layoutScan)) bad.push(`${u}: ${x}`);
+      await p.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }); })));
+      for (const x of await p.evaluate(layoutScan, {})) bad.push(`${u}: ${x}`);
       await p.screenshot({ path: join(dir, `${dev}-site-${pg}.png`), fullPage: true });
     }
     check(!bad.length, `${LANG} ${dev}: the site's ${pages.length} pages in ${LANG}: every text fits, nothing overlaps, no sideways scroll` + (bad.length ? ` — ${bad.length}: ` + bad.slice(0, 20).join(' ‖ ') : ''));
@@ -3650,7 +3603,7 @@ const validatedEnough = (n, fail) => {
 const EST = { 'ui': 192, 'docx-read': 160, 'markdown': 105, 'docx-1': 80, 'pdf-extract': 75, 'share': 69, 'docx-3': 66, 'import-misc': 62, 'storage': 60,
   'layouts': 50, 'docx-4': 48, 'samples': 47, 'docx-2': 39, 'pdf-text': 39, 'tel': 37, 'a11y': 29, 'samples-ui': 30,
   'phones': 13, 'layout-link': 15, 'i18n': 60, 'i18n-ja': 70, 'i18n-de': 70, 'i18n-ko': 70, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
-const TASK_EST = { parity: 150, unit: 16, catalogs: 4 };
+const TASK_EST = { parity: 245, unit: 16, catalogs: 4 };
 // A --jobs task running longer than this is stopped and fails: 3× the longest seen on the CI runner (ui, 339 s).
 const TASK_TIMEOUT = +process.env.E2E_TASK_TIMEOUT || 3 * 340;
 // The groups whose behaviour depends on how the app is built (index.html + js/ + css/ files, or the single file with

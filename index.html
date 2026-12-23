@@ -88,13 +88,14 @@
     <p class="private" data-i18n="welcome.private">Everything stays in your browser. Nothing is uploaded.</p>
     <p id="welcome-reload" class="reload-note" hidden><span data-i18n="welcome.reloadNote">Had a CV saved here? Reload the page to get it back, before you edit: Chrome, Edge and similar browsers sometimes open a local file without its saved data.</span> <button type="button" class="btn" data-i18n="storage.reload">Reload page</button></p>
     <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
-    <div class="welcome-actions">
+    <div class="welcome-actions" data-wrap="groups">
       <button value="skip" class="btn ghost" type="submit" data-i18n="welcome.skip">Skip</button>
-      <span class="spacer"></span>
-      <button id="welcome-back" class="btn" type="button" hidden data-i18n="welcome.back">Back</button>
-      <button id="welcome-next" class="btn primary" type="button" data-i18n="welcome.next">Next</button>
-      <button value="sample" class="btn" type="submit" data-final hidden data-i18n="welcome.sample">Try a sample</button>
-      <button value="blank" class="btn primary" type="submit" data-final hidden data-i18n="welcome.start">Start</button>
+      <span class="welcome-main">
+        <button id="welcome-back" class="btn" type="button" hidden data-i18n="welcome.back">Back</button>
+        <button id="welcome-next" class="btn primary" type="button" data-i18n="welcome.next">Next</button>
+        <button value="sample" class="btn" type="submit" data-final hidden data-i18n="welcome.sample">Try a sample</button>
+        <button value="blank" class="btn primary" type="submit" data-final hidden data-i18n="welcome.start">Start</button>
+      </span>
     </div>
   </form>
 </dialog>

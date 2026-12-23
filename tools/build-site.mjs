@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strings, langs, pagePath, pageLangs, appLangs, alternates, localizeHtml, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, siteFooter, ogImageFile, fontTable, fontSources, mirrorPathOf, PAGES, FORM_PAGES, DEFAULT_LANG, PROOF_DIR } from './site-pages.mjs';
+import { uiLangs, isTinKey, uiFor, strings, langs, pagePath, pageLangs, appLangs, alternates, localizeHtml, headTags, jsonLdScript, analyticsSnippet, staticPage, staticPageMarkdown, siteFooter, ogImageFile, fontTable, fontSources, mirrorPathOf, PAGES, FORM_PAGES, DEFAULT_LANG, PROOF_DIR } from './site-pages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2), opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args.splice(i, 2)[1]; };
@@ -75,6 +75,22 @@ function appEntry(lang) {
       : `<!DOCTYPE html>\n<html lang="${lang}" dir="${s.dir}" data-ui-lang="${lang}" data-ui-entries="${entries}" data-manifest="${pagePath(lang, 'app')}manifest.webmanifest">`);
     if (html.length === n) throw new Error('index.html: no <html lang="en"> to preset the language on');
   }
+  // The interface's catalogs: English and this page's language in full; of every other language only the messages written
+  // in a CV's or a suggestion's language (TIN_KEYS), the rest loaded on demand from /js/i18n/ (js/ui.js; precached by
+  // the service worker for offline use). The single file keeps every catalog.
+  {
+    const keep = uiLangs().includes(lang) ? lang : DEFAULT_LANG, all = uiFor(DEFAULT_LANG).messages, load = [];
+    let found = 0;
+    html = html.replace(/<script>\/\* js\/i18n\/ui-([\w-]+)\.js \*\/\n[\s\S]*?<\/script>/g, (m, l) => {
+      found++;
+      if (l === DEFAULT_LANG || l === keep) return m;
+      load.push(l);
+      const sub = Object.fromEntries(Object.entries(all[l]).filter(([k]) => isTinKey(k)));
+      return `<script>/* js/i18n/ui-${l}.js: only the messages written in this language's CVs; the rest on demand */\nPCV.ui.partial(${JSON.stringify(l)}, ${JSON.stringify(sub).replace(/</g, '\\u003c')});</script>`;
+    });
+    if (found !== uiLangs().length) throw new Error(`the single file's catalogs: found ${found}, want ${uiLangs().length}`);
+    html = html.replace(/^(<!DOCTYPE html>\n<html [^>]*?)>/, (m, a) => `${a} data-ui-langs="${uiLangs().join(' ')}" data-ui-load="${load.join(' ')}">`);
+  }
   if (lang !== DEFAULT_LANG) {
     html = localizeHtml(html, lang);
     html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<base href="/">');
@@ -121,16 +137,22 @@ for (const lang of appLangs().filter((l) => l !== DEFAULT_LANG)) {
 }
 cpSync(join(root, 'dist', 'polyglot-cv.html'), join(site, 'polyglot-cv.html'));
 for (const f of ['llms.txt', 'llms-full.txt', 'agents', 'schemas', 'skills', 'AGENTS.md', 'icons', 'manifest.webmanifest']) cpSync(join(root, f), join(site, f), { recursive: true });
+// the interface's catalogs other than English, loaded on demand by the entry pages (js/ui.js)
+mkdirSync(join(site, 'js', 'i18n'), { recursive: true });
+const catalogFiles = uiLangs().filter((l) => l !== DEFAULT_LANG).map((l) => `js/i18n/ui-${l}.js`);
+for (const f of catalogFiles) cpSync(join(root, f), join(site, f));
 // Service worker: a new cache per build, so a deployment replaces the offline copy; it knows every entry page (offline,
 // a page of a language falls back to that language's entry page, never another language's).
 const swSrc = readFileSync(join(root, 'sw.js'), 'utf8');
 if (!swSrc.includes("const ENTRIES = ['./'];")) throw new Error("sw.js: no const ENTRIES = ['./'];");
+if (!swSrc.includes('const CATALOGS = [];')) throw new Error('sw.js: no const CATALOGS = [];');
 // (the quoted constant: the header comment names BUILD_ID too, and a bare replace() renamed only that, so every
 // deployment kept the same cache name)
 if (!swSrc.includes("const BUILD = 'BUILD_ID';")) throw new Error("sw.js: no const BUILD = 'BUILD_ID';");
 const buildId = createHash('sha256').update(html + entryUrls.join()).digest('hex').slice(0, 16);
 writeFileSync(join(site, 'sw.js'), swSrc.replace("const BUILD = 'BUILD_ID';", () => `const BUILD = '${buildId}';`)
-  .replace("const ENTRIES = ['./'];", () => `const ENTRIES = ${JSON.stringify(['./', ...entryUrls.map((u) => '.' + u)])};`));
+  .replace("const ENTRIES = ['./'];", () => `const ENTRIES = ${JSON.stringify(['./', ...entryUrls.map((u) => '.' + u)])};`)
+  .replace("const CATALOGS = [];", () => `const CATALOGS = ${JSON.stringify(catalogFiles)};`));
 
 /* Static pages (no JavaScript), from site-strings/<lang>.json, at /privacy/ (English) and /<lang>/privacy/ */
 const staticUrls = [];

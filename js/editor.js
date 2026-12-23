@@ -183,7 +183,7 @@
    * height and their controls start on the same line, however the labels wrap. A check field has no label row: its
    * checkbox and label are in the body, on the controls' line. */
   function wrapper(fd, id, path, kids, cls, cvx) {
-    const hint = PCV.fields.hintFor(fd, ctx && ctx.cv && ctx.cv.settings && ctx.cv.settings.layout);
+    const hint = hintOf(fd);
     const tp = hint ? tip(hint, 'h-' + id, fd.label) : null;
     const list = withTip(kids, tp);
     const isHead = (k) => k.nodeType === 1 && (k.classList.contains('label-row') || k.tagName === 'LABEL');
@@ -203,8 +203,10 @@
     return w;
   }
   /** The title of a field with parts (contact address, disability, supervisor), with its hint. */
+  /** A field's hint in the CV shown: its layout's own where the registry has one (layoutHints), else the general hint. */
+  const hintOf = (fd) => PCV.fields.hintFor(fd, ctx && ctx.cv && ctx.cv.settings && ctx.cv.settings.layout);
   function partsTitle(fd, idBase) {
-    const tp = fd.hint ? tip(fd.hint, 'h-' + idBase, fd.label) : null;
+    const hint = hintOf(fd), tp = hint ? tip(hint, 'h-' + idBase, fd.label) : null;
     return [withTip(h('p', { class: 'parts-title' }, fd.label), tp, () => true), tp ? tp.box : null];
   }
 
@@ -497,7 +499,7 @@
             : choice.kind === 'custom' ? [t('name.customStale')]
               : [choice.stale ? t('name.stale') + ' ' : '', t('name.notChosen')];
         const hasStored = choice.kind !== 'unset' || choice.stale;
-        const tp = fd.hint ? tip(fd.hint, 'h-f-basics-nameParts', fd.label) : null;
+        const tp = hintOf(fd) ? tip(hintOf(fd), 'h-f-basics-nameParts', fd.label) : null;
         const fs = h('fieldset', { class: 'splits' }, h('legend', null, withTip(h('span', null, t('name.legend')), tp, () => true)), opts,
           h('p', { class: 'name-result', dir: 'auto', 'aria-live': 'polite' }, result),
           hasStored ? h('button', { type: 'button', class: 'btn small ghost', onclick: () => { setNameChoice(name, null); draw(false); box.querySelector('input') && box.querySelector('input').focus(); } }, t('name.clear')) : null);
@@ -528,7 +530,7 @@
   function localePicker(fd, id, path, get, set) {
     const info = h('small', { class: 'locale-name', id: id + '-name', 'aria-live': 'polite' });
     const err = h('small', { class: 'field-error', id: id + '-err', 'aria-live': 'assertive' });
-    const name = (tag) => { const n = localeName(tag); return n ? `${n} (${tag})` : tag; };
+    const name = (tag) => { const n = localeName(tag); return n ? `${n} · ${tag}` : tag; }; // (not “(…) (en-GB)”: Intl names have their own parentheses)
     const show = (tag) => {
       const intl = !!tag && PCV.i18n.hasBuiltIn(tag); // (just the language's name, from Intl in the UI language)
       info.textContent = tag ? (intl ? name(tag) : t('locale.noHeadings', { name: name(tag) })) : '';
@@ -788,7 +790,7 @@
       ids = C.orderIn(ctx.doc, cv.id, okey, ids); texts = ids.map((x) => textOf.get(x));
     }
     const kind = ['highlights', 'courses'].includes(name) ? name : 'other', noun = t('items.kind', { kind }), label = fd.short || fd.label;
-    const hint = fd.hint ? tip(fd.hint, 'h-' + id, label) : null;
+    const hint = hintOf(fd) ? tip(hintOf(fd), 'h-' + id, label) : null;
     const add = (at) => {
       const nid = C.addItem(ctx.doc, sec, e.id, name, '', cv ? undefined : at);
       if (!nid) return;

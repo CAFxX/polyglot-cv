@@ -186,7 +186,7 @@
           "heading": "Was Bewerbungssoftware mit Ihrer Datei macht",
           "paragraphs": [
             "Wenn Sie sich über ein Bewerbermanagementsystem (ATS) oder ein Jobportal bewerben, liest meist zuerst Software Ihren Lebenslauf und erst dann ein Mensch. Ein Lebenslauf-Parser zieht zuerst den reinen Text aus der PDF- oder Word-Datei. Dann rät er, welche Teile Ihr Name, Ihre Kontaktdaten, Stellen, Zeiträume, Ausbildung und Kenntnisse sind, und trägt sie in Felder ein.",
-            "Beide Schritte können schiefgehen, aber der erste entscheidet über alles Weitere: Ein Parser kann nur Text sortieren, den er vollständig und in sinnvoller Reihenfolge erhalten hat. Ist der ausgelesene Text durcheinander, landen Stellen, Zeiträume und Kenntnisse in den falschen Feldern oder in gar keinem, die Suche von Personalern findet sie womöglich nicht, und Sie werden womöglich gebeten, alles noch einmal einzutippen.",
+            "Beide Schritte können schiefgehen, aber der erste entscheidet über alles Weitere: Ein Parser kann nur Text sortieren, den er vollständig und in sinnvoller Reihenfolge erhalten hat. Ist der ausgelesene Text durcheinander, landen Stellen, Zeiträume und Kenntnisse in den falschen Feldern oder in gar keinem, die Suche von Personalern findet sie womöglich nicht, und man bittet Sie vielleicht, alles noch einmal einzutippen.",
             "Ein PDF speichert keine Absätze oder Spalten. Es speichert Textstücke und wo sie gezeichnet werden; das Auslesewerkzeug muss daraus die Lesereihenfolge rekonstruieren, und jedes Werkzeug macht das anders. Die folgenden Gestaltungsentscheidungen lassen das am häufigsten scheitern."
           ]
         },

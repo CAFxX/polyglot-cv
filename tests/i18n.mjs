@@ -12,7 +12,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { localizeHtml } from '../tools/site-pages.mjs';
+import { localizeHtml, isTinKey } from '../tools/site-pages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -110,6 +110,19 @@ for (const lang of Object.keys(ui.messages).filter((l) => l !== 'en')) {
   check(!secMissing.length, 'every section of the form has its title, “Add” button and entry name' + (secMissing.length ? ': ' + secMissing.join(', ') : ''));
   const layMissing = layouts.flatMap((id) => [`layout.${id}.label`, `layout.${id}.description`]).filter((k) => !(k in en));
   check(!layMissing.length, 'every layout has its name and description' + (layMissing.length ? ': ' + layMissing.join(', ') : ''));
+}
+
+/* ---------- messages a page needs in another language than its interface's (the deployed entry pages carry these) ---------- */
+{
+  const keys = new Set();
+  const app = read('js/app.js'), sug = app.slice(app.indexOf('function suggestLanguage'), app.indexOf('suggestLanguage();')); // (its say() writes in the suggested language)
+  for (const [f, text] of [['js/app.js', app], ['js/cvs.js', read('js/cvs.js')], ['js/editor.js', read('js/editor.js')], ['suggestLanguage', sug]]) for (const line of text.split('\n')) {
+    if (!/\btIn\(/.test(line) && !(f === 'suggestLanguage' && /\bsay\(/.test(line))) continue;
+    for (const m of line.matchAll(/'([a-z][A-Za-z]*\.[A-Za-z0-9_.-]+)'/g)) if (!/^layout\.$/.test(m[1])) keys.add(m[1]);
+    if (/'layout\.' \+/.test(line)) keys.add('layout.default.label');
+  }
+  const out = [...keys].filter((k) => !isTinKey(k));
+  check(keys.size >= 6 && !out.length, `every message written in a CV's or a suggestion's language (PCV.ui.tIn) is among the ones every entry page carries (TIN_KEYS: ${keys.size} found)` + (out.length ? ': missing ' + out.join(', ') : ''));
 }
 
 /* ---------- decisions of the translations (wave 1) ---------- */
@@ -265,7 +278,7 @@ function lintSource(src, file) {
   check(t.t('a.b', { name: 'Ada' }) === 'Hello Ada', 'placeholders: ' + t.t('a.b', { name: 'Ada' }));
   check(t.t('a.c', { count: 1 }) === '1 file' && t.t('a.c', { count: 2 }) === '2 files' && t.t('a.c', { count: 1234 }) === '1,234 files', 'plurals (Intl.PluralRules), # formatted: ' + [1, 2, 1234].map((n) => t.t('a.c', { count: n })).join(' | '));
   check(t.t('a.d', { x: 'yes' }) === 'Only English yes' && t.t('a.d', { x: 'maybe' }) === 'Only English no', 'select, with “other” as the fallback');
-  check(/^At \d\d:\d\d(\s?[AP]M)? on \w{3} \d{1,2}, \d{4}$/.test(t.t('a.e', { when: new Date(2026, 3, 1, 14, 5), day: '2026-04-01T12:00:00Z' })), 'dates and times by Intl: ' + t.t('a.e', { when: new Date(2026, 3, 1, 14, 5), day: '2026-04-01T12:00:00Z' }));
+  check(/^At \d{1,2}:\d\d(\s?[AP]M)? on \w{3} \d{1,2}, \d{4}$/.test(t.t('a.e', { when: new Date(2026, 3, 1, 14, 5), day: '2026-04-01T12:00:00Z' })), 'dates and times by Intl: ' + t.t('a.e', { when: new Date(2026, 3, 1, 14, 5), day: '2026-04-01T12:00:00Z' }));
   check(t.t('a.f', { n: 1234.5, m: 1000 }) === '1,234.5 and 1,000', 'numbers by Intl: ' + t.t('a.f', { n: 1234.5, m: 1000 }));
   check(t.t('a.b', null) === 'Hello {name}' && t.t('a.c', {}) !== '' && t.t('a.x.missing') === 'a.x.missing' && t.t(undefined) === 'undefined', 'never throws: a missing parameter stays visible, a missing key comes back as the key');
   check(t.t('a.d', { x: 'constructor' }) === 'Only English no' && t.t('a.d', { x: '__proto__' }) === 'Only English no' && t.t('a.d', Object.create({ x: 'yes' })) === 'Only English no', 'select: only the message’s own choices (constructor, __proto__, inherited parameters → “other”)');

@@ -26,9 +26,10 @@
   try { const a = localStorage.getItem(ACTIVE); if (a && cvs().some((c) => c.id === a)) activeCv = a; } catch (e) { /* no storage */ }
   /** The CV being viewed (the master when none), as plain JSON Resume: what the preview shows and every export holds. */
   const current = () => cur || (cur = C.materialize(doc, activeCv));
-  const layoutLabel = (id) => (PCV.layouts[id] ? PCV.layouts[id].label : id);
+  const layoutName = (id) => (PCV.layouts[id] ? PCV.layouts[id].label : id); // (English, as agents read it)
   /** Names in the UI language: a layout and its description, a data format (proper names stay as they are). */
-  const layoutLabel_ = (id) => (ui.has('layout.' + id + '.label') ? t('layout.' + id + '.label') : layoutLabel(id));
+  /** A layout's name in the interface's language (what the person reads; layoutName is the English one). */
+  const layoutLabel = (id) => (ui.has('layout.' + id + '.label') ? t('layout.' + id + '.label') : layoutName(id));
   const layoutDescription = (id) => (ui.has('layout.' + id + '.description') ? t('layout.' + id + '.description') : (PCV.layouts[id] && PCV.layouts[id].description) || '');
   const formatLabel = (id) => (id === 'hresume' ? t('format.hresume') : PCV.formats[id].label);
   /** The status above the Preview (a message key: shown again when the UI language changes). */
@@ -62,6 +63,9 @@
   ui.setLang(ui.lang); // the page's language, direction and static text (before anything is shown)
 
   /* ---------- toast & warnings ---------- */
+  /** A message with the person's own text in it (a CV's title) marked as theirs: not translated, never hyphenated, its
+   *  own direction (ui.parts keeps the span where the translation puts it). */
+  const withOwn = (key, p, own) => ui.parts(key, Object.assign({}, p, Object.fromEntries(Object.entries(own).map(([k, v]) => [k, h('span', { translate: 'no', dir: 'auto' }, v)]))));
   function toast(msg, kind = 'info') {
     const el = h('div', { class: 'toast ' + kind, role: kind === 'error' ? 'alert' : 'status' }, msg);
     $('#toasts').append(el); setTimeout(() => el.remove(), kind === 'error' ? 9000 : 4000);
@@ -76,7 +80,7 @@
     const out = [], model = current(), withIds = C.materialize(doc, activeCv, { ids: true });
     FORMAT_IDS.forEach((id) => { const f = PCV.formats[id]; if (f.warnings) f.warnings(withIds).forEach((w) => out.push(note(f.label, w))); });
     const lay = PCV.layouts[M.settings(withIds).layout || 'default'];
-    if (lay && lay.warnings) lay.warnings(withIds).forEach((w) => out.push(note(layoutLabel_(lay.id), w)));
+    if (lay && lay.warnings) lay.warnings(withIds).forEach((w) => out.push(note(layoutLabel(lay.id), w)));
     M.phoneWarnings(withIds).forEach((w) => out.push(note(t('warnings.source.phone'), w)));
     const snap = JSON.stringify(model);
     if (pdfWarnings.snap === snap) pdfWarnings.list.forEach((w) => out.push(note(t('warnings.source.pdf'), w))); // stale once the content changes
@@ -313,7 +317,8 @@
   function renderBar() {
     const cv = activeRecord(), title = cv ? cv.title : t('cv.master');
     const bar = $('#editing-title'), text = t('bar.editing', { title });
-    if (bar.textContent !== text) bar.textContent = text; // live region: announced when the CV changes
+    // live region: announced when the CV changes. Only the title may be cut short (ellipsis), never “Editing:”.
+    if (bar.textContent !== text) bar.replaceChildren(...ui.parts('bar.editing', { title: h('span', { class: 'editing-name', translate: cv ? 'no' : null }, title) }).map((x) => (typeof x === 'string' ? h('span', null, x) : x)));
     $('#open-settings').hidden = !cv;
     labelPreview(title);
     $('#switcher-title').textContent = title;
@@ -328,7 +333,7 @@
     const act = (label, run, cls) => h('button', { type: 'button', role: 'menuitem', tabindex: '-1', class: cls, onclick: () => { closeMenus(true); run(); } }, label);
     $('#switcher-menu').replaceChildren(
       radio(null, t('cv.master'), t('switcher.masterDetail')),
-      ...cvs().map((c) => { const n = counts.get(c.id); return radio(c.id, c.title, n ? t('switcher.toReview', { count: n }) : t('switcher.cvDetail', { layout: layoutLabel_(c.settings.layout), locale: c.settings.locale })); }),
+      ...cvs().map((c) => { const n = counts.get(c.id); return radio(c.id, c.title, n ? t('switcher.toReview', { count: n }) : t('switcher.cvDetail', { layout: layoutLabel(c.settings.layout), locale: c.settings.locale })); }),
       h('hr', { role: 'separator' }),
       act(t('switcher.newCv'), newCV),
       ...(cv ? [h('hr', { role: 'separator' }), h('div', { class: 'menu-group', role: 'presentation' }, t('switcher.thisCv')),
@@ -338,7 +343,7 @@
 
   /* ---------- CVs: new, rename, delete ---------- */
   async function newCV() {
-    const lay = h('select', { id: 'new-cv-layout' }, Object.values(PCV.layouts).map((l) => h('option', { value: l.id }, layoutLabel_(l.id))));
+    const lay = h('select', { id: 'new-cv-layout' }, Object.values(PCV.layouts).map((l) => h('option', { value: l.id }, layoutLabel(l.id))));
     const loc = h('input', { id: 'new-cv-locale', list: 'locales', value: doc.meta.polyglotcv.locale || 'en', autocomplete: 'off', spellcheck: 'false', required: true });
     const to = h('input', { id: 'new-cv-applying', autocomplete: 'off', placeholder: t('newCv.applyingPlaceholder') });
     const ti = h('input', { id: 'new-cv-title', autocomplete: 'off', translate: 'no' }); // (its placeholder: the default title, in the CV's language)
@@ -363,9 +368,9 @@
     if (r && C.renameCV(doc, cv.id, ti.value)) refreshAll();
   }
   async function deleteCV(cv) {
-    const r = await ask({ title: t('delete.title', { title: cv.title }), text: t('delete.text'),
+    const r = await ask({ title: withOwn('delete.title', {}, { title: cv.title }), text: t('delete.text'),
       buttons: [['delete', t('delete.ok'), 'danger']] });
-    if (r && C.deleteCV(doc, cv.id)) { switchTo(null); toast(t('toast.deleted', { title: cv.title })); }
+    if (r && C.deleteCV(doc, cv.id)) { switchTo(null); toast(withOwn('toast.deleted', {}, { title: cv.title })); }
   }
 
   /* ---------- side: the form (the master or the active CV; typing edits the master) and the CV's settings ---------- */
@@ -890,7 +895,7 @@
   })();
   /** A notice: the link asked for layout `id`; the stored CVs stay as they are unless the person picks an action. */
   function offerLayout(id) {
-    const cv = activeRecord(), label = layoutLabel_(id);
+    const cv = activeRecord(), label = layoutLabel(id);
     if (cv ? cv.settings.layout === id : id === 'default') return; // already shown in it
     const done = () => { const n = $('#layout-offer'); if (n) { const back = n.contains(document.activeElement); n.remove(); if (back) $('#switcher-btn').focus({ preventScroll: true }); } };
     const newCv = () => { done(); const nid = C.createCV(doc, { layout: id }); switchTo(nid); toast(t('toast.created', { title: activeRecord().title })); };
@@ -900,14 +905,14 @@
       if (!rec) return;
       rec.settings.layout = id;
       switchTo(rec.id);
-      toast(t('layoutOffer.switched', { title: rec.title, layout: label }));
+      toast(withOwn('layoutOffer.switched', { layout: label }, { title: rec.title }));
     };
-    const text = cv ? t('layoutOffer.viewingCv', { title: cv.title, layout: layoutLabel_(cv.settings.layout || 'default') }) : t('layoutOffer.viewingMaster');
+    const text = cv ? withOwn('layoutOffer.viewingCv', { layout: layoutLabel(cv.settings.layout || 'default') }, { title: cv.title }) : t('layoutOffer.viewingMaster');
     const old = $('#layout-offer');
     const n = h('div', { class: 'notice', id: 'layout-offer' },
       h('p', { role: 'status' }, h('b', null, t('layoutOffer.title', { layout: label })), ' ', h('span', null, text)),
       h('div', { class: 'notice-actions' },
-        cv ? h('button', { type: 'button', class: 'btn primary', 'data-act': 'switch', onclick: switchCv }, t('layoutOffer.switch', { title: cv.title, layout: label })) : null,
+        cv ? h('button', { type: 'button', class: 'btn primary', 'data-act': 'switch', onclick: switchCv }, withOwn('layoutOffer.switch', { layout: label }, { title: cv.title })) : null,
         h('button', { type: 'button', class: 'btn' + (cv ? '' : ' primary'), 'data-act': 'new', onclick: newCv }, t('layoutOffer.new', { layout: label })),
         h('button', { type: 'button', class: 'btn ghost', 'data-act': 'dismiss', onclick: done }, t('notice.dismiss'))));
     if (old) old.replaceWith(n); else $('#notices').append(n);

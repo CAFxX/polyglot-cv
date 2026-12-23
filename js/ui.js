@@ -58,8 +58,29 @@
 
   /* ---------- languages ---------- */
   /** The catalogs' languages a person can choose (pseudo-locales too in dev mode), in a stable order: English first. */
+  /* Catalogs loaded on demand (the deployed site: each entry page carries the English catalog and its own language's in
+   * full, and of the others only the few messages written in a CV's or a suggestion's language, PCV.ui.partial;
+   * <html data-ui-langs="en de ja ko" data-ui-load="…"> lists every language and those fetched when needed, from
+   * js/i18n/ui-<lang>.js next to the page's base URL). The single file and the source load every catalog. */
+  const attrList = (n) => { try { return (document.documentElement.getAttribute(n) || '').split(/\s+/).filter(Boolean); } catch (e) { return []; } };
+  const LISTED = attrList('data-ui-langs'), LOADABLE = new Set(attrList('data-ui-load'));
+  const partial = new Set(), loading = new Map();
+  const needsLoad = (l) => LOADABLE.has(l) && (!messages[l] || partial.has(l));
+  const catalogUrl = (l) => new URL('js/i18n/ui-' + l + '.js', document.baseURI).href;
+  /** Loads a language's full catalog (a promise; resolves at once when it is here). */
+  function load(l) {
+    if (!needsLoad(l)) return Promise.resolve(true);
+    if (!loading.has(l)) loading.set(l, new Promise((resolve) => {
+      const sc = document.createElement('script');
+      sc.src = catalogUrl(l);
+      sc.onload = () => { partial.delete(l); resolve(true); };
+      sc.onerror = () => { loading.delete(l); resolve(false); };
+      document.head.append(sc);
+    }));
+    return loading.get(l);
+  }
   function available(withPseudo) {
-    const real = Object.keys(messages).sort((a, b) => (a === SOURCE ? -1 : b === SOURCE ? 1 : a.localeCompare(b)));
+    const real = [...new Set(Object.keys(messages).concat(LISTED))].sort((a, b) => (a === SOURCE ? -1 : b === SOURCE ? 1 : a.localeCompare(b)));
     return withPseudo ? real.concat(Object.keys(PSEUDO)) : real;
   }
   /** The supported tag for `tag` (a catalog's language, or a pseudo-locale), or null: exact, then same language and
@@ -175,7 +196,7 @@
   function fmtDate(l, v, type, style) {
     const d = toDate(v);
     if (isNaN(d)) return String(v);
-    const o = type === 'time' ? { hour: '2-digit', minute: '2-digit' } : { dateStyle: style === 'long' || style === 'short' || style === 'full' ? style : 'medium' };
+    const o = type === 'time' ? { hour: 'numeric', minute: '2-digit' } : { dateStyle: style === 'long' || style === 'short' || style === 'full' ? style : 'medium' };
     try { return new Intl.DateTimeFormat(intlLang(l), o).format(d); } catch (e) { return d.toISOString(); }
   }
   function pluralCat(l, n, ordinal) {
@@ -254,12 +275,13 @@
   function t(key, p) {
     try { return format(current(), key, p); } catch (e) { return String(key); }
   }
-  /** The message in the language `tag` (a CV's language: the person's data written in it), through the same fallback
-   *  chain to English; never a pseudo-locale (unless pseudoOk: text shown, not stored), and without bidirectional
-   *  control characters (stored text). */
+  /** The message in the language `tag` (a CV's language: the person's data written in it): that language's message
+   *  (or its base language's); for a language the app has no catalog for, the interface's language (the person reads
+   *  it), not English; never a pseudo-locale (unless pseudoOk: text shown, not stored; English then), and without
+   *  bidirectional control characters (stored text). */
   function tIn(tag, key, p, pseudoOk) {
     let l = SOURCE;
-    try { const c = Intl.getCanonicalLocales(String(tag || ''))[0]; if (c && isPseudo(c)) l = pseudoOk ? c : SOURCE; else if (c) l = messages[c] ? c : messages[baseOf(c)] ? baseOf(c) : (match(c, false) || SOURCE); } catch (e) { /* English */ }
+    try { const c = Intl.getCanonicalLocales(String(tag || ''))[0]; if (c && isPseudo(c)) l = pseudoOk ? c : SOURCE; else if (c) l = messages[c] ? c : messages[baseOf(c)] ? baseOf(c) : (match(c, false) || (isPseudo(current()) ? SOURCE : current())); } catch (e) { /* English */ }
     if (pseudoOk && isPseudo(l)) { try { return format(l, key, p); } catch (e) { return String(key); } }
     try { return format(l, key, p).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ''); } catch (e) { return String(key); }
   }
@@ -311,18 +333,26 @@
   /** Sets the UI language. store: true = the person chose it (kept in this browser); null tag + store = back to automatic. */
   function setLang(tag, opts = {}) {
     const next = tag == null ? null : match(tag, true);
+    if (next && needsLoad(next)) { // (its catalog first: the switch happens once it is here, still at once for the person)
+      if (opts.store) store.set(next);
+      load(next).then((ok) => { if (ok) setLang(next, Object.assign({}, opts, { store: false, force: true })); });
+      return current();
+    }
     if (opts.store) store.set(next && !isPseudo(next) ? next : null);
     const was = current();
     lang = next || (opts.store ? resolveAgain() : was);
     if (opts.store && next) source = 'stored';
     applyRoot();
     if (lang !== was || opts.force) listeners.slice().forEach((fn) => { try { fn(lang, was); } catch (e) { console.error(e); } });
+    if (needsLoad(lang)) { const l = lang; load(l).then((ok) => { if (ok && lang === l) setLang(l, { force: true }); }); }
     return lang;
   }
   function resolveAgain() { lang = null; return current(); }
 
   PCV.ui = {
-    messages, PSEUDO: Object.keys(PSEUDO), SOURCE, STORE,
+    messages, PSEUDO: Object.keys(PSEUDO), SOURCE, STORE, load,
+    /** A subset of a language's messages (tools/build-site.mjs): kept unless the full catalog is already here. */
+    partial: (l, msgs) => { if (!messages[l]) { messages[l] = msgs; partial.add(l); } },
     t, tIn, en, has, parts, note, text, error, errorText, apply, setLang,
     get lang() { return current(); },
     get dir() { return dirOf(current()); },
@@ -342,4 +372,10 @@
     list: (items, type = 'conjunction') => { try { return new Intl.ListFormat(intlLang(current()), { type }).format(items.map(String)); } catch (e) { return items.join(', '); } },
     parse, signature, pseudo: (l, text) => pseudoWrap(l, l === 'ar-XB' ? RLO + accent(text) + PDF_ : accent(text)),
   };
+  // On the deployed site, the language this page will show, when its catalog is not in the page: fetched before the
+  // app's other scripts run (a parser-inserted script), so the first paint is already in that language.
+  if (LOADABLE.size && typeof document !== 'undefined' && document.readyState === 'loading') {
+    const l = resolve(); lang = null;
+    if (needsLoad(l)) document.write('<script src=' + JSON.stringify(catalogUrl(l)) + '><\/script>');
+  }
 })();

@@ -13,8 +13,9 @@ import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strings, syncSources, pageText, proofData, staticPaths, pageAt, pageLangs, localHref, formPage, layoutHref, cjkFontPath, ogImageFile, appLangs, alternates, pagePath, uiFor, fontSources, mirrorPathOf, cdnUrlOf, CJK_LANGS, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, FORM_PAGES, PAGES, PSEUDO_LANGS } from '../tools/site-pages.mjs';
+import { uiLangs, isTinKey, appPath, strings, syncSources, pageText, proofData, staticPaths, pageAt, pageLangs, localHref, formPage, layoutHref, cjkFontPath, ogImageFile, appLangs, alternates, pagePath, uiFor, fontSources, mirrorPathOf, cdnUrlOf, CJK_LANGS, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, FORM_PAGES, PAGES, PSEUDO_LANGS } from '../tools/site-pages.mjs';
 import { loadConfig, checkSite } from '../tools/cf-rules.mjs';
+import { layoutScan } from './layout-scan.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -106,6 +107,20 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
     d(man && man.lang === lang && man.dir === ls.dir && man.start_url === u && man.id === u && man.scope === u && man.description === ls.description && man.name === ls.name && man.icons.every((i) => existsSync(join(dir, i.src))) && man.share_target.action === u + 'share-target',
       `${u}manifest.webmanifest: its own app (id, start_url and scope ${u}), lang, dir, description in ${lang}; icons resolve`);
     d(readFileSync(join(dir, u, 'index.md'), 'utf8').includes(`This page (${origin}${u}) is the same app`), `${u}index.md: the agents' description (English) names this entry page`);
+  }
+  // page weight: each entry page carries the English catalog and its own language's in full, of the others only the
+  // messages written in their language (a CV's title, a suggestion); the rest are files loaded on demand, precached by sw.js
+  {
+    const real = uiLangs(), sw = readFileSync(join(dir, 'sw.js'), 'utf8'), files = real.filter((l) => l !== DEFAULT_LANG).map((l) => `js/i18n/ui-${l}.js`);
+    const dist = readFileSync(join(root, 'dist', 'polyglot-cv.html'), 'utf8');
+    for (const l of appLangs()) {
+      const u = pagePath(l, 'app'), html = readFileSync(fileOf(dir, u), 'utf8'), own = real.includes(l) ? l : DEFAULT_LANG;
+      const full = real.filter((x) => html.includes(`<script>/* js/i18n/ui-${x}.js */\n`)), part = real.filter((x) => html.includes(`PCV.ui.partial(${JSON.stringify(x)}, `));
+      const tag = /^<!DOCTYPE html>\s*(<html [^>]*>)/.exec(html)[1];
+      d(JSON.stringify(full.sort()) === JSON.stringify([...new Set([DEFAULT_LANG, own])].sort()) && part.length === real.length - full.length && tag.includes(`data-ui-langs="${real.join(' ')}"`) && dist.length - html.length > 100000,
+        `${u}: the catalogs of English${own !== DEFAULT_LANG ? ' and ' + own : ''} in full, ${part.join(', ')} only for CV titles and suggestions (${Math.round(html.length / 1024)} KB, the single file ${Math.round(dist.length / 1024)} KB)`);
+    }
+    d(files.every((f) => existsSync(join(dir, f))) && files.every((f) => sw.includes(JSON.stringify(f))), `the catalogs loaded on demand are on the site and precached by sw.js: ${files.join(', ')}`);
   }
   const rootMan = JSON.parse(readFileSync(join(dir, 'manifest.webmanifest'), 'utf8'));
   d(rootMan.lang === 'en' && rootMan.dir === 'ltr' && rootMan.scope === './' && rootMan.start_url === './' && rootMan.id === './', 'manifest.webmanifest names its language and direction (en, ltr)');
@@ -353,6 +368,45 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       }
       d(!errs.length, 'the entry pages run without page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
       await ctx.close();
+    }
+    // 4a. A language whose catalog is not in the page: chosen, it is fetched and applied; after a reload (also offline:
+    //     the service worker keeps every catalog) the first paint is in it. And the layout of every entry page in its own
+    //     language, at 1280 and 360 px (tests/layout-scan.mjs: no text cut, clipped or overlapping).
+    {
+      const real = uiLangs().filter((l) => l !== DEFAULT_LANG);
+      if (real.length) {
+        const want = real[real.length - 1], ui = uiFor(want);
+        const ctx = await browser.newContext();
+        await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+        await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
+        const p = await ctx.newPage(), reqs = [], up = () => p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 });
+        p.on('request', (q) => { if (/\/js\/i18n\//.test(q.url())) reqs.push(new URL(q.url()).pathname); });
+        await p.goto(origin + '/'); await up(); await p.evaluate(() => navigator.serviceWorker.ready);
+        await p.evaluate((l) => window.PCV.ui.setLang(l, { store: true, force: true }), want);
+        const ok = await p.waitForFunction((l) => document.documentElement.lang === l, want, { timeout: 10000 }).then(() => true, () => false);
+        const btn = ok && await p.evaluate(() => document.querySelector('#export-btn').textContent.trim());
+        d(ok && btn.startsWith(ui.t('export.button')) && reqs.includes(`/js/i18n/ui-${want}.js`), `/ (English, without the ${want} catalog): choosing ${want} fetches /js/i18n/ui-${want}.js and applies it (${btn})`);
+        for (const off of [false, true]) {
+          if (off) await ctx.setOffline(true);
+          await p.reload(); await up();
+          const r = await p.evaluate(() => [window.PCV.ui.lang, document.querySelector('#export-btn').textContent.trim(), document.querySelector('#welcome-title') && document.querySelector('#welcome-title').textContent]);
+          d(r[0] === want && r[1].startsWith(ui.t('export.button')) && r[2] === ui.t('welcome.title'), `${off ? 'offline, ' : ''}a reload of / shows ${want} from the first paint (catalog fetched before the app's scripts${off ? ', from the service worker' : ''}): ${r.join(' | ')}`);
+        }
+        await ctx.close();
+      }
+      for (const lang of appLangs().filter((l) => !PSEUDO_LANGS.includes(l))) for (const [dev, size] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 360, height: 740 }]]) {
+        const ctx = await browser.newContext({ viewport: size, serviceWorkers: 'block' });
+        await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+        await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
+        const p = await ctx.newPage(), u = pagePath(lang, 'app');
+        await p.goto(origin + u); await p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 });
+        await p.evaluate(() => document.fonts.ready);
+        const bad = await p.evaluate(layoutScan, { english: true });
+        await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); // (the site footer)
+        bad.push(...await p.evaluate(layoutScan, { english: true }));
+        d(!bad.length, `${u} (${dev}): every text fits its box, nothing overlaps, no English left` + (bad.length ? ': ' + [...new Set(bad)].slice(0, 10).join(' ‖ ') : ''));
+        await ctx.close();
+      }
     }
     // 4b. / is English whatever the browser prefers (a URL with hreflang is never adapted); a browser language with an
     //     entry page is suggested once, dismissible; a language the person chose is never second-guessed

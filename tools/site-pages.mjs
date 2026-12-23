@@ -22,6 +22,14 @@ export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_LANG = 'en';
 /** What a site-strings catalog needs for the app's entry page in its language. */
 export const APP_KEYS = ['title', 'description', 'headline', 'ogImageAlt', 'featureList', 'locale', 'dir', 'name'];
+/** The messages a page needs in a language other than its interface's (PCV.ui.tIn: a new CV's title and the names of
+ *  layouts in it, a copy's title, an imported CV's title, written in the CV's language; the suggestion of another entry
+ *  page, written in that language): the deployed entry pages carry these of every language, and each language's other
+ *  messages only when it is shown (js/ui.js loads js/i18n/ui-<lang>.js). tests/i18n.mjs checks every tIn key is here. */
+export const TIN_KEYS = ['cv.titleApplying', 'cv.titleDefault', 'cv.copyTitle', 'import.cvTitle', 'lang.suggest', 'lang.suggestOpen', 'notice.dismiss'];
+export const isTinKey = (k) => TIN_KEYS.includes(k) || /^layout\.[\w-]+\.label$/.test(k);
+/** The interface's real languages (a catalog js/i18n/ui-<lang>.js each), English first. */
+export const uiLangs = () => readdirSync(join(root, 'js', 'i18n')).map((f) => /^ui-([\w-]+)\.js$/.exec(f)).filter(Boolean).map((m) => m[1]).sort((a, b) => (a === DEFAULT_LANG ? -1 : b === DEFAULT_LANG ? 1 : a < b ? -1 : 1));
 /** Pseudo-locales (js/ui.js) a test build may add as entry pages (PCV_TEST_APP_LANGS=en-XA,ar-XB): never deployed. */
 export const PSEUDO_LANGS = ['en-XA', 'ar-XB'];
 const testLangs = () => String(process.env.PCV_TEST_APP_LANGS || '').split(',').map((x) => x.trim()).filter((x) => PSEUDO_LANGS.includes(x));
@@ -175,7 +183,9 @@ export function headTags(s, page, { origin, ogImageUrl, ogImageAlt = (page !== '
 
 /** Inline markup of the catalog's page texts: **bold**, `code`, [text](href); {tool} placeholders from the proof manifest. */
 const fill = (t, vars = {}) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
-const inline = (t, vars, lang) => esc(fill(t, vars)).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, href) => `<a href="${localHref(lang, href)}">${text}</a>`);
+// (short inline code is never split; a run of CJK in a page of another language is kept on one line, as one name)
+const CJK_RUN = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]{2,12}/g;
+const inline = (t, vars, lang) => esc(fill(t, vars)).replace(CJK_LANGS[lang] ? /(?!)/ : CJK_RUN, (m) => `<span class="nobr">${m}</span>`).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, (m, c) => (c.length <= 24 ? `<code class="nobr">${c}</code>` : `<code>${c}</code>`)).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, href) => `<a href="${localHref(lang, href)}">${text}</a>`);
 const mdInline = (t, vars, origin, lang) => fill(t, vars).replace(/\]\((\/[^)\s]*)\)/g, (m, p) => `](${origin}${localHref(lang, p)})`);
 /** A site link (`/proof/`, `/`, `/privacy/#x`) as a page in `lang` links it: that language's version of the page where it
  *  exists (the app: its entry page in that language), else the link as written (files, pages in one language). */
@@ -327,8 +337,14 @@ body{margin:0;font:16px/1.55 ${ui};color:var(--ink);background:var(--bg)}
 :lang(ja),:lang(ko){font-family:${ui};line-break:strict}
 :lang(ja) main,:lang(ko) main{line-height:1.75}
 :lang(ko){word-break:keep-all;overflow-wrap:anywhere}
-:lang(de) main{hyphens:auto;-webkit-hyphens:auto}
+:lang(ja){word-break:auto-phrase}
+h1,h2,h3,figcaption,summary{text-wrap:balance}
+main p,main li{text-wrap:pretty}
+:lang(de) main{hyphenate-limit-chars:10 5 5}
+:lang(de) main :where(p,li){hyphens:auto;-webkit-hyphens:auto}
+:lang(de) :is(h1,h2,h3,figcaption,a,code,strong,.nobr){hyphens:manual;-webkit-hyphens:manual}
 :lang(de) :is(h1,h2,h3,figcaption){overflow-wrap:anywhere}
+code.nobr,.nobr{white-space:nowrap}
 .bar{display:flex;align-items:center;gap:8px;padding:8px 18px;min-height:61px;background:var(--panel);border-bottom:1px solid var(--line)}
 .logo{color:var(--accent);font-family:Georgia,serif;font-size:22px;line-height:1}
 .brand{font-weight:600;font-size:17px;color:inherit;text-decoration:none;white-space:nowrap}

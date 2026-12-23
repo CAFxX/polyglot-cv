@@ -4,6 +4,8 @@
 const BUILD = 'BUILD_ID';
 const APP = 'polyglot-cv-app-' + BUILD, FONTS = 'polyglot-cv-fonts-v1', INBOX = 'polyglot-cv-share-inbox';
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+/** The interface's catalogs the entry pages load on demand (js/ui.js), written in by the build: kept for offline use. */
+const CATALOGS = [];
 /** The app's entry pages, one per language of its interface ('./' English; './<lang>/app/'), written in by the build. */
 const ENTRIES = ['./'];
 /** The entry page in the language of a page's address (/<lang>/…), else the English one: offline, a page that was never
@@ -15,7 +17,7 @@ function entryFor(url) {
 }
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(APP).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(APP).then((c) => c.addAll(CORE.concat(CATALOGS))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('polyglot-cv-app-') && k !== APP).map((k) => caches.delete(k))))

@@ -48,7 +48,7 @@
   app('you', 'position', 'text', { layouts: [JPS, KR, USF] });
   app('you', 'announcementNumber', 'text', { layouts: [USF] });
   app('you', 'applicantType', 'select', { layouts: [KR], options: ['', 'new', 'experienced'] });
-  you('image', 'photo', { wide: true, layouts: ['default', DE, JPR], layoutHints: [JPR, DE, KR, USF] });
+  you('image', 'photo', { wide: true, layouts: ['default', DE, JPR], layoutHints: [JPR, JPS, DE, KR, USF] });
   add('you', 'cv', 'settings.showPhoto', 'check', { layouts: ['default', DE, JPR] });
   /* 2. Contact */
   const contact = (k, t, e) => add('contact', 'master', 'basics.' + k, t, e);

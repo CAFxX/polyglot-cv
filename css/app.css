@@ -20,7 +20,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 #more-btn{font-size:20px;padding-inline:12px;line-height:1}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .editing-bar{display:flex;align-items:center;gap:10px;padding:4px 18px;min-height:40px;background:var(--accent-2);border-bottom:1px solid var(--line);font-size:13.5px}
-.editing-title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;unicode-bidi:plaintext}
+.editing-title{font-weight:600;display:flex;white-space:nowrap;min-width:0}
+.editing-title>span{white-space:pre}
+.editing-title>.editing-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;unicode-bidi:plaintext}
 .editing-bar .btn{min-height:32px}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);padding:7px 13px;border-radius:8px;cursor:pointer;white-space:nowrap}
 .btn:hover{border-color:var(--line-2)}
@@ -119,8 +121,8 @@ main{flex:1;display:grid;grid-template-columns:minmax(360px,520px) 1fr;min-heigh
 .pdf-page{flex:none;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3),0 6px 20px rgba(0,0,0,.2)}
 .pdf-page canvas{display:block;width:100%;height:100%}
 #page[hidden],#format-code[hidden]{display:none}
-.status-row{display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;background:var(--panel);border-bottom:1px solid var(--line);padding-inline-end:10px}
-.status-row .status{border:0;flex:1 1 auto}
+.status-row{display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;background:var(--panel);border-bottom:1px solid var(--line);padding-inline:14px 10px}
+.status-row .status{border:0;flex:1 1 auto;padding-inline:0}
 .status{margin:0;padding:6px 14px;color:var(--muted);font-size:12.5px;background:var(--panel);border-bottom:1px solid var(--line)}
 .format-bar{display:flex;gap:8px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 .format-bar select{flex:1;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--field)}
@@ -176,6 +178,12 @@ details.item>.grid{padding:4px 10px 12px}
 .photo-prev{width:40px;height:40px;object-fit:cover;border-radius:6px;background:var(--bg)}
 .photo-prev:not([src]){visibility:hidden}
 #json-edit{width:100%;height:min(60vh,640px);font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
+/* the Source dialog: the text area gives way so its buttons stay on screen (a phone, a long hint and an error line) */
+#json-dialog[open]{display:flex;flex-direction:column;max-height:calc(100dvh - 24px)}
+#json-dialog form{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+#json-dialog form>*{flex:none}
+#json-dialog #json-edit{flex:1 1 auto;height:min(60vh,640px);min-height:96px}
+#json-status{display:block;margin-top:4px}
 #json-status.ok{color:var(--ok)}#json-status.bad{color:var(--danger)}
 #toasts{position:fixed;inset-block-end:16px;inset-inline-end:16px;display:flex;flex-direction:column;gap:8px;z-index:50}
 .toast{background:var(--toast);color:#fff;border:1px solid var(--line);padding:10px 14px;border-radius:8px;max-width:420px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
@@ -223,6 +231,7 @@ details.item>.grid{padding:4px 10px 12px}
   .menu-list,.switcher .menu-list{position:fixed;inset-inline:8px;top:60px;width:auto;min-width:0;max-height:calc(100vh - 136px)}
   #toasts{inset-block-end:72px}
   .format-bar{flex-wrap:wrap}
+  .format-bar select,.format-bar .format-valid{flex:1 1 100%;max-width:none}
   #format-select{max-width:100%}
   pre#format-code{font-size:12px}
 }
@@ -235,7 +244,7 @@ fieldset.splits legend{font-size:12.5px;color:var(--muted);font-weight:600;paddi
 .name-result,.printed-as{margin:4px 0 0;font-size:12.5px;color:var(--ink);unicode-bidi:plaintext}
 .printed-as{grid-column:1/-1}
 .splits .btn{align-self:flex-start;margin-top:4px}
-.field small.used-by,.parts>small.used-by{color:var(--muted);font-style:italic}
+.field small.used-by,.parts>small.used-by{color:var(--muted)}
 .parts>small.used-by{display:block;font-size:11.5px;line-height:1.35;margin:4px 0 6px}
 .field-notes:empty{display:none}
 /* hints behind a small (i) toggletip right after the label's last word, wrapping with it (a no-break space and a nowrap
@@ -276,7 +285,7 @@ details.item>details.more>summary{padding:6px 0;cursor:pointer;font-size:13px;co
 details.more>summary{list-style:none}details.more>summary::-webkit-details-marker{display:none}
 details.more>summary::before{content:"\25B8";display:inline-block;inline-size:1.1em;flex:none}details.more[open]>summary::before{content:"\25BE"}
 details.more>summary:dir(rtl)::before{content:"\25C2"}details.more[open]>summary:dir(rtl)::before{content:"\25BE"}
-.field small.unused{color:var(--muted);font-style:italic}
+.field small.unused{color:var(--muted)}
 #welcome{border:0;background:var(--panel);color:var(--ink);border-radius:14px;padding:24px 26px 18px;max-width:460px;width:calc(100vw - 32px);box-shadow:0 24px 60px rgba(0,0,0,.25)}
 #welcome::backdrop{background:var(--scrim)}
 #welcome h2{margin:0 0 12px;font-size:20px}
@@ -290,7 +299,7 @@ details.more>summary:dir(rtl)::before{content:"\25C2"}details.more[open]>summary
 a.btn{display:inline-flex;align-items:center;text-decoration:none}
 /* a phone: the four buttons of the last step stay on one line in English; longer words wrap instead of sticking out */
 @media (max-width:420px){#welcome{padding-inline:16px}.welcome-actions{gap:6px}.welcome-actions .btn{padding-inline:10px}}
-.welcome-actions .spacer{flex:1}
+.welcome-actions .welcome-main{display:flex;gap:inherit;flex-wrap:nowrap;margin-inline-start:auto}
 #welcome [hidden]{display:none}
 /* storage (js/app.js): notices under the editing bar (another tab saved; an empty storage area from file://), the
    welcome's note on reloading and the backup hint from file:// */
@@ -327,7 +336,7 @@ dialog.ask a{color:var(--accent)}
 .linkbtn{display:inline-flex;align-items:center;justify-content:center;min-block-size:44px;min-inline-size:44px;margin-block:-12px;padding:0 6px;border:0;background:none;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:12.5px;white-space:nowrap}
 .linkbtn:focus-visible{outline:2px solid var(--accent);outline-offset:-8px;border-radius:8px}
 .tailor-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;color:var(--muted);margin-top:2px}
-.field.untranslated input,.field.untranslated textarea,li.bullet.untranslated input{color:var(--muted);background:var(--bg);font-style:italic}
+.field.untranslated input,.field.untranslated textarea,li.bullet.untranslated input{color:var(--muted);background:var(--bg)}
 .field.tailored input,.field.tailored textarea,.field.tailored select,li.bullet.tailored input{border-inline-start:3px solid var(--accent)}
 .stale{margin-top:4px;padding:6px 10px;border-inline-start:3px solid var(--accent);background:var(--accent-2);border-start-end-radius:6px;border-end-end-radius:6px;font-size:12.5px}
 .stale p{margin:0 0 4px}
@@ -410,10 +419,17 @@ li.bullet>.field-notes{order:4;flex-basis:100%}
   .menu-list,.export-panel{box-shadow:0 10px 30px rgba(0,0,0,.5)}
   .photo-prev{background:var(--line)}
 }
-/* the interface's language (html lang, js/ui.js): line breaking by its rules, never by cutting text. Japanese: strict
-   kinsoku; Korean: break between words (eojeol), not inside them; German: hyphenate long compounds, and break anywhere
-   only where a word still does not fit. CJK text in the system's own fonts (no web font is fetched for the interface). */
-:lang(ja){--ui:"PCV Sans","Source Sans 3","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic",Meiryo,"Noto Sans CJK JP","Noto Sans JP",-apple-system,"Segoe UI",system-ui,sans-serif;line-break:strict}
+/* the interface's language (html lang, js/ui.js): line breaking by its rules, never by cutting text. All: headings
+   balanced, running text without a lone last word. Japanese: strict kinsoku, phrases kept together (auto-phrase, where
+   the browser has it); Korean: break between words (eojeol); CJK never in a synthetic italic. German: hyphenate long
+   words in running text only (never names, code, links, buttons, labels, headings or the person's text), and break
+   anywhere only where a word still does not fit. CJK text in the system's own fonts (no web font for the interface).
+   (The ◇ notes are muted, not italic: CJK fonts have no italic, and layout names in them are often CJK.) */
+h1,h2,h3,dialog h2,.parts-title{text-wrap:balance}
+p,small,li,dd,.hint{text-wrap:pretty}
+:lang(ja){--ui:"PCV Sans","Source Sans 3","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic",Meiryo,"Noto Sans CJK JP","Noto Sans JP",-apple-system,"Segoe UI",system-ui,sans-serif;line-break:strict;word-break:auto-phrase}
 :lang(ko){--ui:"PCV Sans","Source Sans 3","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",-apple-system,"Segoe UI",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
-:lang(de){hyphens:auto;-webkit-hyphens:auto;overflow-wrap:anywhere}
-:lang(de) :is(input,textarea,select,code,pre,[translate="no"]){hyphens:manual;-webkit-hyphens:manual}
+:lang(de){overflow-wrap:anywhere;hyphenate-limit-chars:10 5 5}
+:lang(de) :where(p,small,li,dd,.hint){hyphens:auto;-webkit-hyphens:auto}
+:lang(de) :is(h1,h2,h3,h4,button,.btn,label,a,summary,code,pre,kbd,input,textarea,select,[translate="no"],bdi,b,strong,q,.marker,.cv-badge),
+:lang(de) :is(h1,h2,h3,h4,button,.btn,label,a,summary,code,pre,kbd,[translate="no"],bdi,q,.marker,.cv-badge) *{hyphens:manual;-webkit-hyphens:manual}
