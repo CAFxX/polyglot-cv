@@ -37,7 +37,7 @@
     'more.source': { msg: "소스 편집 (JSON)" },
     'more.sourceDetail': { msg: "마스터 파일 자체(모든 이력서 포함), 고급 편집용" },
     'more.language': { msg: "언어" },
-    'more.about': { msg: "정보 및 에이전트" },
+    'more.about': { msg: "앱 정보 및 AI 에이전트" },
     'more.aboutDetail': { msg: "앱 소개, 개인정보, AI 에이전트 활용법" },
     'more.buttonLabel': { msg: "더 보기: 가져오기, 백업, 샘플, 소스, 언어, 정보" },
     'more.buttonTitle': { msg: "가져오기, 백업, 샘플, 소스, 언어, 정보" },
@@ -792,5 +792,10 @@
     'notes.note': { msg: "참고:" },
     'notes.one': { msg: "참고: {text}" },
     'notes.many': { msg: "{count, plural, other {형식 제한 안내 #건이 새로 있습니다. 첫 번째: {text}}}" },
+    'validator.jsonresume': { msg: "JSON Resume 스키마 v{version} (공식)" },
+    'validator.hropen': { msg: "HR Open Standards {version} JSON 스키마 (공식)" },
+    'validator.europass': { msg: "비공식 XSD(J0ker98), Europass는 XSD를 공개하지 않음" },
+    'validator.jsonld': { msg: "jsonld.js(안전 모드) + schema.org {release} 어휘" },
+    'validator.hresume': { msg: "microformats-parser(공식 mf2 파서) + WHATWG HTML 파서(parse5)" },
   };
 })();

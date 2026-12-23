@@ -1,15 +1,15 @@
 {
-  "$comment": "The site's words in Portuguese, Brazil (pt), read by tools/site-pages.mjs: the app's pitch (its entry page /pt/app/: title, description, headline, featureList, ogImageAlt …), the footer's names of the pages (nav) and the translated pages privacy, ats-friendly-resume and proof (translated from site-strings/en.json by a native-persona translator and checked by independent reviewers; keep them in step with the English).",
+  "$comment": "The site's words in Portuguese, Brazil (pt), read by tools/site-pages.mjs: the app's pitch (its entry page /pt/app/: title, description, headline, featureList, ogImageAlt …), the footer's names of the pages (nav) and the translated pages privacy, ats-friendly-resume and proof (translated from site-strings/en.json by a native-persona translator and checked by independent reviewers; keep them in step with the English). Tagged pt, not pt-BR, on purpose: the one Portuguese version, in Brazilian wording (og:locale pt_BR), serves every Portuguese reader; a pt-PT version would be pt-PT beside it.",
   "lang": "pt",
   "locale": "pt_BR",
   "dir": "ltr",
   "name": "Polyglot CV",
-  "headline": "Um currículo. Todas as cópias bem lidas — por recrutadores e pelos softwares deles.",
+  "headline": "Um currículo. Todas as cópias bem lidas — por recrutadores e pelos sistemas deles.",
   "title": "Polyglot CV — um currículo, todas as cópias bem lidas",
   "description": "Escreva seu currículo uma vez. Gere PDFs que os sistemas de recrutamento (ATS) leem de forma limpa, formulários nacionais no padrão certo e cada versão adaptada. Grátis, sem cadastro, no navegador.",
   "proofPoints": [
     {
-      "title": "Bem lido pelos softwares",
+      "title": "Bem lido pelos sistemas",
       "text": "PDF/A estrito, com o texto guardado em uma única ordem de leitura linear, para que os sistemas de recrutamento (ATS) o extraiam sem embaralhá-lo."
     },
     {
@@ -42,7 +42,7 @@
     "app": "Abrir o app",
     "privacy": "Privacidade",
     "ats-friendly-resume": "Currículos compatíveis com ATS",
-    "proof": "Veja o que os softwares de currículo leem",
+    "proof": "Veja o que os sistemas de currículo leem",
     "forms": "Formulários",
     "faq": "Perguntas frequentes",
     "us-federal-resume": "Currículo federal dos EUA",
@@ -62,7 +62,7 @@
           "heading": "Seu currículo fica no seu dispositivo",
           "paragraphs": [
             "O Polyglot CV roda inteiramente no seu navegador. Tudo o que você digita ou importa é processado no seu dispositivo; não há cadastro nem servidor que receba esses dados.",
-            "Seu currículo fica guardado no armazenamento local do navegador, neste dispositivo, até você excluí-lo ou apagar os dados do site. Ele só sai do seu dispositivo quando você exporta, baixa ou compartilha um arquivo por conta própria.",
+            "Seu currículo fica guardado no armazenamento local do navegador, neste dispositivo, até você excluí-lo ou limpar os dados do site. Ele só sai do seu dispositivo quando você exporta, baixa ou compartilha um arquivo por conta própria.",
             "O app instalado também usa o Cache Storage do navegador: para os próprios arquivos e fontes (para funcionar offline) e para um arquivo que você compartilhe com ele a partir de outro app; esse arquivo fica ali só até ser importado e depois é apagado.",
             "Se você informar uma foto como endereço da web em vez de arquivo, o navegador a busca nesse endereço quando o currículo é gerado."
           ]
@@ -135,15 +135,15 @@
         {
           "heading": "Veja com seus próprios olhos",
           "paragraphs": [
-            "[Veja o que os softwares de currículo leem](/proof/): o mesmo currículo fictício formatado pelo Polyglot CV e por um design típico de duas colunas, ao lado do texto que um extrator obtém de cada um, com as ferramentas e versões exatas.",
+            "[Veja o que os sistemas de currículo leem](/proof/): o mesmo currículo fictício formatado pelo Polyglot CV e por um design típico de duas colunas, ao lado do texto que um extrator obtém de cada um, com as ferramentas e versões exatas.",
             "[Abrir o Polyglot CV](/): escreva seu currículo uma vez e exporte um PDF limpo, um documento Word simples e formulários nacionais de verdade. Grátis, sem cadastro, no seu navegador."
           ]
         }
       ]
     },
     "proof": {
-      "title": "Veja o que os softwares de currículo leem — Polyglot CV",
-      "heading": "Veja o que os softwares de currículo leem",
+      "title": "Veja o que os sistemas de currículo leem — Polyglot CV",
+      "heading": "Veja o que os sistemas de currículo leem",
       "description": "O mesmo currículo fictício formatado pelo Polyglot CV e por um design típico de duas colunas, ao lado do texto simples que um extrator comum obtém de cada PDF.",
       "labels": {
         "seen": "O que uma pessoa vê (página 1)",

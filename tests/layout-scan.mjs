@@ -6,7 +6,8 @@
 //     ancestor that clips (overflow hidden / clip, or a scrolling box on an axis it does not scroll) and the window;
 //     an ellipsis only on the person's own text (inside translate="no": a CV's title, an entry's name), never on the
 //     interface's words;
-//   - a closed select whose chosen option, or an empty input whose placeholder, does not fit;
+//   - a closed select whose chosen option, or an empty input whose placeholder (the interface's or a default the app
+//     writes in the CV's language), does not fit;
 //   - a button's label that wraps onto a second line (the menus' two-line items, list dialogs' choices and link
 //     buttons are designed to wrap), and an action row whose buttons wrap onto a second row (a row marked
 //     data-wrap="groups" may wrap only between its groups, each group on one row);
@@ -34,7 +35,7 @@ export function layoutScan(opts = {}) {
     if (el.tagName === 'SELECT') {
       const o = el.selectedOptions[0];
       if (o && textW(el, o.textContent.trim()) > el.clientWidth - pad(el) - 22) out.add('select shows its choice cut: ' + name(o));
-    } else if (/^(text|url|email|tel|search|number|)$/.test(el.type) && !el.value && el.placeholder && !person(el)) {
+    } else if (/^(text|url|email|tel|search|number|)$/.test(el.type) && !el.value && el.placeholder) { // (also a CV-language default in a translate="no" field: the app wrote it)
       if (textW(el, el.placeholder) > el.clientWidth - pad(el) + 1) out.add('placeholder cut: ' + name(el));
     }
   }

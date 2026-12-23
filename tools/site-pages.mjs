@@ -100,6 +100,8 @@ export function uiFor(lang = DEFAULT_LANG) {
   uiCache.set(lang, ui);
   return ui;
 }
+/** A label's colon: French puts a no-break space before it. */
+const colon = (lang) => (String(lang).split('-')[0] === 'fr' ? '\u00a0:' : ':');
 const attrEsc = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const textEsc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** The app's static HTML (index.html) with its [data-i18n] text and [data-i18n-attr] attributes in `lang`, as js/ui.js's
@@ -410,7 +412,7 @@ ${cta ? cta + '\n' : ''}${body}
 </main>
 <footer>
 <nav aria-label="${esc(s.name)}">${f.site.join('\n')}</nav>
-<nav aria-labelledby="foot-forms"><span class="foot-h" id="foot-forms">${esc(s.nav.forms)}:</span>
+<nav aria-labelledby="foot-forms"><span class="foot-h" id="foot-forms">${esc(s.nav.forms)}${colon(s.lang)}</span>
 ${f.forms.join('\n')}</nav>
 <a href="${home}">${esc(s.name)}</a>${s.headline ? ` · ${esc(s.headline)}` : ''}
 </footer>
@@ -422,7 +424,7 @@ ${f.forms.join('\n')}</nav>
 /** The deployed app page's footer: links to the static pages (tools/build-site.mjs; css/app.css .site-foot). */
 export function siteFooter(s) {
   const f = footerLinks(s, pagePath(s.lang, 'app'));
-  return `<footer class="site-foot"><nav aria-label="${esc(s.name)}">${f.site.join(' ')}</nav><nav aria-labelledby="site-forms"><span class="foot-h" id="site-forms">${esc(s.nav.forms)}:</span> ${f.forms.join(' ')}</nav></footer>`;
+  return `<footer class="site-foot"><nav aria-label="${esc(s.name)}">${f.site.join(' ')}</nav><nav aria-labelledby="site-forms"><span class="foot-h" id="site-forms">${esc(s.nav.forms)}${colon(s.lang)}</span> ${f.forms.join(' ')}</nav></footer>`;
 }
 
 /** The Markdown version of a static page (served at its URL for Accept: text/markdown). */

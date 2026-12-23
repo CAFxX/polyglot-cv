@@ -307,7 +307,7 @@
     return n;
   }
   /** What a warning or notice says in the UI language ({ message, key? } or a string). */
-  const text = (w) => (w == null ? '' : typeof w === 'string' ? w : w.key && has(w.key) ? t(w.key, w.params) : String(w.message || ''));
+  const text = (w) => (w == null ? '' : typeof w === 'string' ? w : w.key && has(w.key) ? t(w.key, w.uiParams || w.params) : String(w.message || ''));
   /** An Error with an English message that the UI shows in its language (errorText). */
   function error(key, p) { const e = new Error(en(key, p)); e.uiKey = key; e.uiParams = p; return e; }
   const errorText = (e) => (e && e.uiKey && has(e.uiKey) ? t(e.uiKey, e.uiParams) : String((e && e.message) || e));

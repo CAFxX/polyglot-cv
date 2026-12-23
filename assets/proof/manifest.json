@@ -3,7 +3,7 @@
   "tools": {
     "pdftotext": "pdftotext 24.02.0 (poppler)",
     "docx2txt": "docx2txt 0.10 (Python)",
-    "chromium": "Chromium 158.0.8127.88 (Playwright's page.pdf())"
+    "chromium": "Chromium 158.0.8127.88 (Playwright, page.pdf())"
   },
   "commands": {
     "pdftotext": "pdftotext -f 1 -l 1 -enc UTF-8 -nopgbrk file.pdf -",

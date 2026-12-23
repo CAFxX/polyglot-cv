@@ -19,7 +19,9 @@
   const MAX_ERRORS = 50;
   const cache = {};
   const once = (k, f) => (k in cache ? cache[k] : (cache[k] = f()));
-  const result = (validator, official, errors) => ({ ok: errors.length === 0, validator, official, errors: errors.slice(0, MAX_ERRORS).concat(errors.length > MAX_ERRORS ? [`… and ${errors.length - MAX_ERRORS} more`] : []) });
+  /** A validator's name: English for agents and files (validator), and its catalog message for the interface (label). */
+  const named = (key, params) => ({ text: PCV.ui ? PCV.ui.en(key, params) : key, label: { key, params } });
+  const result = (name, official, errors) => ({ ok: errors.length === 0, validator: name.text, label: name.label, official, errors: errors.slice(0, MAX_ERRORS).concat(errors.length > MAX_ERRORS ? [`… and ${errors.length - MAX_ERRORS} more`] : []) });
   const parseJSON = (text) => { try { return { json: JSON.parse(text) }; } catch (e) { return { error: 'Not well-formed JSON: ' + e.message }; } };
 
   /* ---------- JSON Schema (JSON Resume, HR Open) ---------- */
@@ -46,7 +48,7 @@
 
   /* ---------- Europass: XSD with xmllint ---------- */
   async function europass(text) {
-    const NAME = 'unofficial XSD (J0ker98), Europass publishes none';
+    const NAME = named('validator.europass');
     const S = V.schemas.europass;
     const files = [{ fileName: 'cv.xml', contents: text }, ...Object.entries(S.files).map(([fileName, contents]) => ({ fileName, contents }))];
     const r = await V.xmllint(files, ['--noout', '--nonet', '--schema', S.main, 'cv.xml']);
@@ -75,7 +77,7 @@
   const JR_IRI = 'https://jsonresume.org/schema#';
   async function jsonld(text) {
     const { S, context, up } = SO();
-    const NAME = `jsonld.js (safe mode) + schema.org ${S.release} vocabulary`;
+    const NAME = named('validator.jsonld', { release: S.release });
     const p = parseJSON(text);
     if (p.error) return result(NAME, false, [p.error]);
     const loader = async (url) => {
@@ -128,7 +130,7 @@
 
   /* ---------- hResume: microformats + HTML parse errors ---------- */
   function hresume(text) {
-    const NAME = 'microformats-parser (official mf2 parser) + WHATWG HTML parser (parse5)';
+    const NAME = named('validator.hresume');
     const errors = [];
     // HTML syntax: the HTML standard defines "parse errors"; a conforming document has none.
     const lineOf = (e) => (e.startLine ? `line ${e.startLine}:${e.startCol}: ` : '');
@@ -164,8 +166,8 @@
   }
 
   const RUN = {
-    jsonresume: (t) => jsonSchema(jrValidator, `JSON Resume schema v${(V.schemas && V.schemas.jsonresume.version) || '1.0.0'} (official)`, t),
-    hropen: (t) => jsonSchema(hrValidator, `HR Open Standards ${(V.schemas && V.schemas.hropen.version) || '4.3'} JSON schemas (official)`, t),
+    jsonresume: (t) => jsonSchema(jrValidator, named('validator.jsonresume', { version: (V.schemas && V.schemas.jsonresume.version) || '1.0.0' }), t),
+    hropen: (t) => jsonSchema(hrValidator, named('validator.hropen', { version: (V.schemas && V.schemas.hropen.version) || '4.3' }), t),
     europass, jsonld, hresume,
   };
   PCV.validate = async function validate(formatId, text) {

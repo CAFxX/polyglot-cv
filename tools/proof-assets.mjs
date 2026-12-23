@@ -181,7 +181,7 @@ export async function build({ images = true, committedTemplate = false } = {}) {
   const versions = { // short names, filled into the page's text ({pdftotext}, {docx2txt}, {chromium})
     pdftotext: `pdftotext ${EXTRACT.pdftotextVersion} (poppler)`,
     docx2txt: `docx2txt ${docx2txtVersion} (Python)`,
-    chromium: `Chromium ${chromiumVersion} (Playwright's page.pdf())`,
+    chromium: `Chromium ${chromiumVersion} (Playwright, page.pdf())`,
   };
   const commands = { pdftotext: ['pdftotext', ...EXTRACT.pdf, 'file.pdf', '-'].join(' '), docx2txt: 'python3 -c "import docx2txt; print(docx2txt.process(\'file.docx\'))"' };
   return { files, texts, sizes, versions, commands, sample };

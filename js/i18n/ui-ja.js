@@ -792,5 +792,10 @@
     'notes.note': { msg: "注意：" },
     'notes.one': { msg: "注意：{text}" },
     'notes.many': { msg: "{count, plural, other {形式の制約に関する新しい注意が#件あります。1件目：{text}}}" },
+    'validator.jsonresume': { msg: "JSON Resume スキーマ v{version}（公式）" },
+    'validator.hropen': { msg: "HR Open Standards {version} JSONスキーマ（公式）" },
+    'validator.europass': { msg: "非公式のXSD（J0ker98）。Europassは公開していません" },
+    'validator.jsonld': { msg: "jsonld.js（セーフモード）+ schema.org {release} の語彙" },
+    'validator.hresume': { msg: "microformats-parser（公式のmf2パーサー）+ WHATWG HTMLパーサー（parse5）" },
   };
 })();

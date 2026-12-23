@@ -14,7 +14,7 @@
     },
     {
       "title": "Echte nationale formulieren",
-      "text": "Het Japanse 履歴書 en 職務経歴書, de Duitse Lebenslauf, de US federal resume voor USAJOBS en het Koreaanse standaard-cv, opgemaakt zoals elk land verwacht; Europass als Europass CV XML."
+      "text": "Het Japanse 履歴書 en 職務経歴書, de Duitse Lebenslauf, het Amerikaanse federale cv voor USAJOBS en het Koreaanse standaard-cv, opgemaakt zoals elk land verwacht; Europass als Europass CV XML."
     },
     {
       "title": "Eén keer bijwerken, elke versie opnieuw gemaakt",
@@ -28,7 +28,7 @@
     "PDF/A-3a + PDF/UA-1 met tekst in leesvolgorde, zodat de tekst netjes uit te lezen is",
     "Japans 履歴書 en 職務経歴書",
     "Duitse Lebenslauf",
-    "US federal resume (USAJOBS)",
+    "Amerikaans federaal cv (USAJOBS)",
     "Koreaans standaard-cv",
     "Europass CV XML",
     "Word (.docx) en Markdown in dezelfde opmaak",
@@ -45,7 +45,7 @@
     "proof": "Zie wat cv-software leest",
     "forms": "Formulieren",
     "faq": "Veelgestelde vragen",
-    "us-federal-resume": "US federal resume",
+    "us-federal-resume": "Amerikaans federaal cv",
     "europass-cv": "Europass-cv",
     "rirekisho": "Rirekisho (Japan)",
     "shokumu-keirekisho": "Shokumu keirekisho (Japan)",
@@ -117,7 +117,7 @@
             "**Kopteksten en paginanummers die geen tekst zijn.** Ze worden als contouren getekend en als artefacten gemarkeerd, zodat ze de inhoud nooit onderbreken.",
             "**Gewone opsommingstekens.** Opsommingstekens zijn gewone tekens (– of •), getagd als lijstlabels.",
             "**Een eenvoudig, robuust Word-document.** De .docx gebruikt alinea's, tabstops, eenvoudige tabellen en echte lijsten: geen tekstvakken, kaders of zwevende objecten, dus de volgorde in het document is de leesvolgorde.",
-            "**Ook nationale formulieren.** Het Japanse 履歴書, de Duitse Lebenslauf, de US federal resume en de andere opmaken volgen dezelfde regels. Het Koreaanse standaard-cv behoudt het raster van het overheidsformulier; in de tabellen voor loopbaan en certificaten is de zichtbare tekst als vormen getekend en draagt elke rij zijn tekst als één onzichtbare regel (elke cel compleet en op volgorde, plus de inhoud van de cellen voor schermlezers), zodat elke extractor, ook die de volgorde raden aan de hand van waar tekst op de pagina staat, hele rijen op volgorde leest. De keerzijde: als je die cellen met de muis selecteert, wordt er niets geselecteerd, een zoekopdracht markeert een smalle strook bovenaan de rij, en sommige screeningstools kunnen onzichtbare tekst signaleren, ook al komt die precies overeen met de zichtbare tekst."
+            "**Ook nationale formulieren.** Het Japanse 履歴書, de Duitse Lebenslauf, het Amerikaanse federale cv en de andere opmaken volgen dezelfde regels. Het Koreaanse standaard-cv behoudt het raster van het overheidsformulier; in de tabellen voor loopbaan en certificaten is de zichtbare tekst als vormen getekend en draagt elke rij zijn tekst als één onzichtbare regel (elke cel compleet en op volgorde, plus de inhoud van de cellen voor schermlezers), zodat elke extractor, ook die de volgorde raden aan de hand van waar tekst op de pagina staat, hele rijen op volgorde leest. De keerzijde: als je die cellen met de muis selecteert, wordt er niets geselecteerd, een zoekopdracht markeert een smalle strook bovenaan de rij, en sommige screeningstools kunnen onzichtbare tekst signaleren, ook al komt die precies overeen met de zichtbare tekst."
           ]
         },
         {
@@ -172,8 +172,8 @@
           "alt": "Pagina 1 van een Duitse Lebenslauf voor de fictieve Jonas Weber: persoonlijke gegevens, dan werkervaring en opleiding met hun datums in een kolom links."
         },
         "us-federal": {
-          "caption": "US federal resume (USAJOBS)",
-          "alt": "Pagina 1 van een US federal resume voor de fictieve María José Rodríguez: regels met contactgegevens en geschiktheid, een samenvatting, dan werkervaring met grade, salaris, leidinggevende en uren per week."
+          "caption": "Amerikaans federaal cv (USAJOBS)",
+          "alt": "Pagina 1 van een Amerikaans federaal cv voor de fictieve María José Rodríguez: regels met contactgegevens en geschiktheid, een samenvatting, dan werkervaring met grade, salaris, leidinggevende en uren per week."
         },
         "docx-default": {
           "caption": "Word-document (.docx), standaardopmaak"
@@ -212,7 +212,7 @@
         {
           "heading": "Nationale formulieren",
           "paragraphs": [
-            "Hetzelfde geldt voor de opmaken in formuliervorm. In het 履歴書 leest elke rij van de opleiding en werkervaring als jaar, maand en dan het item; in de Lebenslauf en de federal resume houdt elk item de datums, functie en werkgever bij elkaar. Open de tekst onder elke pagina."
+            "Hetzelfde geldt voor de opmaken in formuliervorm. In het 履歴書 leest elke rij van de opleiding en werkervaring als jaar, maand en dan het item; in de Lebenslauf en het federale cv houdt elk item de datums, functie en werkgever bij elkaar. Open de tekst onder elke pagina."
           ],
           "figures": [
             "jp-rirekisho",

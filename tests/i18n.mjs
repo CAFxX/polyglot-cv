@@ -216,6 +216,8 @@ function lintSource(src, file) {
     if (cmp(prev, prev2) || (next.v === '=' && (toks[x + 2] || {}).v === '=') || (next.v === '!' && (toks[x + 2] || {}).v === '=') || next.v === ':') continue;
     // assignment: el.textContent = '…'
     if (prev.v === '=' && prev2.k === 'id' && PROP.test(prev2.v) && (toks[x - 3] || {}).v === '.') why = prev2.v + ' =';
+    // a name the interface shows, kept in a constant: const NAME = '…' (a validator's, a layout's …: from the catalog)
+    if (!why && prev.v === '=' && prev2.k === 'id' && /^[A-Z_]*(NAME|LABEL|TITLE)$/.test(prev2.v)) why = prev2.v + ' = (a name shown in the interface)';
     // joined to a message: t(…) + '…' or '…' + t(…)
     if (!why && prev.v === '+' && prev2.v === ')') {
       let d = 0, y = x - 2;
@@ -239,6 +241,7 @@ function lintSource(src, file) {
         if (callee.v === 'h' && arg >= 2) why = 'text of h()';
         else if (/^(toast|confirm|alert|prompt)$/.test(callee.v) && arg === 0) why = callee.v + '()';
         else if (callee.v === 'setAttribute' && arg === 1 && toks[y + 1] && ATTR.test(toks[y + 1].v)) why = `setAttribute('${toks[y + 1].v}')`;
+        else if ((callee.v === 'result' && arg === 0) || (callee.v === 'jsonSchema' && arg === 1)) why = `${callee.v}(): a validator's name (shown in the Formats tab)`;
         else if (/^(append|prepend|replaceChildren|before|after|replaceWith)$/.test(callee.v) && (toks[y - 2] || {}).v === '.') why = callee.v + '()';
       } else if (open && open.v === '{' && key && ATTR.test(key)) {
         // an attribute object of h(tag, {…})
@@ -260,7 +263,8 @@ function lintSource(src, file) {
   const hits = files.flatMap((f) => lintSource(read(f), f)).filter((x) => !ALLOW.some(([f, t]) => f === x.file && t === x.text));
   check(!hits.length, `no interface text as a literal in DOM code (${files.length} files: h() text and attributes, toast/confirm, textContent/title/placeholder/aria-* assignments, setAttribute, append, joined to a message)` + (hits.length ? ': ' + hits.map((x) => `${x.file}:${x.line} [${x.why}] “${x.text}”`).join(' ‖ ') : ''));
   // the lint itself finds what it is meant to
-  const planted = ["el.textContent = 'Hello there';", "h('button', { title: 'Close it' }, 'Click me');", "h('span', null, t('a.b') + ' (opens a tip)');", 'toast(`Copied ${n} files`);', "b.setAttribute('aria-label', 'Remove item');", "x.append('Raw text');"];
+  const planted = ["el.textContent = 'Hello there';", "h('button', { title: 'Close it' }, 'Click me');", "h('span', null, t('a.b') + ' (opens a tip)');", 'toast(`Copied ${n} files`);', "b.setAttribute('aria-label', 'Remove item');", "x.append('Raw text');",
+    "const NAME = 'unofficial XSD (J0ker98)';", "return result('JSON schema (official)', true, []);", 'jsonSchema(v, `JSON Resume schema v${x} (official)`, t);'];
   const found = planted.map((l) => lintSource(l, 'planted').length);
   check(found.every((k) => k > 0) && lintSource("if (a === 'hresume') h('b', null, t('k'));", 'x').length === 0, 'the lint finds planted literals and spares comparisons: ' + found.join(','));
 }

@@ -84,7 +84,7 @@
     M.phoneWarnings(withIds).forEach((w) => out.push(note(t('warnings.source.phone'), w)));
     const snap = JSON.stringify(model);
     if (pdfWarnings.snap === snap) pdfWarnings.list.forEach((w) => out.push(note(t('warnings.source.pdf'), w))); // stale once the content changes
-    FORMAT_IDS.forEach((id) => { const v = validity[id]; if (v && !v.r.ok && v.snap === snap) out.push(note(formatLabel(id), ui.note('warnings.invalid', { validator: v.r.validator, errors: v.r.errors.slice(0, 3).join('; '), more: v.r.errors.length > 3 ? 'yes' : 'no' }))); });
+    FORMAT_IDS.forEach((id) => { const v = validity[id]; if (v && !v.r.ok && v.snap === snap) out.push(note(formatLabel(id), ui.note('warnings.invalid', { validator: v.r.validator, errors: v.r.errors.slice(0, 3).join('; '), more: v.r.errors.length > 3 ? 'yes' : 'no' }, { uiParams: { validator: validatorName(v.r), errors: v.r.errors.slice(0, 3).join('; '), more: v.r.errors.length > 3 ? 'yes' : 'no' } }))); });
     return out;
   }
   let warningsOpen = false;
@@ -131,7 +131,7 @@
     if (!hit) { el.textContent = ''; el.dataset.state = 'none'; return; }
     const r = hit[1];
     el.dataset.state = r.ok ? 'ok' : 'bad';
-    el.textContent = r.ok ? t('formats.valid', { validator: r.validator }) : t('formats.invalid', { validator: r.validator });
+    el.textContent = r.ok ? t('formats.valid', { validator: validatorName(r) }) : t('formats.invalid', { validator: validatorName(r) });
     el.title = r.ok ? '' : r.errors.join('\n');
     if (!r.ok) $('#format-notes').append(...r.errors.map((e) => h('li', { class: 'invalid' }, e)));
   }
@@ -314,6 +314,19 @@
   const canonLocale = PCV.editor.localeTag; // a language code we know a name for, else null
 
   /* ---------- the bar ("Editing: …") and the CV switcher ---------- */
+  /** The master's name in the CV switcher is the interface's text, never cut short: only when the bar has no room for it
+   *  (a long name with a to-review count on a narrow phone) the decorative ¶ gives its room. A CV's own title may be
+   *  ellipsized, as before. */
+  function fitBar() {
+    const bar = $('header.bar'), tt = $('#switcher-title');
+    if (!bar || !tt) return;
+    bar.classList.remove('tight');
+    if (!activeRecord() && tt.scrollWidth > tt.clientWidth + 1) bar.classList.add('tight');
+  }
+  window.addEventListener('resize', () => fitBar());
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitBar());
+  /** A validator's name in the interface's language (its English name, r.validator, is for agents and files). */
+  const validatorName = (r) => (r.label && ui.has(r.label.key) ? t(r.label.key, r.label.params) : r.validator);
   function renderBar() {
     const cv = activeRecord(), title = cv ? cv.title : t('cv.master');
     const bar = $('#editing-title'), text = t('bar.editing', { title });
@@ -328,6 +341,7 @@
     const total = [...counts.values()].reduce((a, b) => a + b, 0), badge = $('#switcher-count');
     badge.hidden = !total;
     badge.replaceChildren(ui.number(total), h('span', { class: 'sr-only' }, ' ' + t('switcher.toReviewSr', { count: total })));
+    fitBar();
     const radio = (id, name, detail) => h('button', { type: 'button', role: 'menuitemradio', tabindex: '-1', 'aria-checked': String(id === activeCv), onclick: () => { closeMenus(true); switchTo(id); } },
       h('b', id ? { translate: 'no' } : null, name), h('span', null, detail));
     const act = (label, run, cls) => h('button', { type: 'button', role: 'menuitem', tabindex: '-1', class: cls, onclick: () => { closeMenus(true); run(); } }, label);
@@ -912,7 +926,7 @@
     const n = h('div', { class: 'notice', id: 'layout-offer' },
       h('p', { role: 'status' }, h('b', null, t('layoutOffer.title', { layout: label })), ' ', h('span', null, text)),
       h('div', { class: 'notice-actions' },
-        cv ? h('button', { type: 'button', class: 'btn primary', 'data-act': 'switch', onclick: switchCv }, withOwn('layoutOffer.switch', { layout: label }, { title: cv.title })) : null,
+        cv ? h('button', { type: 'button', class: 'btn primary', 'data-act': 'switch', 'data-wrap': 'ok', onclick: switchCv }, withOwn('layoutOffer.switch', { layout: label }, { title: cv.title })) : null,
         h('button', { type: 'button', class: 'btn' + (cv ? '' : ' primary'), 'data-act': 'new', onclick: newCv }, t('layoutOffer.new', { layout: label })),
         h('button', { type: 'button', class: 'btn ghost', 'data-act': 'dismiss', onclick: done }, t('notice.dismiss'))));
     if (old) old.replaceWith(n); else $('#notices').append(n);

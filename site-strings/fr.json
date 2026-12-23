@@ -86,7 +86,7 @@
     "ats-friendly-resume": {
       "title": "CV compatibles ATS : ce que lisent les logiciels — Polyglot CV",
       "heading": "CV compatibles ATS : ce que les logiciels lisent vraiment",
-      "description": "Les logiciels d’analyse de CV extraient le texte brut de votre PDF ou fichier Word, puis devinent quelle partie correspond à quoi. Ce qui mélange ce texte, et comment l’éviter.",
+      "description": "Les logiciels d’analyse de CV extraient le texte brut de votre PDF ou fichier Word, puis devinent quelle partie correspond à quoi. Ce qui brouille ce texte et comment l’éviter.",
       "sections": [
         {
           "heading": "Ce que les logiciels de recrutement font de votre fichier",

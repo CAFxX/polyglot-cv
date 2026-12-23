@@ -3538,6 +3538,7 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
   const vp = (dev) => (dev === 'mobile' ? { ...K.devices['Pixel 5'], viewport: { width: 360, height: 740 } } : { viewport: { width: 1280, height: 900 } });
   for (const dev of ['desktop', 'mobile']) {
     const found = new Map(LANGS.map((l) => [l, new Map()])), states = new Map(LANGS.map((l) => [l, 0])), shotN = new Map(LANGS.map((l) => [l, 0]));
+    let p = null, edit = async () => {};
     /** the states `fn` shows, in each language in turn (the failures and counts kept per language) */
     const each = async (p, fn) => {
       for (const lang of LANGS) {
@@ -3545,15 +3546,18 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
         const L = await p.evaluate(() => [window.PCV.ui.lang, document.documentElement.lang, document.documentElement.dir]);
         if (L.join(' ') !== `${lang} ${lang} ltr`) check(false, `${lang} ${dev}: the interface language, <html lang> and dir follow: ${L.join(' ')}`);
         Object.assign(K.cur, { lang, dev, n: shotN.get(lang) }); K.report.states = 0; K.report.layout.clear();
-        try { await fn(p, lang); } catch (e) { check(false, `${lang} ${dev}: the tour ran: ${e.stack || e}`); }
+        try { await fn(p, lang); } catch (e) {
+          check(false, `${lang} ${dev}: the tour ran: ${e.stack || e}`);
+          await K.closeDialogs(p).catch(() => {}); await p.keyboard.press('Escape').catch(() => {}); await edit().catch(() => {}); // (the next language starts clean)
+        }
         for (const [k, v] of K.report.layout) if (!found.get(lang).has(k)) found.get(lang).set(k, v);
         states.set(lang, states.get(lang) + K.report.states); shotN.set(lang, K.cur.n);
       }
     };
     const ctx = await browser.newContext(Object.assign(vp(dev), { permissions: ['clipboard-read', 'clipboard-write'] }));
     await serveFonts(ctx);
-    const p = await K.open(ctx, '?ui-lang=' + LANGS[0]);
-    const edit = async () => { if (dev === 'mobile') await p.click('.pane-switch [data-pane="edit"]'); };
+    p = await K.open(ctx, '?ui-lang=' + LANGS[0]);
+    edit = async () => { if (dev === 'mobile') await p.click('.pane-switch [data-pane="edit"]'); };
     const prev = async () => { if (dev === 'mobile') await p.click('.pane-switch [data-pane="preview"]'); };
     // (states over the form as the last full scan saw it, in this language: the form is left out of their scan)
     const over = (what) => K.look(p, what, { skip: '#editor' });
@@ -3568,7 +3572,8 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
     await p.click('#welcome-next'); await p.click('#welcome-next'); await p.click('#welcome button[value="sample"]');
     // 2. the app: the master with every field, a CV in another language (tailored, stale, a translation to do, new
     //    entries), the menus, the Export panel, the Formats tab, the Preview, the dialogs, toasts and questions
-    const cvId = await p.evaluate(() => {
+    // (each language starts from the same document: what the conflict below loads is not left to the next one)
+    const setup = () => p.evaluate(() => {
       const { PCV } = window, a = PCV.app, C = PCV.cvs;
       a.doc = C.migrate(PCV.model.sample('all')); const d = a.doc;
       const id = C.createCV(d, { layout: 'de-lebenslauf', locale: 'fr', applyingTo: 'Example Co' });
@@ -3577,7 +3582,13 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
       C.addEntry(d, 'work', { position: 'New role', name: 'Example Ltd' });
       a.switchTo(null); a.refresh(); return id;
     });
+    let cvId = null;
     await each(p, async (p, lang) => {
+      cvId = await setup();
+      // the default titles of new CVs (data the person keeps) are in the CV's language, whatever the interface's
+      const titles = await p.evaluate(() => { const { PCV } = window, d = JSON.parse(JSON.stringify(PCV.app.doc)), C = PCV.cvs; const a = C.createCV(d, { layout: 'us-federal', locale: 'en-US' }), b = C.duplicateCV(d, a); return d.meta.polyglotcv.cvs.filter((c) => [a, b].includes(c.id)).map((c) => c.title); });
+      if (!(titles.length === 2 && titles.every((x) => !/[⟦⟧\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(x)) && titles[0] === 'US federal resume (en-US)' && titles[1] === 'US federal resume (en-US) (copy)'))
+        check(false, `${lang} ${dev}: default CV titles (stored data) are in the CV’s language, not the interface’s, without bidi controls: ${titles.join(' | ')}`);
       await p.evaluate(() => window.PCV.app.switchTo(null)); await expand(); await K.look(p, 'master, every group open');
       await p.evaluate((id) => window.PCV.app.switchTo(id), cvId); await expand(); await K.look(p, 'a CV: tailored, stale, translation, new entries');
       await p.focus('#editor .untranslated input, #editor .untranslated textarea').catch(() => {});
@@ -3618,21 +3629,30 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
       await over('undo notice after loading the other tab’s version');
       await p.evaluate(() => document.querySelectorAll('#notices .notice').forEach((n) => n.remove()));
     });
-    // the default titles of new CVs (data the person keeps) are in the CV's language, whatever the interface's
-    const titles = await p.evaluate(() => { const { PCV } = window, d = PCV.app.doc, C = PCV.cvs; const a = C.createCV(d, { layout: 'us-federal', locale: 'en-US' }), b = C.duplicateCV(d, a); return d.meta.polyglotcv.cvs.filter((c) => [a, b].includes(c.id)).map((c) => c.title); });
-    check(titles[0] === 'US federal resume (en-US)' && titles[1] === 'US federal resume (en-US) (copy)', `${LANGS.at(-1)} ${dev}: default CV titles are in the CV’s language, not the interface’s: ${titles.join(' | ')}`);
-    // 3. a link for a layout while CVs are stored
-    await p.goto(K.URL_ + '?ui-lang=' + LANGS[0] + '&layout=de-lebenslauf'); await p.waitForFunction(() => window.PCV && window.PCV.app); await p.evaluate(K.install);
-    await p.waitForSelector('#layout-offer', { timeout: 5000 }).catch(() => {});
-    await each(p, async () => { await K.look(p, 'layout link notice'); });
+    // the two loads below come in other languages of the group (?ui-lang= on load, not only setLang)
+    const loaded = async (lang) => {
+      await p.waitForFunction(() => window.PCV && window.PCV.app); await p.evaluate(K.install);
+      const L = await p.evaluate(() => [window.PCV.ui.lang, document.documentElement.lang, document.documentElement.dir]);
+      check(L.join(' ') === `${lang} ${lang} ltr`, `${lang} ${dev}: ?ui-lang= sets the interface language, <html lang> and dir on load: ${L.join(' ')}`);
+    };
+    // 3. a link for a layout while CVs are stored (the open CV is in another layout: the notice offers both actions)
+    await p.evaluate((id) => window.PCV.app.switchTo(id), cvId);
+    const l3 = LANGS[1 % LANGS.length];
+    await p.goto(K.URL_ + '?ui-lang=' + l3 + '&layout=jp-rirekisho'); await loaded(l3);
+    await p.waitForSelector('#layout-offer', { timeout: 10000 });
+    await each(p, async () => {
+      if (!await p.evaluate(() => !!document.querySelector('#layout-offer [data-act="switch"]') && !!document.querySelector('#layout-offer [data-act="new"]'))) check(false, `${K.cur.lang} ${dev}: the layout link notice is shown, with its actions`);
+      await K.look(p, 'layout link notice');
+    });
     // 4. a local file's empty storage (this tab saved before; the storage area is empty): the notice and its question
     await p.evaluate(() => { localStorage.clear(); localStorage.setItem('polyglotcv:welcomed', '1'); sessionStorage.setItem('polyglotcv:had', '1'); });
-    await p.goto(K.URL_ + '?ui-lang=' + LANGS[0]); await p.waitForFunction(() => window.PCV && window.PCV.app); await p.evaluate(K.install);
-    await p.waitForSelector('#storage-blank', { timeout: 5000 }).catch(() => {});
+    const l4 = LANGS[2 % LANGS.length];
+    await p.goto(K.URL_ + '?ui-lang=' + l4); await loaded(l4);
+    await p.waitForSelector('#storage-blank', { timeout: 10000 });
     await each(p, async () => {
       await K.look(p, 'empty storage notice (file://)');
-      await p.click('#storage-blank button[data-i18n="storage.fresh"]').catch(() => {});
-      await p.waitForSelector('#fresh-ask[open]', { timeout: 5000 }).catch(() => {});
+      await p.click('#storage-blank button[data-i18n="storage.fresh"]');
+      await p.waitForSelector('#fresh-ask[open]', { timeout: 5000 });
       await over('start fresh question'); await K.closeDialogs(p);
     });
     await ctx.close();
@@ -3644,7 +3664,9 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
   // the site's static pages in these languages (as tools/build-site.mjs writes them; images from assets/proof), one page per width
   const site = await import('../tools/site-pages.mjs');
   const pages = site.staticPaths().filter(([l]) => LANGS.includes(l));
-  check(LANGS.every((l) => pages.filter(([x]) => x === l).length >= 3), `the site has its pages in ${LANGS.join(', ')}: ${pages.length}`);
+  // (privacy, ats-friendly-resume and proof in each; and the form pages written in the language: ja 2, de 1, ko 1)
+  const MIN_PAGES = { ja: 5, de: 4, ko: 4 }, count = (l) => pages.filter(([x]) => x === l).length;
+  check(LANGS.every((l) => count(l) >= (MIN_PAGES[l] || 3)), `the site has its pages in ${LANGS.map((l) => `${l} ${count(l)}`).join(', ')}`);
   for (const dev of ['desktop', 'mobile']) {
     const ctx = await browser.newContext(vp(dev));
     await ctx.route((u) => u.hostname === 'site.test', (r) => {
@@ -3657,7 +3679,9 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
     const p = await ctx.newPage(), bad = [];
     for (const [lang, pg, u] of pages) {
       await p.goto('http://site.test' + u); await p.evaluate(() => document.fonts.ready);
-      await p.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }); })));
+      // (every image loaded and decoded first: lazy ones were left blank in full-page screenshots)
+      const blank = await p.evaluate(async () => { const im = [...document.images]; im.forEach((i) => { i.loading = 'eager'; }); await Promise.all(im.map((i) => i.decode().catch(() => {}))); return im.filter((i) => !i.naturalWidth).map((i) => i.getAttribute('src')); });
+      for (const b of blank) bad.push(`${u}: image not loaded: ${b}`);
       for (const x of await p.evaluate(layoutScan, {})) bad.push(`${u}: ${x}`);
       if (process.env.PCV_I18N_SHOTS) { const dir = join(K.shots, lang); mkdirSync(dir, { recursive: true }); await p.screenshot({ path: join(dir, `${dev}-site-${pg}.png`), fullPage: true }); }
     }

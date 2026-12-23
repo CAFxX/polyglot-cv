@@ -611,12 +611,18 @@
     const inputs = LABEL_NAMES.map((k) => {
       const name = t('labels.' + k);
       const id = idBase + '-' + k;
-      return h('div', { class: 'field' + (k === 'embedded' ? ' wide' : '') }, h('label', { for: id }, name),
-        h('input', { id, type: 'text', dir: 'auto', translate: 'no', placeholder: base[k], value: (s.headings || {})[k] || '', oninput: (e) => {
-          s.headings = U.isObj(s.headings) ? s.headings : {};
-          if (e.target.value.trim()) s.headings[k] = e.target.value; else delete s.headings[k];
-          changed(false);
-        } }));
+      // (the built-in label is the placeholder, in the CV's language: a long one gets the whole row, the end note a
+      // text area as tall as its sentence, so the placeholder is never cut)
+      const long = String(base[k] || '').length > 22, note = k === 'embedded';
+      const attrs = { id, dir: 'auto', translate: 'no', placeholder: base[k], oninput: (e) => {
+        if (note && /\n/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*\n\s*/g, ' '); // (one line of text)
+        s.headings = U.isObj(s.headings) ? s.headings : {};
+        if (e.target.value.trim()) s.headings[k] = e.target.value; else delete s.headings[k];
+        changed(false);
+      } };
+      const ctl = note ? h('textarea', Object.assign(attrs, { rows: String(Math.max(2, Math.ceil(String(base[k] || '').length / 34))) }), (s.headings || {})[k] || '')
+        : h('input', Object.assign(attrs, { type: 'text', value: (s.headings || {})[k] || '' }));
+      return h('div', { class: 'field' + (note || long ? ' wide' : '') }, h('label', { for: id }, name), ctl);
     });
     return h('div', { class: 'parts wide', 'data-key': fd.key }, partsTitle(fd, idBase), h('div', { class: 'grid' }, inputs));
   }

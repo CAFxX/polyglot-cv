@@ -14,7 +14,7 @@
     },
     {
       "title": "Formularios nacionales de verdad",
-      "text": "El 履歴書 y el 職務経歴書 japoneses, el Lebenslauf alemán, el currículum federal de EE. UU. para USAJOBS y el currículum estándar coreano, con el formato que espera cada país; Europass como Europass CV XML."
+      "text": "El 履歴書 y el 職務経歴書 japoneses, el Lebenslauf alemán, el currículum federal de EE. UU. para USAJOBS y el currículum estándar coreano, con el formato que espera cada país; Europass como Europass CV XML."
     },
     {
       "title": "Actualiza una vez y regenera cada copia",
@@ -28,7 +28,7 @@
     "PDF/A-3a + PDF/UA-1 con el texto guardado en orden de lectura, para que se extraiga de forma limpia",
     "履歴書 y 職務経歴書 japoneses",
     "Lebenslauf alemán",
-    "Currículum federal de EE. UU. (USAJOBS)",
+    "Currículum federal de EE. UU. (USAJOBS)",
     "Currículum estándar coreano",
     "Europass CV XML",
     "Word (.docx) y Markdown con las mismas plantillas",
@@ -45,7 +45,7 @@
     "proof": "Mira lo que lee el software de selección",
     "forms": "Formularios",
     "faq": "Preguntas frecuentes",
-    "us-federal-resume": "Currículum federal de EE. UU.",
+    "us-federal-resume": "Currículum federal de EE. UU.",
     "europass-cv": "CV Europass",
     "rirekisho": "Rirekisho (Japón)",
     "shokumu-keirekisho": "Shokumu keirekisho (Japón)",
@@ -117,7 +117,7 @@
             "**Encabezados y números de página que no son texto.** Se dibujan como contornos y se marcan como artefactos, así que nunca interrumpen el contenido.",
             "**Marcadores de lista sencillos.** Las viñetas son caracteres normales (– o •), etiquetados como marcadores de lista.",
             "**Un documento de Word sencillo y robusto.** El .docx usa párrafos, tabulaciones, tablas simples y listas reales: sin cuadros de texto, marcos ni objetos flotantes, así que su orden en el documento es su orden de lectura.",
-            "**También los formularios nacionales.** El 履歴書 japonés, el Lebenslauf alemán, el currículum federal de EE. UU. y las demás plantillas siguen las mismas reglas. El currículum estándar coreano conserva la cuadrícula del formulario oficial; en sus tablas de trayectoria y certificados, el texto visible se dibuja como formas y cada fila lleva su texto como una línea invisible (cada celda completa y en orden, y el contenido de las celdas para los lectores de pantalla), de modo que todos los extractores, incluidos los que deducen el orden a partir de dónde está el texto en la página, leen filas completas y en orden. Las contrapartidas: al seleccionar esas celdas con el cursor no se selecciona nada, una búsqueda resalta una franja fina en la parte superior de la fila, y algunas herramientas de selección de personal podrían marcar el texto invisible, aunque coincide exactamente con el texto visible."
+            "**También los formularios nacionales.** El 履歴書 japonés, el Lebenslauf alemán, el currículum federal de EE. UU. y las demás plantillas siguen las mismas reglas. El currículum estándar coreano conserva la cuadrícula del formulario oficial; en sus tablas de trayectoria y certificados, el texto visible se dibuja como formas y cada fila lleva su texto como una línea invisible (cada celda completa y en orden, y el contenido de las celdas para los lectores de pantalla), de modo que todos los extractores, incluidos los que deducen el orden a partir de dónde está el texto en la página, leen filas completas y en orden. Las contrapartidas: al seleccionar esas celdas con el cursor no se selecciona nada, una búsqueda resalta una franja fina en la parte superior de la fila, y algunas herramientas de selección de personal podrían marcar el texto invisible, aunque coincide exactamente con el texto visible."
           ]
         },
         {
@@ -172,8 +172,8 @@
           "alt": "Página 1 de un Lebenslauf alemán del ficticio Jonas Weber: datos personales, luego experiencia laboral y formación con sus fechas en una columna a la izquierda."
         },
         "us-federal": {
-          "caption": "Currículum federal de EE. UU. (USAJOBS)",
-          "alt": "Página 1 de un currículum federal de EE. UU. de la ficticia María José Rodríguez: líneas de contacto y de requisitos de elegibilidad, un resumen y luego la experiencia laboral con grado, salario, supervisor y horas semanales."
+          "caption": "Currículum federal de EE. UU. (USAJOBS)",
+          "alt": "Página 1 de un currículum federal de EE. UU. de la ficticia María José Rodríguez: líneas de contacto y de requisitos de elegibilidad, un resumen y luego la experiencia laboral con grado, salario, supervisor y horas semanales."
         },
         "docx-default": {
           "caption": "Documento de Word (.docx), plantilla predeterminada"
@@ -183,7 +183,7 @@
         {
           "heading": "Cómo se hizo la comparación",
           "paragraphs": [
-            "Los dos PDF contienen a la misma persona ficticia: el ejemplo en inglés que viene con la aplicación. El primero lo exporta Polyglot CV con su plantilla predeterminada. El segundo es un diseño a dos columnas que creamos nosotros mismos para esta página, con rasgos habituales de las plantillas de diseño: una barra lateral, iconos en lugar de etiquetas, barras de habilidades, títulos con letras espaciadas, y el nombre y las fechas en cuadros de texto aparte. No copia ningún producto ni plantilla real y, como muchos diseños de una página, omite algunas secciones.",
+            "Los dos PDF muestran la misma persona ficticia: el ejemplo en inglés que viene con la aplicación. El primero lo exporta Polyglot CV con su plantilla predeterminada. El segundo es un diseño a dos columnas que creamos nosotros mismos para esta página, con rasgos habituales de las plantillas de diseño: una barra lateral, iconos en lugar de etiquetas, barras de habilidades, títulos con letras espaciadas, y el nombre y las fechas en cuadros de texto aparte. No copia ningún producto ni plantilla real y, como muchos diseños de una página, omite algunas secciones.",
             "El texto es lo que imprime {pdftotext} para la página 1 (`{pdftotextCommand}`). Ese es su modo predeterminado: deduce el orden de lectura a partir de dónde está el texto en la página e ignora las etiquetas. Muchos analizadores de CV parten de una extracción como esta; otros toman el texto en el orden en que está guardado en el archivo, que puedes desplegar bajo cada página (la misma herramienta con `-raw`).",
             "El PDF del diseño lo imprimió {chromium}; las imágenes son la página 1 de cada PDF dibujada por pdftoppm. Todo lo que aparece en esta página se regenera con un script a partir del código actual de la aplicación, y una prueba falla si el texto mostrado aquí llega a diferir de lo que exporta la aplicación."
           ]

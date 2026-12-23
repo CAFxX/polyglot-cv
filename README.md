@@ -117,7 +117,7 @@ The app's interface (menus, buttons, form labels, hints, placeholders, warnings,
 
 ## Running it
 
-- **Single file:** `dist/polyglot-cv.html`, built by `npm run build` (or download the `polyglot-cv` artifact of any CI run). Open it directly or host it anywhere; everything is inlined (about 6.5 MB, 2.3 MB gzipped).
+- **Single file:** `dist/polyglot-cv.html`, built by `npm run build` (or download the `polyglot-cv` artifact of any CI run). Open it directly or host it anywhere; everything is inlined (about 8.5 MB, 2.9 MB gzipped).
 - **From source:** serve the folder with any static server, or open `index.html` from disk. There is no build step.
 - **Examples:** `examples/` holds PDFs generated from the built-in samples, one per layout. Each has the five data files attached.
 - **Export panel:** the open CV as a PDF in its layout (Default, 履歴書, 職務経歴書, 이력서, US federal or Lebenslauf, chosen in *This CV*), as a Word document in the same layout, as a Markdown file, a ZIP of everything (with that PDF, Word document and Markdown file), or any single format; each can be downloaded, and shared where the device can share it. A non-modal dialog under the Export button (a sheet on phones): Tab or the arrow keys move through it, Space switches the data on or off, Escape closes it.

@@ -37,7 +37,7 @@
     'more.source': { msg: "Quelltext bearbeiten (JSON)" },
     'more.sourceDetail': { msg: "Die Master-Datei selbst (mit allen Lebensläufen), für Fortgeschrittene" },
     'more.language': { msg: "Sprache" },
-    'more.about': { msg: "Info & Agenten" },
+    'more.about': { msg: "Info & KI-Agenten" },
     'more.aboutDetail': { msg: "Worum es geht, Datenschutz, Nutzung durch KI-Agenten" },
     'more.buttonLabel': { msg: "Mehr: Importieren, Sichern, Beispiele, Quelltext, Sprache, Info" },
     'more.buttonTitle': { msg: "Importieren, Sichern, Beispiele, Quelltext, Sprache, Info" },
@@ -170,7 +170,7 @@
     'replace.ok': { msg: "Alles ersetzen" },
     'replace.what.sample': { msg: "Das Beispiel" },
     'replace.what.backup': { msg: "Die Sicherung „{file}“" },
-    'samples.en': { msg: "English (vietnamesischer Name, UK)" },
+    'samples.en': { msg: "English – Englisch (vietnamesischer Name, UK)" },
     'samples.ar': { msg: "العربية – Arabisch (RTL)" },
     'samples.ja': { msg: "日本語 – Japanisch (履歴書)" },
     'samples.ko': { msg: "한국어 – Koreanisch (표준이력서)" },
@@ -792,5 +792,10 @@
     'notes.note': { msg: "Hinweis:" },
     'notes.one': { msg: "Hinweis: {text}" },
     'notes.many': { msg: "{count, plural, one {# neuer Hinweis zu Formatgrenzen: {text}} other {# neue Hinweise zu Formatgrenzen. Erster: {text}}}" },
+    'validator.jsonresume': { msg: "JSON-Resume-Schema v{version} (offiziell)" },
+    'validator.hropen': { msg: "JSON-Schemas von HR Open Standards {version} (offiziell)" },
+    'validator.europass': { msg: "inoffizielles XSD (J0ker98), Europass veröffentlicht keins" },
+    'validator.jsonld': { msg: "jsonld.js (sicherer Modus) + schema.org-Vokabular {release}" },
+    'validator.hresume': { msg: "microformats-parser (offizieller mf2-Parser) + WHATWG-HTML-Parser (parse5)" },
   };
 })();
