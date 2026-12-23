@@ -27,10 +27,20 @@ const open = async (file, query = '') => {
   await ctx.addInitScript(() => {
     // the same "random" numbers in both builds: a PRNG, reseeded before every export (window.__seed)
     let s = 1;
+    // Only the exports may draw on these numbers once the page has started (window.__started, set by open()): PDF.js,
+    // loaded when the Preview first draws its pages, draws one as its scripts run (core-js), and the code of
+    // js/vendor/pdfjs/ (a blob: URL in the single file) runs nothing else that draws. Such a draw during an export shifts
+    // every number after it (the files' ids, a font subset's tag), so it is recorded and fails the run.
+    window.__stray = [];
+    const stray = () => {
+      if (!window.__started) return;
+      const at = String(new Error().stack).split('\n').slice(3, 4).join('').trim(); // (the caller of Math.random / getRandomValues)
+      if (/blob:|\/vendor\/pdfjs\//.test(at)) window.__stray.push(at);
+    };
     const next = () => { s = (s * 48271) % 2147483647; return s / 2147483647; };
     window.__seed = (n) => { s = n; };
-    Math.random = next;
-    Object.defineProperty(crypto, 'getRandomValues', { value: (a) => { const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < b.length; i++) b[i] = Math.floor(next() * 256); return a; } });
+    Math.random = () => { stray(); return next(); };
+    Object.defineProperty(crypto, 'getRandomValues', { value: (a) => { stray(); const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < b.length; i++) b[i] = Math.floor(next() * 256); return a; } });
     const tools = new Map(); // a minimal WebMCP host (as in tests/e2e.mjs): records registerTool() calls
     Object.defineProperty(document, 'modelContext', { value: { registerTool: async (t) => { tools.set(t.name, t); }, waitForToolsUntil() {} } });
     window.__webmcpTools = tools;
@@ -42,9 +52,13 @@ const open = async (file, query = '') => {
   await page.clock.setFixedTime(NOW);
   await page.goto('file://' + file + query);
   await page.waitForFunction(() => window.PCV && window.PCV.app);
-  // the app's own work at start (the preview PDF) done: nothing else draws on the seeded numbers meanwhile
-  await page.waitForFunction(() => window.PCV.app.previewPDF && window.PCV.app.previewPDF.n > 0 && !/Typesetting/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 90000 });
+  // the app's own work at start done, so nothing else draws on the seeded numbers meanwhile: the preview PDF built and
+  // drawn (PDF.js, loaded on its first drawing, draws on them as its scripts run: a fixed pause after the build was
+  // not enough on a busy runner, and the first export of a page then got the numbers shifted by one)
+  await page.waitForFunction(() => window.PCV.app.previewPDF && window.PCV.app.previewPDF.n > 0 && !/Typesetting/.test(document.querySelector('#pdf-status').textContent)
+    && window.pdfjsLib && window.pdfjsWorker && document.querySelector('#pdf-view canvas'), null, { timeout: 90000 });
   await page.waitForTimeout(500);
+  await page.evaluate(() => { window.__started = true; });
   return { page, errors };
 };
 
@@ -71,8 +85,10 @@ const exportsOf = (page, SAMPLES = SAMPLE_LIST, NODATA = NODATA_LIST) => page.ev
   const surface = { version: PCV.VERSION, generator: PCV.GENERATOR, modules: Object.keys(PCV).sort(), formats: Object.keys(PCV.formats), layouts: LAYOUTS, docxLayouts: Object.keys(PCV.docxLayouts || {}), tools };
   window.__seed(23);
   const agentDocs = await hex(JSON.stringify(await window.__webmcpTools.get('get_instructions').execute({}, {})));
-  return { out, surface: JSON.stringify(surface), agentDocs };
+  return { out, surface: JSON.stringify(surface), agentDocs, stray: window.__stray.slice() };
 }, [SAMPLES, NODATA]);
+/** PDF.js draws on the seeded numbers recorded during the exports (any makes the files compared differ by chance). */
+const strayNote = (list) => (list.length ? ' — PDF.js drew on the seeded numbers during the exports: ' + [...new Set(list)].slice(0, 3).join(' | ') : '');
 /** The file behind an export key (to write a difference out). */
 const fileOf = (page, key) => page.evaluate(async (key) => {
   const { PCV } = window, U = PCV.util, [s, a, b] = key.split('/'), m = s === 'empty' ? PCV.model.empty() : PCV.model.sample(s);
@@ -117,15 +133,15 @@ const appExports = (page) => page.evaluate(async () => {
     window.__seed(59); out[`${v}/makeDOCX`] = await hex((await a.makeDOCX()).bytes);
     window.__seed(61); out[`${v}/makeMD`] = await hex(a.makeMD().text);
   }
-  return out;
+  return { out, stray: window.__stray.slice() };
 });
 const t0 = Date.now();
 // (the app's own export path in English and in Japanese, each in a page of its own, side by side with the build parity)
 const appRuns = Promise.all([open(B), open(B, '?ui-lang=ja')]).then(async (pages) => {
   const res = await Promise.all(pages.map((x) => appExports(x.page)));
-  const errors = pages.flatMap((x) => x.errors), shown = await pages[1].page.evaluate(() => window.PCV.ui.lang);
+  const errors = pages.flatMap((x) => x.errors), stray = res.flatMap((x) => x.stray), shown = await pages[1].page.evaluate(() => window.PCV.ui.lang);
   await Promise.all(pages.map((x) => x.page.context().close()));
-  return { en: res[0], ja: res[1], errors, shown };
+  return { en: res[0].out, ja: res[1].out, errors, stray, shown };
 });
 const [a, b] = await Promise.all([open(A), open(B)]);
 const [ra, rb] = await Promise.all([exportsOf(a.page), exportsOf(b.page)]);
@@ -141,10 +157,10 @@ check(keys.length > 200 && !differ.length, `${keys.length} exports (${SAMPLE_LIS
   (differ.length ? ` — ${differ.length} differ (written to ${out}/a and /b): ${differ.slice(0, 12).join(' ')}` : ''));
 check(ra.surface === rb.surface, 'the same modules, formats, layouts and WebMCP tools (names, descriptions, schemas)' + (ra.surface === rb.surface ? '' : `\n      ${ra.surface}\n      ${rb.surface}`));
 check(ra.agentDocs === rb.agentDocs, 'the same agent instructions (WebMCP get_instructions)');
-check(!a.errors.length && !b.errors.length, 'no console/page errors in either build' + (a.errors.length || b.errors.length ? ': ' + [...a.errors, ...b.errors].join(' | ') : ''));
+check(!a.errors.length && !b.errors.length && !ra.stray.length && !rb.stray.length, 'no console/page errors in either build' + (a.errors.length || b.errors.length ? ': ' + [...a.errors, ...b.errors].join(' | ') : '') + strayNote([...ra.stray, ...rb.stray]));
 // the check itself is deterministic: some of the single file's exports again, in a second page, are the same
 // (run side by side with the interface-language runs below)
-const determinism = (async () => { const c = await open(B), rc = await exportsOf(c.page, ['ar'], ['ar']); await c.page.context().close(); return Object.keys(rc.out).filter((k) => rb.out[k] !== rc.out[k]); })();
+const determinism = (async () => { const c = await open(B), rc = await exportsOf(c.page, ['ar'], ['ar']); await c.page.context().close(); return Object.keys(rc.out).filter((k) => rb.out[k] !== rc.out[k]).concat(rc.stray.length ? [strayNote(rc.stray)] : []); })();
 // (the engine's exports in the wave-1 languages, French (the longest wording of wave 2; es, it, pt and nl take the
 // same code path) and Arabic (the right-to-left interface: isolated values, Western digits; zh takes the LTR path),
 // side by side; the app's own export path, the WebMCP tools and get_warnings in one, Japanese: the most different from
@@ -152,13 +168,13 @@ const determinism = (async () => { const c = await open(B), rc = await exportsOf
 await Promise.all([['ja', ['all', 'ja'], ['all']], ['de', ['all'], []], ['ko', ['all'], []], ['fr', ['all'], []], ['ar', ['all'], []]].map(async ([lang, samples, nodata]) => {
   const u = await open(B, '?ui-lang=' + lang), shown = await u.page.evaluate(() => window.PCV.ui.lang), ru = await exportsOf(u.page, samples, nodata);
   const diff = Object.keys(ru.out).filter((k) => rb.out[k] !== ru.out[k]);
-  check(shown === lang && Object.keys(ru.out).length > 20 && !diff.length && ru.surface === rb.surface && ru.agentDocs === rb.agentDocs && !u.errors.length,
-    `with the interface in ${lang}: the same ${Object.keys(ru.out).length} exports byte for byte, the same WebMCP tools and agent instructions` + (diff.length ? ': ' + diff.slice(0, 12).join(' ') : '') + (ru.surface !== rb.surface ? ' — the tools differ' : '') + (u.errors.length ? ' — errors: ' + u.errors.join(' | ') : ''));
+  check(shown === lang && Object.keys(ru.out).length > 20 && !diff.length && ru.surface === rb.surface && ru.agentDocs === rb.agentDocs && !u.errors.length && !ru.stray.length,
+    `with the interface in ${lang}: the same ${Object.keys(ru.out).length} exports byte for byte, the same WebMCP tools and agent instructions` + (diff.length ? ': ' + diff.slice(0, 12).join(' ') : '') + (ru.surface !== rb.surface ? ' — the tools differ' : '') + (u.errors.length ? ' — errors: ' + u.errors.join(' | ') : '') + strayNote(ru.stray));
   await u.page.context().close();
 }));
 {
   const r = await appRuns, adiff = Object.keys(r.en).filter((k) => r.en[k] !== r.ja[k]);
-  check(r.shown === 'ja' && Object.keys(r.en).length >= 24 && !adiff.length && !r.errors.length, `with the interface in ja: the same ${Object.keys(r.en).length} results of the app's own export path (export_format, makePDF / makeDOCX / makeMD), get_warnings, create_cv, list_cvs and get_model (master and derived CVs)` + (adiff.length ? ': ' + adiff.slice(0, 12).join(' ') : '') + (r.errors.length ? ' — errors: ' + r.errors.join(' | ') : ''));
+  check(r.shown === 'ja' && Object.keys(r.en).length >= 24 && !adiff.length && !r.errors.length && !r.stray.length, `with the interface in ja: the same ${Object.keys(r.en).length} results of the app's own export path (export_format, makePDF / makeDOCX / makeMD), get_warnings, create_cv, list_cvs and get_model (master and derived CVs)` + (adiff.length ? ': ' + adiff.slice(0, 12).join(' ') : '') + (r.errors.length ? ' — errors: ' + r.errors.join(' | ') : '') + strayNote(r.stray));
 }
 const unstable = await determinism;
 check(!unstable.length, 'the exports are deterministic (fixed clock, seeded randomness): a second run gives the same bytes' + (unstable.length ? ': ' + unstable.slice(0, 12).join(' ') : ''));
