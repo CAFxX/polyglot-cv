@@ -340,10 +340,10 @@ body{margin:0;font:16px/1.55 ${ui};color:var(--ink);background:var(--bg)}
 :lang(ja){word-break:auto-phrase}
 h1,h2,h3,figcaption,summary{text-wrap:balance}
 main p,main li{text-wrap:pretty}
-:lang(de) main{hyphenate-limit-chars:10 5 5}
-:lang(de) main :where(p,li){hyphens:auto;-webkit-hyphens:auto}
-:lang(de) :is(h1,h2,h3,figcaption,a,code,strong,.nobr){hyphens:manual;-webkit-hyphens:manual}
-:lang(de) :is(h1,h2,h3,figcaption){overflow-wrap:anywhere}
+:is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)) main{hyphenate-limit-chars:10 5 5}
+:is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)) main :where(p,li){hyphens:auto;-webkit-hyphens:auto}
+:is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)) :is(h1,h2,h3,figcaption,a,code,strong,.nobr){hyphens:manual;-webkit-hyphens:manual}
+:is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)) :is(h1,h2,h3,figcaption){overflow-wrap:anywhere}
 code.nobr,.nobr{white-space:nowrap}
 .bar{display:flex;align-items:center;gap:8px;padding:8px 18px;min-height:61px;background:var(--panel);border-bottom:1px solid var(--line)}
 .logo{color:var(--accent);font-family:Georgia,serif;font-size:22px;line-height:1}

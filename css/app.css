@@ -317,6 +317,8 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .backup-hint .linkbtn{font-size:12px}
 @media (max-width:600px){.backup-text{display:none}.backup-hint{margin-inline-start:auto}}
 @media (max-width:600px){.brand,.saved{display:none}}
+/* the narrowest phones: the decorative ¶ gives its room to the CV switcher (a long master's name with a to-review count) */
+@media (max-width:400px){.logo{display:none}}
 /* questions (js/app.js ask()) */
 dialog.ask{border:0;background:var(--panel);color:var(--ink);border-radius:14px;padding:22px 24px 16px;max-width:480px;width:calc(100vw - 32px);box-shadow:0 24px 60px rgba(0,0,0,.25)}
 dialog.ask.wide{max-width:900px}
@@ -421,7 +423,7 @@ li.bullet>.field-notes{order:4;flex-basis:100%}
 }
 /* the interface's language (html lang, js/ui.js): line breaking by its rules, never by cutting text. All: headings
    balanced, running text without a lone last word. Japanese: strict kinsoku, phrases kept together (auto-phrase, where
-   the browser has it); Korean: break between words (eojeol); CJK never in a synthetic italic. German: hyphenate long
+   the browser has it); Korean: break between words (eojeol); CJK never in a synthetic italic. German, French, Spanish, Italian, Portuguese, Dutch: hyphenate long
    words in running text only (never names, code, links, buttons, labels, headings or the person's text), and break
    anywhere only where a word still does not fit. CJK text in the system's own fonts (no web font for the interface).
    (The ◇ notes and untranslated fields are italic, except in a CJK interface: CJK fonts have no italic.) */
@@ -430,7 +432,7 @@ p,small,li,dd,.hint{text-wrap:pretty}
 :is(:lang(ja),:lang(ko),:lang(zh)) :is(.field small.used-by,.parts>small.used-by,.field small.unused,.field.untranslated input,.field.untranslated textarea,li.bullet.untranslated input){font-style:normal}
 :lang(ja){--ui:"PCV Sans","Source Sans 3","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic",Meiryo,"Noto Sans CJK JP","Noto Sans JP",-apple-system,"Segoe UI",system-ui,sans-serif;line-break:strict;word-break:auto-phrase}
 :lang(ko){--ui:"PCV Sans","Source Sans 3","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",-apple-system,"Segoe UI",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
-:lang(de){overflow-wrap:anywhere;hyphenate-limit-chars:10 5 5}
-:lang(de) :where(p,small,li,dd,.hint){hyphens:auto;-webkit-hyphens:auto}
-:lang(de) :is(h1,h2,h3,h4,button,.btn,label,a,summary,code,pre,kbd,input,textarea,select,[translate="no"],bdi,b,strong,q,.marker,.cv-badge),
-:lang(de) :is(h1,h2,h3,h4,button,.btn,label,a,summary,code,pre,kbd,[translate="no"],bdi,q,.marker,.cv-badge) *{hyphens:manual;-webkit-hyphens:manual}
+:is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)){overflow-wrap:anywhere;hyphenate-limit-chars:10 5 5}
+:is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)) :where(p,small,li,dd,.hint){hyphens:auto;-webkit-hyphens:auto}
+:is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)) :is(h1,h2,h3,h4,button,.btn,label,a,summary,code,pre,kbd,input,textarea,select,[translate="no"],bdi,b,strong,q,.marker,.cv-badge),
+:is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)) :is(h1,h2,h3,h4,button,.btn,label,a,summary,code,pre,kbd,[translate="no"],bdi,q,.marker,.cv-badge) *{hyphens:manual;-webkit-hyphens:manual}

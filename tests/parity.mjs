@@ -3,7 +3,7 @@
 // randomness (document ids, PDF file ids), then make every export: each sample (and an empty CV) in each layout, as
 // PDF, Word and Markdown, with the data and without it (PDF without attachments, Word without its Custom XML parts,
 // Markdown without data definitions), and its five data files; and a PDF and a Word document with maximum compression (Zopfli:
-// slow). Then the single file again with its interface in each translated language (ja, de, ko): the same bytes. Also the same app surface: the PCV modules,
+// slow). Then the single file again with its interface in the translated languages (ja, de, ko and fr; the other wave-2 languages take the same code path): the same bytes. Also the same app surface: the PCV modules,
 // formats, layouts, WebMCP tools and their schemas, the agent docs. Any difference fails, and both files are written
 // to <outDir>/parity/{a,b}/ for a diff.
 // The full e2e suite (tests/e2e.mjs) runs on the single file; this check carries its export results over to the source
@@ -145,9 +145,10 @@ check(!a.errors.length && !b.errors.length, 'no console/page errors in either bu
 // the check itself is deterministic: some of the single file's exports again, in a second page, are the same
 // (run side by side with the interface-language runs below)
 const determinism = (async () => { const c = await open(B), rc = await exportsOf(c.page, ['ar'], ['ar']); await c.page.context().close(); return Object.keys(rc.out).filter((k) => rb.out[k] !== rc.out[k]); })();
-// (the engine's exports in every language, side by side; the app's own export path, the WebMCP tools and get_warnings
-// in one, Japanese: the most different from English; they share every code path with the engine's exports)
-await Promise.all([['ja', ['all', 'ja'], ['all']], ['de', ['all'], []], ['ko', ['all'], []]].map(async ([lang, samples, nodata]) => {
+// (the engine's exports in the wave-1 languages and French (the longest wording of wave 2; es, it, pt and nl take the
+// same code path), side by side; the app's own export path, the WebMCP tools and get_warnings in one, Japanese: the
+// most different from English; they share every code path with the engine's exports)
+await Promise.all([['ja', ['all', 'ja'], ['all']], ['de', ['all'], []], ['ko', ['all'], []], ['fr', ['all'], []]].map(async ([lang, samples, nodata]) => {
   const u = await open(B, '?ui-lang=' + lang), shown = await u.page.evaluate(() => window.PCV.ui.lang), ru = await exportsOf(u.page, samples, nodata);
   const diff = Object.keys(ru.out).filter((k) => rb.out[k] !== ru.out[k]);
   check(shown === lang && Object.keys(ru.out).length > 20 && !diff.length && ru.surface === rb.surface && ru.agentDocs === rb.agentDocs && !u.errors.length,

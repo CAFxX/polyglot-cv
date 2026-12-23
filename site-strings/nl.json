@@ -1,0 +1,247 @@
+{
+  "$comment": "The site's words in Dutch (nl), read by tools/site-pages.mjs: the app's pitch (its entry page /nl/app/: title, description, headline, featureList, ogImageAlt …), the footer's names of the pages (nav) and the translated pages privacy, ats-friendly-resume and proof (translated from site-strings/en.json by a native-persona translator and checked by independent reviewers; keep them in step with the English).",
+  "lang": "nl",
+  "locale": "nl_NL",
+  "dir": "ltr",
+  "name": "Polyglot CV",
+  "headline": "Eén cv. Elke versie goed leesbaar — voor recruiters én hun software.",
+  "title": "Polyglot CV — één cv, elke versie goed leesbaar",
+  "description": "Schrijf je cv één keer. Je krijgt pdf's die sollicitatiesoftware (ATS) netjes uitleest, echte nationale formulieren en elke versie op maat. Gratis, zonder account, in je browser.",
+  "proofPoints": [
+    {
+      "title": "Goed leesbaar voor software",
+      "text": "Strikte PDF/A met de tekst opgeslagen in één doorlopende leesvolgorde, zodat sollicitatiesystemen (ATS) hem netjes uitlezen in plaats van hem door elkaar te halen."
+    },
+    {
+      "title": "Echte nationale formulieren",
+      "text": "Het Japanse 履歴書 en 職務経歴書, de Duitse Lebenslauf, de US federal resume voor USAJOBS en het Koreaanse standaard-cv, opgemaakt zoals elk land verwacht; Europass als Europass CV XML."
+    },
+    {
+      "title": "Eén keer bijwerken, elke versie opnieuw gemaakt",
+      "text": "Houd één basis-cv bij; elke versie die je op een sollicitatie afstemt, wordt daaruit opnieuw gemaakt."
+    }
+  ],
+  "supporting": "Gratis, zonder account, werkt in je browser.",
+  "forward": "Bevat je gegevens ook in open standaarden (JSON Resume, Europass, HR Open, schema.org, hResume), zodat Polyglot CV — en elke tool die ze ondersteunt — ze exact kan teruglezen.",
+  "audience": "Voor wie op veel plekken solliciteert, in verschillende landen of via nationale formulieren, en voor iedereen die opnieuw solliciteert zodra er een mooie functie vrijkomt.",
+  "featureList": [
+    "PDF/A-3a + PDF/UA-1 met tekst in leesvolgorde, zodat de tekst netjes uit te lezen is",
+    "Japans 履歴書 en 職務経歴書",
+    "Duitse Lebenslauf",
+    "US federal resume (USAJOBS)",
+    "Koreaans standaard-cv",
+    "Europass CV XML",
+    "Word (.docx) en Markdown in dezelfde opmaak",
+    "Eén basis-cv met versies op maat per sollicitatie",
+    "JSON Resume, HR Open Standards 4.3, schema.org JSON-LD en hResume ingesloten in de pdf (optioneel)",
+    "Importeert LinkedIn-gegevensexports",
+    "Werkt offline; geen account"
+  ],
+  "ogImageAlt": "Een opgemaakte cv-pagina naast de platte tekst die een cv-parser eruit haalt, regel voor regel in leesvolgorde, onder de Engelse kop: One CV. Every copy reads right — to recruiters and to their software.",
+  "nav": {
+    "app": "App openen",
+    "privacy": "Privacy",
+    "ats-friendly-resume": "ATS-vriendelijke cv's",
+    "proof": "Zie wat cv-software leest",
+    "forms": "Formulieren",
+    "faq": "Veelgestelde vragen",
+    "us-federal-resume": "US federal resume",
+    "europass-cv": "Europass-cv",
+    "rirekisho": "Rirekisho (Japan)",
+    "shokumu-keirekisho": "Shokumu keirekisho (Japan)",
+    "lebenslauf": "Lebenslauf (Duitsland)",
+    "iryeokseo": "Koreaans standaard-cv"
+  },
+  "pages": {
+    "privacy": {
+      "title": "Privacy — Polyglot CV",
+      "heading": "Privacy",
+      "description": "Polyglot CV werkt in je browser: je cv verlaat je apparaat niet, tenzij je het zelf deelt of exporteert. Bezoeken worden geteld met Cloudflare Web Analytics, zonder cookies.",
+      "sections": [
+        {
+          "heading": "Je cv blijft op je apparaat",
+          "paragraphs": [
+            "Polyglot CV werkt volledig in je browser. Alles wat je typt of importeert, wordt op je apparaat verwerkt; er is geen account en geen server die het ontvangt.",
+            "Je cv wordt opgeslagen in de lokale opslag van je browser op dit apparaat, tot je het verwijdert of de gegevens van de site wist. Het verlaat je apparaat alleen als je zelf een bestand exporteert, downloadt of deelt.",
+            "De geïnstalleerde app gebruikt ook de Cache Storage van je browser: voor de eigen bestanden en lettertypen (zodat hij offline werkt), en voor een bestand dat je vanuit een andere app naar Polyglot CV deelt; dat blijft daar alleen staan tot het is geïmporteerd en wordt daarna verwijderd.",
+            "Geef je een foto op als webadres in plaats van als bestand, dan haalt je browser hem van dat adres op wanneer het cv wordt gemaakt."
+          ]
+        },
+        {
+          "heading": "Bezoekstatistieken op deze website",
+          "paragraphs": [
+            "De website (niet de downloadbare app in één bestand) gebruikt Cloudflare Web Analytics om bezoeken te tellen. Die plaatst geen cookies, gebruikt geen identificatoren en slaat geen IP-adressen op; hij rapporteert geaggregeerde statistieken zoals paginaweergaven, verwijzende sites, landen, browser, besturingssysteem en apparaattype, en laadsnelheid van pagina's, en ontvangt nooit iets uit je cv. (Zoals elke webserver verwerkt Cloudflare je IP-adres en de user agent van je browser om elk verzoek af te handelen.)",
+            "De lettertypen van de app komen van deze website zelf, niet van een externe lettertypedienst."
+          ]
+        },
+        {
+          "heading": "Zo controleer je het",
+          "paragraphs": [
+            "Na je eerste bezoek werkt de app offline: verbreek de netwerkverbinding en hij maakt nog steeds elk bestand.",
+            "Open de ontwikkelaarstools van je browser, tabblad Netwerk, terwijl je bewerkt en exporteert: je ziet geen enkel verzoek dat je cv uploadt."
+          ]
+        }
+      ]
+    },
+    "ats-friendly-resume": {
+      "title": "ATS-vriendelijke cv-pdf's: wat parsers lezen — Polyglot CV",
+      "heading": "ATS-vriendelijke cv's: wat de software echt leest",
+      "description": "Cv-parsers halen de platte tekst uit je pdf of Word-bestand en raden dan welk deel wat is. Wat die tekst door elkaar haalt, en hoe je dat voorkomt.",
+      "sections": [
+        {
+          "heading": "Wat cv-software met je bestand doet",
+          "paragraphs": [
+            "Solliciteer je via een sollicitatiesysteem (ATS) of een vacaturesite, dan leest software je cv meestal eerder dan een mens. Een cv-parser haalt eerst de platte tekst uit het pdf- of Word-bestand. Daarna raadt hij welke delen je naam, contactgegevens, banen, datums, opleiding en vaardigheden zijn, en vult hij die in velden in.",
+            "Bij allebei de stappen kan het misgaan, maar de eerste bepaalt al de rest: een parser kan alleen tekst ordenen die hij compleet en in een logische volgorde heeft gekregen. Is de uitgelezen tekst door elkaar gehaald, dan komen banen, datums en vaardigheden in de verkeerde velden of in geen enkel veld terecht, vindt de zoekopdracht van een recruiter ze misschien niet, en word je misschien gevraagd alles opnieuw in te typen.",
+            "Een pdf slaat geen alinea's of kolommen op. Hij slaat stukjes tekst op en waar ze getekend moeten worden, en de extractor moet daaruit de leesvolgorde reconstrueren; elke tool doet dat anders. Dit zijn de ontwerpkeuzes waardoor dat het vaakst misgaat."
+          ]
+        },
+        {
+          "heading": "Wat de tekst door elkaar haalt",
+          "list": [
+            "**Twee kolommen en zijbalken.** Een extractor die dwars over de pagina leest, haalt regels uit de zijbalk door de hoofdkolom heen; een extractor die de volgorde volgt waarin de tekst is getekend, zet misschien de hele zijbalk vooraan, of achteraan. Vaardigheden belanden midden in een baan, contactgegevens ver van de naam.",
+            "**Tekstvakken en tabellen voor de opmaak.** Elk vak is een apart stuk tekst, vaak opgeslagen in de volgorde waarin het aan het ontwerp is toegevoegd, niet in de volgorde waarin je leest. Een naam in een kopvak, of datums in een vak naast elke baan, kunnen ver komen te staan van waar ze bij horen.",
+            "**Tekst in afbeeldingen, pictogrammen en grafische elementen.** Een naam die als afbeelding is getekend, een pictogram dat voor “telefoon” staat, een balk of een rij stippen die een vaardigheidsniveau toont: daar zit geen tekst in. De parser krijgt niets, of een los symbool.",
+            "**Kopjes met extra letterafstand.** Brede ruimtes tussen hoofdletters komen er vaak uit als losse letters (“W E R K E R V A R I N G”), die een parser misschien niet meer herkent als het onderdeel dat ermee begint.",
+            "**Lettertypen zonder tekentabel.** Een pdf tekent glyphs; een tabel in het lettertype (ToUnicode) zegt welke tekens dat zijn. Ontbreekt die of klopt hij niet, wat kan gebeuren bij ligaturen zoals “fi”, decoratieve lettertypen en sommige pdf-tools, dan zitten er gaten of onzin in de tekst waar die letters stonden.",
+            "**Kop- en voetteksten.** Een paginanummer of een herhaalde naam in de kopregel wordt als inhoud gelezen, midden in de tekst die over het pagina-einde loopt.",
+            "**Fraaie opsommingstekens en symbolen.** Opsommingstekens uit symboollettertypen of het private-use-gebied van een lettertype komen eruit als onbekende tekens, die de regel waarmee ze beginnen kunnen splitsen of beschadigen."
+          ]
+        },
+        {
+          "heading": "Hoe Polyglot CV elk daarvan voorkomt",
+          "list": [
+            "**Eén leesvolgorde.** Elke opmaak schrijft de tekst in de volgorde waarin een mens hem leest: de naam, de contactgegevens, dan elk onderdeel, en bij elk item de titel, organisatie en datums bij elkaar. Onze tests lezen elk voorbeeld in elke opmaak met verschillende extractors: pdftotext (in opgeslagen volgorde en in de standaardmodus, die de volgorde raadt aan de hand van waar de tekst op de pagina staat; twee versies), pdfminer.six (die de volgorde ook uit de pagina reconstrueert) en PDF.js; en elk Word-document met python-docx, docx2txt, mammoth, pandoc en LibreOffice. De tests mislukken als een waarde ontbreekt, is afgekapt of in een ander item terechtkomt, of als de datums of tekst van een item loskomen van de titel. De uitzonderingen, elk vermeld in de testsuite: tekst van rechts naar links in de lezers die hem in visuele volgorde laten staan (de opgeslagen volgorde van pdftotext, pdfminer.six); pdfminer.six bij de Lebenslauf en het 履歴書, waarvan het de datumkolommen los van hun rijen leest, en de volgorde van sommige items in het 職務経歴書; de standaardmodus van pdftotext bij een Arabisch cv in het 職務経歴書; het Koreaanse standaard-cv in de tools die op positie lezen, die de eerste rij (het soort sollicitatie en de functie waarop je solliciteert) vóór de naam lezen, zoals het formulier ze afdrukt; pandoc, dat de Word-tabellen van het 履歴書, het 職務経歴書 en het Koreaanse formulier als rasters tekent, en de lijst met alinea's van python-docx, die tekst in tabellen weglaat.",
+            "**Geen tekstvakken, geen tekst in afbeeldingen.** Alles wat informatie bevat, is echte tekst. Lijnen, arcering en andere decoratie zijn gemarkeerd als artefacten, die tools die de tags lezen overslaan.",
+            "**Getagde PDF/A-3a en PDF/UA-1.** Lettertypen zijn ingesloten en elke glyph is gekoppeld aan zijn teken (ToUnicode), zonder ligaturen of private-use-codepunten in de tekst. Een structuurboom (kopjes, alinea's, lijsten, tabellen) helpt tools en schermlezers die hem gebruiken. Elke pdf die onze tests maken, wordt gecontroleerd met veraPDF.",
+            "**Kopteksten en paginanummers die geen tekst zijn.** Ze worden als contouren getekend en als artefacten gemarkeerd, zodat ze de inhoud nooit onderbreken.",
+            "**Gewone opsommingstekens.** Opsommingstekens zijn gewone tekens (– of •), getagd als lijstlabels.",
+            "**Een eenvoudig, robuust Word-document.** De .docx gebruikt alinea's, tabstops, eenvoudige tabellen en echte lijsten: geen tekstvakken, kaders of zwevende objecten, dus de volgorde in het document is de leesvolgorde.",
+            "**Ook nationale formulieren.** Het Japanse 履歴書, de Duitse Lebenslauf, de US federal resume en de andere opmaken volgen dezelfde regels. Het Koreaanse standaard-cv behoudt het raster van het overheidsformulier; in de tabellen voor loopbaan en certificaten is de zichtbare tekst als vormen getekend en draagt elke rij zijn tekst als één onzichtbare regel (elke cel compleet en op volgorde, plus de inhoud van de cellen voor schermlezers), zodat elke extractor, ook die de volgorde raden aan de hand van waar tekst op de pagina staat, hele rijen op volgorde leest. De keerzijde: als je die cellen met de muis selecteert, wordt er niets geselecteerd, een zoekopdracht markeert een smalle strook bovenaan de rij, en sommige screeningstools kunnen onzichtbare tekst signaleren, ook al komt die precies overeen met de zichtbare tekst."
+          ]
+        },
+        {
+          "heading": "Een korte checklist",
+          "checklist": [
+            "Selecteer alle tekst in je pdf, plak hem in een eenvoudige teksteditor en lees hem: staat alles erin, op volgorde?",
+            "Eén kolom voor de inhoud; niets belangrijks alleen in een zijbalk.",
+            "Geen informatie alleen in afbeeldingen, pictogrammen, balken of kleuren: schrijf “Expert” of “C1”, geen vijf stippen.",
+            "Kopjes in gewone woorden: Werkervaring, Opleiding, Vaardigheden.",
+            "Bij elke baan functie, werkgever en datums naast elkaar.",
+            "Overal echte tekst: geen gescande pagina's, geen naam als afbeelding.",
+            "Stuur het bestandstype waar de vacature om vraagt."
+          ]
+        },
+        {
+          "heading": "Zie het zelf",
+          "paragraphs": [
+            "[Zie wat cv-software leest](/proof/): hetzelfde fictieve cv opgemaakt door Polyglot CV en door een typisch ontwerp met twee kolommen, naast de tekst die een extractor uit elk ervan haalt, met de precieze tools en versies.",
+            "[Open Polyglot CV](/): schrijf je cv één keer en exporteer een nette pdf, een eenvoudig Word-document en echte nationale formulieren. Gratis, zonder account, in je browser."
+          ]
+        }
+      ]
+    },
+    "proof": {
+      "title": "Zie wat cv-software leest — Polyglot CV",
+      "heading": "Zie wat cv-software leest",
+      "description": "Hetzelfde fictieve cv opgemaakt door Polyglot CV en door een typisch ontwerp met twee kolommen, naast de platte tekst die een standaardextractor uit elke pdf haalt.",
+      "labels": {
+        "seen": "Wat een mens ziet (pagina 1)",
+        "read": "Wat pdftotext leest (pagina 1)",
+        "raw": "Dezelfde pagina in opgeslagen volgorde (pdftotext -raw)",
+        "text": "Uitgelezen tekst",
+        "docx": "Wat docx2txt leest",
+        "pdf": "PDF",
+        "pdfOf": "Pdf van {caption}"
+      },
+      "figures": {
+        "default": {
+          "caption": "Polyglot CV, standaardopmaak",
+          "alt": "Pagina 1 van het voorbeeld-cv opgemaakt door Polyglot CV: één kolom met bovenaan de naam, een functietitel en contactregel, dan Profile, Experience, Education, Skills, Languages en Certifications, elk kopje in een smalle linkermarge."
+        },
+        "template": {
+          "caption": "Een typisch ontwerp met twee kolommen, gemaakt voor deze vergelijking",
+          "alt": "Pagina 1 van hetzelfde cv in een ontwerp met twee kolommen: een donkere zijbalk met een ronde plek voor een foto, contactgegevens met pictogrammen, vaardigheden en talen als balken, en certificaten; een kopvak met de naam; werkervaring en opleiding met hun datums in een smalle kolom links."
+        },
+        "jp-rirekisho": {
+          "caption": "Japans 履歴書 (rirekisho)",
+          "alt": "Pagina 1 van een Japans rirekisho-formulier voor de fictieve 佐藤 花子 (Hanako Sato): naam met uitspraak, adres, contactgegevens, dan de tabel met opleiding en werkervaring."
+        },
+        "de-lebenslauf": {
+          "caption": "Duitse Lebenslauf",
+          "alt": "Pagina 1 van een Duitse Lebenslauf voor de fictieve Jonas Weber: persoonlijke gegevens, dan werkervaring en opleiding met hun datums in een kolom links."
+        },
+        "us-federal": {
+          "caption": "US federal resume (USAJOBS)",
+          "alt": "Pagina 1 van een US federal resume voor de fictieve María José Rodríguez: regels met contactgegevens en geschiktheid, een samenvatting, dan werkervaring met grade, salaris, leidinggevende en uren per week."
+        },
+        "docx-default": {
+          "caption": "Word-document (.docx), standaardopmaak"
+        }
+      },
+      "sections": [
+        {
+          "heading": "Hoe de vergelijking is gemaakt",
+          "paragraphs": [
+            "Beide pdf's bevatten dezelfde fictieve persoon: het Engelse voorbeeld dat bij de app hoort. De eerste is door Polyglot CV geëxporteerd in de standaardopmaak. De tweede is een ontwerp met twee kolommen dat we voor deze pagina zelf hebben gemaakt, met kenmerken die veel voorkomen in ontwerpsjablonen: een zijbalk, pictogrammen in plaats van labels, vaardigheidsbalken, kopjes met extra letterafstand, en de naam en de datums in aparte tekstvakken. Het kopieert geen bestaand product of sjabloon, en zoals veel ontwerpen van één pagina laat het een paar onderdelen weg.",
+            "De tekst is wat {pdftotext} voor pagina 1 afdrukt (`{pdftotextCommand}`). Dat is de standaardmodus: die raadt de leesvolgorde aan de hand van waar de tekst op de pagina staat, en negeert tags. Veel cv-parsers beginnen met zo'n extractie; andere nemen de tekst in de volgorde waarin die in het bestand is opgeslagen, die je onder elke pagina kunt openen (dezelfde tool met `-raw`).",
+            "De pdf van het ontwerp is afgedrukt door {chromium}; de afbeeldingen zijn pagina 1 van elke pdf, getekend door pdftoppm. Alles op deze pagina wordt door een script opnieuw gemaakt uit de huidige code van de app, en een test mislukt als de tekst die hier staat ooit afwijkt van wat de app exporteert."
+          ]
+        },
+        {
+          "heading": "Polyglot CV",
+          "figure": "default",
+          "paragraphs": [
+            "De naam, functietitel en contactgegevens komen eerst; dan elk onderdeel op volgorde, en bij elke baan de functie, datums, werkgever en beschrijving bij elkaar. De doorlopende voettekst (naam en paginanummer) staat helemaal niet in de tekst."
+          ]
+        },
+        {
+          "heading": "Een typisch ontwerp met twee kolommen",
+          "figure": "template",
+          "listIntro": "Wat er misging, in de standaardmodus:",
+          "list": [
+            "De zijbalk loopt dooreen met de hoofdkolom: de vaardigheden (FEM, SCIA Engineer, Eurocodes, Grasshopper, Python) en de talen belanden midden in de werkervaring.",
+            "De beschrijving van de loopbaanonderbreking komt onder de functie van de volgende baan terecht.",
+            "Opleiding is gemengd met de certificaten, en beide universiteiten komen na beide diploma's: welk diploma van welke universiteit is, gaat verloren.",
+            "De niveaus van vaardigheden en talen zijn weg: ze waren alleen balken."
+          ],
+          "after": [
+            "In opgeslagen volgorde (`-raw`) komt de hele zijbalk eerst, komen de naam en functietitel als laatste, staan de kopjes er als “E X P E R I E N C E”, en komen de datums van elke baan na de beschrijving."
+          ]
+        },
+        {
+          "heading": "Nationale formulieren",
+          "paragraphs": [
+            "Hetzelfde geldt voor de opmaken in formuliervorm. In het 履歴書 leest elke rij van de opleiding en werkervaring als jaar, maand en dan het item; in de Lebenslauf en de federal resume houdt elk item de datums, functie en werkgever bij elkaar. Open de tekst onder elke pagina."
+          ],
+          "figures": [
+            "jp-rirekisho",
+            "de-lebenslauf",
+            "us-federal"
+          ]
+        },
+        {
+          "heading": "Het Word-document",
+          "paragraphs": [
+            "De .docx-export heeft dezelfde opmaak en inhoud als de pdf. Dit is wat {docx2txt} eruit leest: dezelfde volgorde, elke waarde compleet."
+          ],
+          "figure": "docx-default"
+        },
+        {
+          "heading": "Controleer het zelf",
+          "paragraphs": [
+            "Download [de pdf van Polyglot CV](/proof/default.pdf) en [de pdf van het ontwerp met twee kolommen](/proof/template.pdf) en voer dan `pdftotext file.pdf -` of `pdftotext -raw file.pdf -` uit. Of open elk bestand in een pdf-lezer, selecteer alles, kopieer en plak het in een eenvoudige teksteditor.",
+            "Of [open Polyglot CV](/), laad het voorbeeld (menu ⋯) en exporteer je eigen cv."
+          ]
+        },
+        {
+          "heading": "Wat dit laat zien, en wat niet",
+          "paragraphs": [
+            "Het laat zien wat het uitlezen van platte tekst uit deze bestanden oplevert, met één veelgebruikte extractor in twee modi. Sollicitatiesystemen gebruiken veel verschillende parsers, en wat een systeem daarna met de tekst doet, bepaalt het zelf: geen enkel bestand kan overal een perfecte import beloven. Wat een cv wel kan, is elke parser nette tekst in de juiste volgorde geven, en daar is Polyglot CV voor gemaakt.",
+            "[Waarom cv-parsers cv's verkeerd lezen, en een korte checklist](/ats-friendly-resume/)."
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -47,7 +47,7 @@ into `dist/polyglot-cv.html`.
   CV's language when the app has a catalog for it, else in the interface's language (never English the person may not
   read, never a pseudo-locale); exports never depend on the interface's language (tests/parity.mjs). Words
   printed in a CV are not the interface's (`js/i18n.js`, the layouts). CSS uses logical properties only. `tests/i18n.mjs`
-  and the e2e groups `i18n` (pseudo-locales) and `i18n-<lang>` (each real language: no text cut, clipped or overlapping at 1280 and 360 px) enforce it. A translation never breaks the layout: shorten the wording first, otherwise fix the layout, never hide text; change a translated message only with its English source.
+  and the e2e groups `i18n` (pseudo-locales) and `i18n-ja-de-ko` and `i18n-latin` (each real language: no text cut, clipped or overlapping at 1280 and 360 px) enforce it. A translation never breaks the layout: shorten the wording first, otherwise fix the layout, never hide text; change a translated message only with its English source.
 - Never encode falsehoods about people: never split or reorder a name in code (only explicit `givenName` /
   `familyName` given by the person); every field optional; addresses free-form; dates may be partial; no gender
   binary; no required birth date, photo, nationality or phone country.

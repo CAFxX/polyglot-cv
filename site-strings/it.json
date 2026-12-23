@@ -1,0 +1,247 @@
+{
+  "$comment": "The site's words in Italian (it), read by tools/site-pages.mjs: the app's pitch (its entry page /it/app/: title, description, headline, featureList, ogImageAlt …), the footer's names of the pages (nav) and the translated pages privacy, ats-friendly-resume and proof (translated from site-strings/en.json by a native-persona translator and checked by independent reviewers; keep them in step with the English).",
+  "lang": "it",
+  "locale": "it_IT",
+  "dir": "ltr",
+  "name": "Polyglot CV",
+  "headline": "Un solo CV. Ogni copia si legge bene — per i recruiter e per i loro software.",
+  "title": "Polyglot CV — un solo CV, ogni copia si legge bene",
+  "description": "Scrivi il CV una volta sola. Ottieni PDF che i software di selezione leggono in modo pulito, veri moduli nazionali e ogni copia personalizzata. Gratis, senza account, nel browser.",
+  "proofPoints": [
+    {
+      "title": "Si legge bene anche dai software",
+      "text": "PDF/A rigoroso con il testo salvato in un unico ordine di lettura lineare, così i software di selezione (ATS) lo estraggono in modo pulito invece di stravolgerlo."
+    },
+    {
+      "title": "Moduli nazionali corretti",
+      "text": "Il 履歴書 e il 職務経歴書 giapponesi, il Lebenslauf tedesco, il resume federale USA per USAJOBS e il CV standard coreano, impaginati come si aspetta ogni paese; Europass come Europass CV XML."
+    },
+    {
+      "title": "Aggiorna una volta, rigenera ogni copia",
+      "text": "Tieni un unico CV principale; ogni versione personalizzata per una candidatura viene rigenerata da quello."
+    }
+  ],
+  "supporting": "Gratis, senza account, funziona nel tuo browser.",
+  "forward": "Porta con sé i tuoi dati anche in standard aperti (JSON Resume, Europass, HR Open, schema.org, hResume), così Polyglot CV — e qualsiasi strumento che li supporti — può rileggerli fedelmente.",
+  "audience": "Per chi si candida in molti posti, in paesi diversi o tramite moduli nazionali, e per chi torna a candidarsi ogni volta che si apre una buona posizione.",
+  "featureList": [
+    "PDF/A-3a + PDF/UA-1 con il testo salvato in ordine di lettura, per un’estrazione pulita",
+    "履歴書 e 職務経歴書 giapponesi",
+    "Lebenslauf tedesco",
+    "Resume federale USA (USAJOBS)",
+    "CV standard coreano",
+    "Europass CV XML",
+    "Word (.docx) e Markdown con gli stessi modelli",
+    "Un CV principale con versioni personalizzate per ogni candidatura",
+    "JSON Resume, HR Open Standards 4.3, schema.org JSON-LD e hResume incorporati nel PDF (facoltativo)",
+    "Importa gli export dei dati di LinkedIn",
+    "Funziona offline; senza account"
+  ],
+  "ogImageAlt": "Una pagina di CV impaginata accanto al testo semplice che un parser di CV ne estrae, riga per riga in ordine di lettura, sotto il titolo in inglese: One CV. Every copy reads right — to recruiters and to their software.",
+  "nav": {
+    "app": "Apri l’app",
+    "privacy": "Privacy",
+    "ats-friendly-resume": "CV compatibili con gli ATS",
+    "proof": "Cosa leggono i software di selezione",
+    "forms": "Moduli",
+    "faq": "Domande frequenti",
+    "us-federal-resume": "Resume federale USA",
+    "europass-cv": "CV Europass",
+    "rirekisho": "Rirekisho (Giappone)",
+    "shokumu-keirekisho": "Shokumu keirekisho (Giappone)",
+    "lebenslauf": "Lebenslauf (Germania)",
+    "iryeokseo": "CV standard coreano"
+  },
+  "pages": {
+    "privacy": {
+      "title": "Privacy — Polyglot CV",
+      "heading": "Privacy",
+      "description": "Polyglot CV funziona nel tuo browser: il tuo CV non lascia mai il tuo dispositivo, a meno che non sia tu a condividerlo o esportarlo. Le visite sono contate con Cloudflare Web Analytics, senza cookie.",
+      "sections": [
+        {
+          "heading": "Il tuo CV resta sul tuo dispositivo",
+          "paragraphs": [
+            "Polyglot CV funziona interamente nel tuo browser. Tutto ciò che scrivi o importi viene elaborato sul tuo dispositivo; non c’è nessun account e nessun server che lo riceva.",
+            "Il tuo CV è salvato nella memoria locale (local storage) del browser su questo dispositivo, finché non lo elimini o non cancelli i dati del sito. Lascia il tuo dispositivo solo quando sei tu a esportare, scaricare o condividere un file.",
+            "L’app installata usa anche la Cache Storage del browser: per i propri file e font (così funziona offline) e per un file che condividi con l’app da un’altra app, che resta lì solo fino all’importazione e poi viene eliminato.",
+            "Se indichi una foto come indirizzo web invece che come file, il browser la scarica da quell’indirizzo quando viene generato il CV."
+          ]
+        },
+        {
+          "heading": "Statistiche su questo sito",
+          "paragraphs": [
+            "Il sito (non l’app scaricabile in un unico file) usa Cloudflare Web Analytics per contare le visite. Non imposta cookie, non usa identificatori e non memorizza indirizzi IP; fornisce statistiche aggregate come visualizzazioni di pagina, siti di provenienza, paesi, browser, sistemi operativi e tipi di dispositivo, e prestazioni di caricamento delle pagine, e non riceve mai nulla dal tuo CV. (Come qualsiasi server web, Cloudflare tratta il tuo indirizzo IP e lo user agent del browser per rispondere a ogni richiesta.)",
+            "I font dell’app sono serviti da questo stesso sito, non da un servizio di font di terze parti."
+          ]
+        },
+        {
+          "heading": "Come verificarlo",
+          "paragraphs": [
+            "Dopo la prima visita l’app funziona offline: scollegati dalla rete e l’app continuerà a generare ogni file.",
+            "Apri gli strumenti per sviluppatori del browser, scheda Rete, mentre modifichi ed esporti: non vedrai nessuna richiesta che invii il tuo CV."
+          ]
+        }
+      ]
+    },
+    "ats-friendly-resume": {
+      "title": "PDF di CV compatibili con gli ATS: cosa leggono i parser — Polyglot CV",
+      "heading": "CV compatibili con gli ATS: cosa legge davvero il software",
+      "description": "I parser di CV estraggono il testo semplice dal tuo PDF o file Word, poi cercano di indovinare cosa è cosa. Cosa rimescola quel testo e come evitarlo.",
+      "sections": [
+        {
+          "heading": "Cosa fanno i software di selezione con il tuo file",
+          "paragraphs": [
+            "Quando ti candidi tramite un software di selezione (ATS, applicant tracking system) o un portale di lavoro, di solito un software legge il tuo CV prima di una persona. Un parser di CV estrae innanzitutto il testo semplice dal PDF o dal file Word. Poi cerca di indovinare quali parti sono il tuo nome, i contatti, i lavori, le date, l’istruzione e le competenze, e le inserisce nei campi corrispondenti.",
+            "Entrambi i passaggi possono andare storti, ma il primo decide tutto il resto: un parser può ordinare solo il testo che ha ricevuto intero e in un ordine sensato. Quando il testo estratto è rimescolato, lavori, date e competenze finiscono nei campi sbagliati o in nessuno, la ricerca di un recruiter potrebbe non trovarli e potrebbero chiederti di riscrivere tutto da capo.",
+            "Un PDF non memorizza paragrafi o colonne. Memorizza pezzi di testo e dove disegnarli, e l’estrattore deve ricostruire da lì l’ordine di lettura; strumenti diversi lo fanno in modi diversi. Queste sono le scelte grafiche che più spesso lo portano a sbagliare."
+          ]
+        },
+        {
+          "heading": "Cosa rimescola il testo",
+          "list": [
+            "**Due colonne e barre laterali.** Un estrattore che legge la pagina da un lato all’altro mescola le righe della barra laterale nella colonna principale; uno che segue l’ordine in cui il testo è stato disegnato può mettere tutta la barra laterale all’inizio, o alla fine. Le competenze finiscono in mezzo a un lavoro, i contatti lontano dal nome.",
+            "**Caselle di testo e tabelle usate per l’impaginazione.** Ogni casella è un pezzo di testo separato, spesso memorizzato nell’ordine in cui è stato aggiunto al design anziché in quello in cui lo leggi. Un nome in una casella d’intestazione, o le date in una casella accanto a ogni lavoro, possono uscire lontano da ciò a cui appartengono.",
+            "**Testo in immagini, icone ed elementi grafici.** Un nome disegnato come immagine, un’icona che sta per “telefono”, una barra o una fila di pallini che indica un livello di competenza: niente di tutto questo contiene testo. Il parser non riceve nulla, o un simbolo spurio.",
+            "**Titoli spaziati.** Ampi spazi tra le maiuscole spesso escono come lettere singole (“E S P E R I E N Z A”), che un parser potrebbe non riconoscere più come inizio di una sezione.",
+            "**Font senza mappa dei caratteri.** Un PDF disegna glifi; una tabella nel font (ToUnicode) dice quali caratteri sono. Quando manca o è sbagliata, come può succedere con legature come “fi”, font decorativi e alcuni strumenti PDF, il testo ha buchi o caratteri senza senso al posto di quelle lettere.",
+            "**Intestazioni e piè di pagina.** Un numero di pagina o un nome ripetuto nell’intestazione viene letto come contenuto, in mezzo al testo che attraversa il cambio pagina.",
+            "**Punti elenco e simboli decorativi.** I punti elenco presi da font di simboli o dall’area a uso privato di un font escono come caratteri sconosciuti, che possono spezzare o corrompere la riga che aprono."
+          ]
+        },
+        {
+          "heading": "Come Polyglot CV evita ciascun problema",
+          "list": [
+            "**Un solo ordine di lettura.** Ogni modello scrive il testo nell’ordine in cui lo legge una persona: il nome, i contatti, poi ogni sezione, e ogni voce con titolo, organizzazione e date insieme. I nostri test leggono ogni esempio in ogni modello con diversi estrattori: pdftotext (nell’ordine memorizzato e nella modalità predefinita, che deduce l’ordine dalla posizione del testo sulla pagina; due versioni), pdfminer.six (che ricostruisce anch’esso l’ordine dalla pagina) e PDF.js; e ogni documento Word con python-docx, docx2txt, mammoth, pandoc e LibreOffice. I test falliscono se un valore manca, è troncato o si mescola a un’altra voce, o se le date o il testo di una voce si allontanano dal suo titolo. Le eccezioni, ciascuna elencata nella suite di test: il testo da destra a sinistra negli strumenti che lo mantengono in ordine visivo (l’ordine memorizzato di pdftotext, pdfminer.six); pdfminer.six sul Lebenslauf e sul 履歴書, di cui legge le colonne delle date separate dalle righe, e l’ordine di alcune voci del 職務経歴書; la modalità predefinita di pdftotext su un CV arabo nel 職務経歴書; il CV standard coreano negli strumenti che leggono per posizione, che ne leggono la prima riga (il tipo di candidatura e la posizione per cui ci si candida) prima del nome, come lo stampa il modulo; pandoc, che rende come griglie le tabelle Word del 履歴書, del 職務経歴書 e del modulo coreano, e l’elenco di paragrafi di python-docx, che esclude il testo delle tabelle.",
+            "**Niente caselle di testo, niente testo nelle immagini.** Tutto ciò che porta informazioni è testo vero. Linee, ombreggiature e altre decorazioni sono marcate come artefatti, che gli strumenti che leggono i tag ignorano.",
+            "**PDF/A-3a e PDF/UA-1 con tag.** I font sono incorporati e ogni glifo è associato al suo carattere (ToUnicode), senza legature né code point a uso privato nel testo. Un albero di struttura (titoli, paragrafi, elenchi, tabelle) serve gli strumenti e i screen reader che lo usano. Ogni PDF creato dai nostri test viene verificato con veraPDF.",
+            "**Intestazioni e numeri di pagina che non sono testo.** Sono disegnati come tracciati e marcati come artefatti, così non interrompono mai il contenuto.",
+            "**Segni di elenco semplici.** I punti elenco sono caratteri normali (– o •), marcati come etichette di elenco.",
+            "**Un documento Word semplice e robusto.** Il .docx usa paragrafi, tabulazioni, tabelle semplici ed elenchi veri: niente caselle di testo, cornici od oggetti mobili, quindi l’ordine del documento è il suo ordine di lettura.",
+            "**Anche i moduli nazionali.** Il 履歴書 giapponese, il Lebenslauf tedesco, il resume federale USA e gli altri modelli seguono le stesse regole. Il CV standard coreano mantiene la griglia del modulo governativo; nelle tabelle di carriera e certificazioni il testo visibile è disegnato come forme, e ogni riga porta il suo testo come un’unica riga invisibile (ogni cella intera e in ordine, e il contenuto delle celle per i screen reader), così ogni estrattore, anche quelli che deducono l’ordine dalla posizione del testo sulla pagina, legge le righe intere e in ordine. I compromessi: selezionando quelle celle con il mouse non si seleziona nulla, una ricerca evidenzia una striscia sottile in cima alla riga, e alcuni strumenti di selezione automatica potrebbero segnalare testo invisibile, anche se corrisponde esattamente al testo visibile."
+          ]
+        },
+        {
+          "heading": "Una breve checklist",
+          "checklist": [
+            "Seleziona tutto il testo del tuo PDF, incollalo in un editor di testo semplice e leggilo: c’è tutto, in ordine?",
+            "Una sola colonna per il contenuto; niente di importante solo in una barra laterale.",
+            "Nessuna informazione solo in immagini, icone, barre o colori: scrivi “Avanzato” o “C1”, non cinque pallini.",
+            "Titoli di sezione con parole semplici: Esperienza, Istruzione, Competenze.",
+            "Qualifica, datore di lavoro e date di ogni lavoro vicini tra loro.",
+            "Testo vero ovunque: niente pagine scansionate, niente nome disegnato come immagine.",
+            "Invia il tipo di file richiesto dall’annuncio."
+          ]
+        },
+        {
+          "heading": "Verifica di persona",
+          "paragraphs": [
+            "[Guarda cosa leggono i software di selezione](/proof/): lo stesso CV fittizio impaginato da Polyglot CV e da un tipico design a due colonne, accanto al testo che un estrattore ottiene da ciascuno, con gli strumenti e le versioni esatti.",
+            "[Apri Polyglot CV](/): scrivi il CV una volta sola ed esporta un PDF pulito, un documento Word semplice e veri moduli nazionali. Gratis, senza account, nel browser."
+          ]
+        }
+      ]
+    },
+    "proof": {
+      "title": "Cosa leggono i software di selezione — Polyglot CV",
+      "heading": "Guarda cosa leggono i software di selezione",
+      "description": "Lo stesso CV fittizio impaginato da Polyglot CV e da un tipico design a due colonne, accanto al testo semplice che un estrattore standard ottiene da ciascun PDF.",
+      "labels": {
+        "seen": "Cosa vede una persona (pagina 1)",
+        "read": "Cosa legge pdftotext (pagina 1)",
+        "raw": "La stessa pagina nell’ordine memorizzato (pdftotext -raw)",
+        "text": "Testo estratto",
+        "docx": "Cosa legge docx2txt",
+        "pdf": "PDF",
+        "pdfOf": "PDF: {caption}"
+      },
+      "figures": {
+        "default": {
+          "caption": "Polyglot CV, modello predefinito",
+          "alt": "Pagina 1 del CV di esempio impaginato da Polyglot CV: una colonna con il nome in alto, un titolo professionale e una riga di contatti, poi Profilo, Esperienza, Istruzione, Competenze, Lingue e Certificazioni, ogni titolo in uno stretto margine sinistro."
+        },
+        "template": {
+          "caption": "Un tipico design a due colonne, creato per questo confronto",
+          "alt": "Pagina 1 dello stesso CV in un design a due colonne: una barra laterale scura con un segnaposto rotondo per la foto, contatti con icone, competenze e lingue mostrate come barre, e certificati; una casella d’intestazione con il nome; esperienza e istruzione con le date in una colonna stretta a sinistra."
+        },
+        "jp-rirekisho": {
+          "caption": "履歴書 giapponese (rirekisho)",
+          "alt": "Pagina 1 di un modulo rirekisho giapponese per la persona fittizia 佐藤 花子 (Hanako Sato): nome con la sua lettura, indirizzo, contatti, poi la tabella di istruzione ed esperienze lavorative."
+        },
+        "de-lebenslauf": {
+          "caption": "Lebenslauf tedesco",
+          "alt": "Pagina 1 di un Lebenslauf tedesco per la persona fittizia Jonas Weber: dati personali, poi esperienza lavorativa e istruzione con le date in una colonna a sinistra."
+        },
+        "us-federal": {
+          "caption": "Resume federale USA (USAJOBS)",
+          "alt": "Pagina 1 di un resume federale USA per la persona fittizia María José Rodríguez: righe di contatto e idoneità, un profilo, poi l’esperienza lavorativa con grado, stipendio, responsabile e ore settimanali."
+        },
+        "docx-default": {
+          "caption": "Documento Word (.docx), modello predefinito"
+        }
+      },
+      "sections": [
+        {
+          "heading": "Come è stato fatto il confronto",
+          "paragraphs": [
+            "Entrambi i PDF contengono la stessa persona fittizia: l’esempio in inglese incluso nell’app. Il primo è esportato da Polyglot CV con il modello predefinito. Il secondo è un design a due colonne che abbiamo creato noi per questa pagina, con caratteristiche comuni ai modelli grafici: una barra laterale, icone al posto delle etichette, barre delle competenze, titoli spaziati, e il nome e le date in caselle di testo separate. Non copia nessun prodotto o modello reale e, come molti design di una pagina, omette alcune sezioni.",
+            "Il testo è quello che {pdftotext} stampa per la pagina 1 (`{pdftotextCommand}`). È la sua modalità predefinita: deduce l’ordine di lettura dalla posizione del testo sulla pagina e ignora i tag. Molti parser di CV partono da un’estrazione come questa; altri prendono il testo nell’ordine in cui è memorizzato nel file, che puoi aprire sotto ogni pagina (lo stesso strumento con `-raw`).",
+            "Il PDF del design è stato stampato da {chromium}; le immagini sono la pagina 1 di ciascun PDF disegnata da pdftoppm. Tutto ciò che è in questa pagina viene rigenerato da uno script a partire dal codice attuale dell’app, e un test fallisce se il testo mostrato qui differisce da ciò che l’app esporta."
+          ]
+        },
+        {
+          "heading": "Polyglot CV",
+          "figure": "default",
+          "paragraphs": [
+            "Prima vengono il nome, il titolo professionale e i contatti; poi ogni sezione in ordine, e ogni lavoro con qualifica, date, datore di lavoro e descrizione insieme. Il piè di pagina ricorrente (nome e numero di pagina) non è affatto nel testo."
+          ]
+        },
+        {
+          "heading": "Un tipico design a due colonne",
+          "figure": "template",
+          "listIntro": "Cosa è andato storto, nella modalità predefinita:",
+          "list": [
+            "La barra laterale si mescola alla colonna principale: le competenze (FEM, SCIA Engineer, Eurocodes, Grasshopper, Python) e le lingue finiscono in mezzo all’esperienza.",
+            "La descrizione della pausa di carriera esce sotto il titolo del lavoro successivo.",
+            "L’istruzione si mescola alle certificazioni, ed entrambe le università vengono dopo entrambi i titoli di studio: quale titolo viene da quale università va perso.",
+            "I livelli di competenze e lingue sono spariti: erano solo barre."
+          ],
+          "after": [
+            "Nell’ordine memorizzato (`-raw`) tutta la barra laterale viene per prima, il nome e il titolo professionale per ultimi, i titoli si leggono “E X P E R I E N C E” e le date di ogni lavoro vengono dopo la sua descrizione."
+          ]
+        },
+        {
+          "heading": "Moduli nazionali",
+          "paragraphs": [
+            "Lo stesso vale per i modelli a forma di modulo. Nel 履歴書, ogni riga di istruzione ed esperienze lavorative si legge anno, mese, poi la voce; nel Lebenslauf e nel resume federale, ogni voce tiene insieme date, qualifica e datore di lavoro. Apri il testo sotto ogni pagina."
+          ],
+          "figures": [
+            "jp-rirekisho",
+            "de-lebenslauf",
+            "us-federal"
+          ]
+        },
+        {
+          "heading": "Il documento Word",
+          "paragraphs": [
+            "L’export .docx ha lo stesso modello e lo stesso contenuto del PDF. Ecco cosa ne legge {docx2txt}: lo stesso ordine, ogni valore intero."
+          ],
+          "figure": "docx-default"
+        },
+        {
+          "heading": "Verificalo di persona",
+          "paragraphs": [
+            "Scarica [il PDF di Polyglot CV](/proof/default.pdf) e [il PDF del design a due colonne](/proof/template.pdf), poi esegui `pdftotext file.pdf -` o `pdftotext -raw file.pdf -`. Oppure apri ciascuno in un lettore PDF, seleziona tutto, copia e incolla in un editor di testo semplice.",
+            "Oppure [apri Polyglot CV](/), carica l’esempio (menu ⋯) ed esporta il tuo."
+          ]
+        },
+        {
+          "heading": "Cosa dimostra, e cosa no",
+          "paragraphs": [
+            "Mostra cosa ottiene l’estrazione di testo semplice da questi file, con un estrattore molto diffuso in due modalità. I software di selezione usano molti parser diversi, e cosa un sistema fa poi con il testo dipende dal sistema stesso: nessun file può promettere un’importazione perfetta ovunque. Quello che un CV può fare è consegnare a ogni parser un testo pulito nell’ordine giusto, ed è per questo che è fatto Polyglot CV.",
+            "[Perché i parser leggono male i CV, e una breve checklist](/ats-friendly-resume/)."
+          ]
+        }
+      ]
+    }
+  }
+}

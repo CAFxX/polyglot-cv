@@ -1,4 +1,4 @@
-// The layout scan of a translated screen (tests/e2e.mjs groups i18n-<lang>, tests/site-meta.mjs on the entry pages and
+// The layout scan of a translated screen (tests/e2e.mjs groups of I18N_GROUPS, tests/site-meta.mjs on the entry pages and
 // the site's pages): run in the page with page.evaluate(layoutScan, opts); returns a list of problems as text. Owner's
 // rule: a translation never breaks the interface: no text may be cut, hidden or pushed out of its place.
 //   - text wider or taller than its box (cut, ellipsized, line-clamped or spilling out), measured per line of every

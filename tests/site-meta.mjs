@@ -420,14 +420,14 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
     // 4b. / is English whatever the browser prefers (a URL with hreflang is never adapted); a browser language with an
     //     entry page is suggested once, dismissible; a language the person chose is never second-guessed
     {
-      // (a language with no entry page: French)
-      const ctx = await browser.newContext({ locale: 'fr-FR' });
+      // (a language with no entry page: Swedish)
+      const ctx = await browser.newContext({ locale: 'sv-SE' });
       await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
       await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
       const p = await ctx.newPage(), up = () => p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 });
       await p.goto(origin + '/'); await up();
       const r = await p.evaluate(() => [window.PCV.ui.lang, window.PCV.ui.source, !!document.querySelector('#lang-suggest')]);
-      d(r[0] === 'en' && r[1] === 'page' && !r[2], `/ opens in English for a French browser (no French entry page: nothing to suggest): ${r}`);
+      d(r[0] === 'en' && r[1] === 'page' && !r[2], `/ opens in English for a Swedish browser (no Swedish entry page: nothing to suggest): ${r}`);
       await ctx.close();
     }
     if (others.length) {

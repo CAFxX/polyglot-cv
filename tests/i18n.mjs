@@ -311,8 +311,8 @@ function lintSource(src, file) {
   check(Object.prototype.toString.call(e) === '[object Error]' && e.message === 'Hello Ada' && t.errorText(e).startsWith('⟦'), 'an error’s message is English; errorText() shows it in the interface’s language');
   // where the language comes from
   const from = (o) => { const x = load([], o).PCV.ui; return [x.lang, x.source]; };
-  check(String(from({ languages: ['fr-FR', 'en-GB'] })) === 'en,browser', 'the first supported browser language (fr → none yet, en-GB → en)');
-  check(String(from({ languages: ['fr-FR'] })) === 'en,default', 'no supported browser language: English');
+  check(String(from({ languages: ['sv-SE', 'en-GB'] })) === 'en,browser', 'the first supported browser language (sv → none yet, en-GB → en)');
+  check(String(from({ languages: ['sv-SE'] })) === 'en,default', 'no supported browser language: English');
   check(String(from({ search: '?ui-lang=en-XA', stored: 'en' })) === 'en-XA,url', '?ui-lang= first (also the pseudo-locales)');
   check(String(from({ stored: 'en', languages: ['de'] })) === 'en,stored', 'then the stored choice');
   check(String(from({ stored: 'en-XA' })) === 'en,browser', 'a pseudo-locale is never taken from storage');

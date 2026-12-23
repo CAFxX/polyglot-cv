@@ -2461,7 +2461,7 @@ G('share', async () => {
       const ready = [await sp.locator('#share-ready h2').innerText(), await sp.locator('#share-ready .btn.primary').innerText()];
       await sp.click('#share-ready .btn.primary');
       const sz = await sp.waitForFunction(() => window.__shared, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => null);
-      check(ready.join('|') === 'Your ZIP is ready|Share ZIP' && !!sz && /\.zip$/.test(sz.files[0].name), 'a refused share asks once more, worded for the package: ' + ready.join(' · '));
+      check(ready.join('|') === 'Your file is ready|Share ZIP' && !!sz && /\.zip$/.test(sz.files[0].name), 'a refused share asks once more, worded for the package: ' + ready.join(' · '));
       // text over 64 KB (a 100 KB photo, which does not compress) is not offered as text: too big for messaging apps; the
       // Markdown file, over 64 KB only because of the photo, is shared as text without the photo in its data, and says so
       await sp.evaluate(() => window.PCV.app.editMaster((m) => { const r = new Uint8Array(75000); crypto.getRandomValues(r.subarray(0, 65536)); crypto.getRandomValues(r.subarray(65536)); let b = ''; r.forEach((x) => { b += String.fromCharCode(x); }); m.basics.image = 'data:image/jpeg;base64,' + btoa(b); return m; }));
@@ -3240,7 +3240,7 @@ G('form-layout', async () => {
   }
 });
 
-/** The tour of every screen of the app in one interface language (the groups i18n and i18n-<lang>): `look` records, per
+/** The tour of every screen of the app in one interface language (the group i18n; the real languages’ groups (I18N_GROUPS) show the same states): `look` records, per
  *  state, text outside the catalog (pseudo-locales), anything sticking out sideways and, with opts.layout, every text
  *  cut, clipped, ellipsized or overlapping (layoutScan); opts.shots: a screenshot of every state (i18n-shots/<lang>/). */
 function i18nKit(opts = {}) {
@@ -3425,7 +3425,7 @@ function i18nKit(opts = {}) {
       await c3.close();
     }
   }
-  return { devices, URL_, shots, welcomed, install, report, look, open, closeDialogs, tour };
+  return { devices, URL_, shots, welcomed, install, report, look, open, closeDialogs, tour, cur };
 }
 G('i18n', async () => {
   // The interface language (js/ui.js, js/i18n/): the pseudo-locales on every screen, dialog, menu and notice (en-XA:
@@ -3524,41 +3524,142 @@ G('i18n', async () => {
   for (const f of ['en-XA-desktop-cv', 'en-XA-mobile-master', 'ar-XB-desktop-cv', 'ar-XB-mobile-master']) check(existsSync(join(shots, f + '.png')), `screenshot ${f}.png written (${shots})`);
 });
 
-// The real interface languages (js/i18n/ui-<lang>.js): the same tour of every screen, dialog, menu, notice and toast, at
-// 1280 and 360 px, then the site's static pages in that language: no interface text may be cut, clipped, ellipsized,
-// spill out of its box or sit on another control, and nothing may scroll the page sideways (owner's rule: a translation
-// never breaks the interface; shorten the wording or fix the layout, never hide text). A screenshot of every state is
-// written to i18n-shots/<lang>/ for review.
-for (const LANG of (process.env.PCV_I18N_LANGS || 'ja,de,ko').split(',')) G('i18n-' + LANG, async () => {
-  const K = i18nKit({ layout: true, shots: true });
+// The real interface languages (js/i18n/ui-<lang>.js), a few to a group: every screen, dialog, menu, notice and toast
+// at 1280 and 360 px, then the site's static pages in these languages: no interface text may be cut, clipped,
+// ellipsized, spill out of its box or sit on another control, and nothing may scroll the page sideways (owner's rule: a
+// translation never breaks the interface; shorten the wording or fix the layout, never hide text). Cheaply: one page per
+// width, loaded three times (the welcome; the app; a local file's empty storage), and every state shown in each language
+// in turn by switching the interface's language in the page (PCV.ui.setLang: the static text, then everything drawn by
+// script, as the Language menu does). Screenshots of every state, for native review, only with PCV_I18N_SHOTS set (not
+// in CI): <outDir>/i18n-shots/<lang>/. PCV_I18N_LANGS=fr,de runs just these, in the group i18n-langs.
+const I18N_GROUPS = process.env.PCV_I18N_LANGS ? { 'i18n-langs': process.env.PCV_I18N_LANGS.split(',') } : { 'i18n-ja-de-ko': ['ja', 'de', 'ko'], 'i18n-latin': ['fr', 'es', 'it', 'pt', 'nl'] };
+for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
+  const K = i18nKit({ layout: true, shots: !!process.env.PCV_I18N_SHOTS });
+  const vp = (dev) => (dev === 'mobile' ? { ...K.devices['Pixel 5'], viewport: { width: 360, height: 740 } } : { viewport: { width: 1280, height: 900 } });
   for (const dev of ['desktop', 'mobile']) {
-    K.report.layout.clear(); K.report.wide.clear(); K.report.states = 0;
-    try { await K.tour(LANG, dev); } catch (e) { check(false, `${LANG} ${dev}: the tour of every screen ran: ${e.stack || e}`); }
-    const lay = [...K.report.layout].map(([k, v]) => `${v}: ${k}`);
-    check(K.report.states >= 27 && !lay.length, `${LANG} ${dev}: every text of ${K.report.states} screens fits its box, nothing overlaps, no sideways scroll (${dev === 'mobile' ? '360' : '1280'} px)` + (lay.length ? ` — ${lay.length}: ` + lay.slice(0, 25).join(' ‖ ') : ''));
+    const found = new Map(LANGS.map((l) => [l, new Map()])), states = new Map(LANGS.map((l) => [l, 0])), shotN = new Map(LANGS.map((l) => [l, 0]));
+    /** the states `fn` shows, in each language in turn (the failures and counts kept per language) */
+    const each = async (p, fn) => {
+      for (const lang of LANGS) {
+        await p.evaluate((l) => { window.PCV.ui.setLang(l, { force: true }); document.querySelectorAll('.toast').forEach((x) => x.remove()); }, lang);
+        const L = await p.evaluate(() => [window.PCV.ui.lang, document.documentElement.lang, document.documentElement.dir]);
+        if (L.join(' ') !== `${lang} ${lang} ltr`) check(false, `${lang} ${dev}: the interface language, <html lang> and dir follow: ${L.join(' ')}`);
+        Object.assign(K.cur, { lang, dev, n: shotN.get(lang) }); K.report.states = 0; K.report.layout.clear();
+        try { await fn(p, lang); } catch (e) { check(false, `${lang} ${dev}: the tour ran: ${e.stack || e}`); }
+        for (const [k, v] of K.report.layout) if (!found.get(lang).has(k)) found.get(lang).set(k, v);
+        states.set(lang, states.get(lang) + K.report.states); shotN.set(lang, K.cur.n);
+      }
+    };
+    const ctx = await browser.newContext(Object.assign(vp(dev), { permissions: ['clipboard-read', 'clipboard-write'] }));
+    await serveFonts(ctx);
+    const p = await K.open(ctx, '?ui-lang=' + LANGS[0]);
+    const edit = async () => { if (dev === 'mobile') await p.click('.pane-switch [data-pane="edit"]'); };
+    const prev = async () => { if (dev === 'mobile') await p.click('.pane-switch [data-pane="preview"]'); };
+    const expand = () => p.evaluate(() => { document.querySelectorAll('#editor details').forEach((d) => { d.open = true; }); document.querySelectorAll('#editor button.tip[aria-expanded="false"]').forEach((b) => b.click()); });
+    // 1. the welcome (a first visit), its three steps
+    await p.waitForSelector('#welcome[open]');
+    await each(p, async () => {
+      await K.look(p, 'welcome');
+      for (let i = 0; i < 2; i++) { await p.click('#welcome-next'); await K.look(p, 'welcome step ' + (i + 2)); }
+      for (let i = 0; i < 2; i++) await p.click('#welcome-back');
+    });
+    await p.click('#welcome-next'); await p.click('#welcome-next'); await p.click('#welcome button[value="sample"]');
+    // 2. the app: the master with every field, a CV in another language (tailored, stale, a translation to do, new
+    //    entries), the menus, the Export panel, the Formats tab, the Preview, the dialogs, toasts and questions
+    const cvId = await p.evaluate(() => {
+      const { PCV } = window, a = PCV.app, C = PCV.cvs;
+      a.doc = C.migrate(PCV.model.sample('all')); const d = a.doc;
+      const id = C.createCV(d, { layout: 'de-lebenslauf', locale: 'fr', applyingTo: 'Example Co' });
+      C.setOverride(d, id, 'basics.label', 'Tailored headline');
+      d.basics.label = 'Changed in the master';
+      C.addEntry(d, 'work', { position: 'New role', name: 'Example Ltd' });
+      a.switchTo(null); a.refresh(); return id;
+    });
+    await each(p, async (p, lang) => {
+      await p.evaluate(() => window.PCV.app.switchTo(null)); await expand(); await K.look(p, 'master, every group open');
+      await p.evaluate((id) => window.PCV.app.switchTo(id), cvId); await expand(); await K.look(p, 'a CV: tailored, stale, translation, new entries');
+      await p.focus('#editor .untranslated input, #editor .untranslated textarea').catch(() => {});
+      await K.look(p, 'Tailor and Translate shown on a field');
+      for (const [what, sel] of [['CV switcher menu', '#switcher-btn'], ['⋯ menu', '#more-btn']]) { await p.click(sel); await K.look(p, what); await p.keyboard.press('Escape'); }
+      await p.click('#export-btn'); await p.click('#export-data-btn'); await K.look(p, 'Export panel'); await p.keyboard.press('Escape');
+      await prev();
+      await p.click('#tab-btn-formats'); await p.waitForFunction(() => document.querySelector('#format-valid').dataset.state !== 'pending', null, { timeout: 30000 }).catch(() => {});
+      await p.evaluate(() => { const d = document.querySelector('#warnings details'); if (d) d.open = true; });
+      await K.look(p, 'Formats tab and notes');
+      await p.click('#format-copy'); await p.waitForSelector('.toast', { timeout: 5000 }).catch(() => {}); await K.look(p, 'Copy toast');
+      await p.click('#tab-btn-preview');
+      await p.waitForFunction(() => /\d/.test(document.querySelector('#pdf-status').textContent), null, { timeout: 90000 }).catch(() => {});
+      await K.look(p, 'Preview');
+      await edit();
+      for (const [what, btn, pick] of [['New CV', '#switcher-btn', 0], ['Rename', '#switcher-btn', 2], ['Delete', '#switcher-btn', 3], ['Samples', '#more-btn', 2], ['Source', '#more-btn', 3], ['Language', '#more-btn', 4], ['About', '#more-btn', 5]]) {
+        await p.click(btn);
+        await p.evaluate((k) => [...document.querySelectorAll('[role=menuitem]')].filter((x) => x.offsetParent)[k].click(), pick);
+        await p.waitForSelector('dialog[open]'); await K.look(p, what + ' dialog');
+        if (what === 'Source') { await p.fill('#json-edit', '[1, 2]'); await p.waitForTimeout(400); await K.look(p, 'Source dialog: not applied'); await p.click('#json-dialog button[value="apply"]'); await K.look(p, 'Source dialog: refused'); }
+        await K.closeDialogs(p);
+      }
+      await p.click('#more-btn'); await p.evaluate(() => [...document.querySelectorAll('#more-menu [role=menuitem]')][1].click());
+      await p.waitForSelector('.toast'); await K.look(p, 'toast');
+      await p.setInputFiles('#import-input', { name: 'resume.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ basics: { name: 'Imported Person' } })) });
+      await p.waitForSelector('dialog[open]'); await K.look(p, 'import question'); await K.closeDialogs(p);
+      await p.click('#more-btn'); await p.evaluate(() => [...document.querySelectorAll('#more-menu [role=menuitem]')][2].click());
+      await p.waitForSelector('dialog[open]'); await p.click('dialog[open] button[value="en"]');
+      await p.waitForSelector('dialog[open]'); await K.look(p, 'replace everything question'); await K.closeDialogs(p);
+      // another tab saved while this one has edits: the conflict notice, then Undo after loading the other tab's version
+      await p.evaluate(() => { const C = window.PCV.cvs, d = JSON.parse(JSON.stringify(window.PCV.app.doc)); d.basics.name = 'Other tab'; window.PCV.app.doc.basics.summary = 'Edited here ' + Math.random(); C.save(d, undefined, { rev: 999 + Math.random(), by: 'other', at: Date.now() }); window.dispatchEvent(new StorageEvent('storage', { key: C.STORAGE_KEY, storageArea: localStorage })); });
+      await p.fill('#f-basics-label', 'Edited here').catch(() => {});
+      await p.waitForSelector('#storage-conflict', { timeout: 5000 }).catch(() => {});
+      await p.evaluate(() => { const n = document.querySelector('#storage-conflict'); if (n) n.scrollIntoView({ block: 'start' }); window.scrollTo(0, 0); });
+      await K.look(p, 'conflict notice');
+      await p.click('#storage-conflict .notice-actions button >> nth=0').catch(() => {});
+      await p.waitForSelector('#storage-undo', { timeout: 5000 }).catch(() => {});
+      await K.look(p, 'undo notice after loading the other tab’s version');
+      await p.evaluate(() => document.querySelectorAll('#notices .notice').forEach((n) => n.remove()));
+    });
+    // the default titles of new CVs (data the person keeps) are in the CV's language, whatever the interface's
+    const titles = await p.evaluate(() => { const { PCV } = window, d = PCV.app.doc, C = PCV.cvs; const a = C.createCV(d, { layout: 'us-federal', locale: 'en-US' }), b = C.duplicateCV(d, a); return d.meta.polyglotcv.cvs.filter((c) => [a, b].includes(c.id)).map((c) => c.title); });
+    check(titles[0] === 'US federal resume (en-US)' && titles[1] === 'US federal resume (en-US) (copy)', `${LANGS.at(-1)} ${dev}: default CV titles are in the CV’s language, not the interface’s: ${titles.join(' | ')}`);
+    // 3. a link for a layout while CVs are stored
+    await p.goto(K.URL_ + '?ui-lang=' + LANGS[0] + '&layout=de-lebenslauf'); await p.waitForFunction(() => window.PCV && window.PCV.app); await p.evaluate(K.install);
+    await p.waitForSelector('#layout-offer', { timeout: 5000 }).catch(() => {});
+    await each(p, async () => { await K.look(p, 'layout link notice'); });
+    // 4. a local file's empty storage (this tab saved before; the storage area is empty): the notice and its question
+    await p.evaluate(() => { localStorage.clear(); localStorage.setItem('polyglotcv:welcomed', '1'); sessionStorage.setItem('polyglotcv:had', '1'); });
+    await p.goto(K.URL_ + '?ui-lang=' + LANGS[0]); await p.waitForFunction(() => window.PCV && window.PCV.app); await p.evaluate(K.install);
+    await p.waitForSelector('#storage-blank', { timeout: 5000 }).catch(() => {});
+    await each(p, async () => {
+      await K.look(p, 'empty storage notice (file://)');
+      await p.click('#storage-blank button[data-i18n="storage.fresh"]').catch(() => {});
+      await p.waitForSelector('#fresh-ask[open]', { timeout: 5000 }).catch(() => {});
+      await K.look(p, 'start fresh question'); await K.closeDialogs(p);
+    });
+    await ctx.close();
+    for (const lang of LANGS) {
+      const lay = [...found.get(lang)].map(([k, v]) => `${v}: ${k}`);
+      check(states.get(lang) >= 29 && !lay.length, `${lang} ${dev}: every text of ${states.get(lang)} screens fits its box, nothing overlaps, no sideways scroll (${dev === 'mobile' ? '360' : '1280'} px)` + (lay.length ? ` — ${lay.length}: ` + lay.slice(0, 25).join(' ‖ ') : ''));
+    }
   }
-  // the site's static pages in this language (as tools/build-site.mjs writes them; images from assets/proof)
+  // the site's static pages in these languages (as tools/build-site.mjs writes them; images from assets/proof), one page per width
   const site = await import('../tools/site-pages.mjs');
-  const pages = site.staticPaths().filter(([l]) => l === LANG);
-  check(pages.length >= 4, `${LANG}: the site has its pages in ${LANG}: ${pages.map(([, , u]) => u).join(' ')}`);
+  const pages = site.staticPaths().filter(([l]) => LANGS.includes(l));
+  check(LANGS.every((l) => pages.filter(([x]) => x === l).length >= 3), `the site has its pages in ${LANGS.join(', ')}: ${pages.length}`);
   for (const dev of ['desktop', 'mobile']) {
-    const ctx = await browser.newContext(dev === 'mobile' ? { ...K.devices['Pixel 5'], viewport: { width: 360, height: 740 } } : { viewport: { width: 1280, height: 900 } });
+    const ctx = await browser.newContext(vp(dev));
     await ctx.route((u) => u.hostname === 'site.test', (r) => {
       const path = new URL(r.request().url()).pathname, hit = pages.find(([, , u]) => u === path);
-      if (hit) return r.fulfill({ contentType: 'text/html; charset=utf-8', body: site.staticPage(site.strings(LANG), hit[1], {}) });
+      if (hit) return r.fulfill({ contentType: 'text/html; charset=utf-8', body: site.staticPage(site.strings(hit[0]), hit[1], {}) });
       const f = path.startsWith('/proof/') ? join(root, site.PROOF_DIR, path.slice(7)) : path.startsWith('/icons/') ? join(root, path.slice(1)) : null;
       return f && existsSync(f) ? r.fulfill({ body: readFileSync(f) }) : r.fulfill({ status: 404, body: '' });
     });
     await ctx.route((u) => u.hostname !== 'site.test', (r) => r.abort());
-    const p = await ctx.newPage(), dir = join(K.shots, LANG); mkdirSync(dir, { recursive: true });
-    const bad = [];
-    for (const [, pg, u] of pages) {
+    const p = await ctx.newPage(), bad = [];
+    for (const [lang, pg, u] of pages) {
       await p.goto('http://site.test' + u); await p.evaluate(() => document.fonts.ready);
       await p.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }); })));
       for (const x of await p.evaluate(layoutScan, {})) bad.push(`${u}: ${x}`);
-      await p.screenshot({ path: join(dir, `${dev}-site-${pg}.png`), fullPage: true });
+      if (process.env.PCV_I18N_SHOTS) { const dir = join(K.shots, lang); mkdirSync(dir, { recursive: true }); await p.screenshot({ path: join(dir, `${dev}-site-${pg}.png`), fullPage: true }); }
     }
-    check(!bad.length, `${LANG} ${dev}: the site's ${pages.length} pages in ${LANG}: every text fits, nothing overlaps, no sideways scroll` + (bad.length ? ` — ${bad.length}: ` + bad.slice(0, 20).join(' ‖ ') : ''));
+    check(!bad.length, `${dev}: the site's ${pages.length} pages in ${LANGS.join(', ')}: every text fits, nothing overlaps, no sideways scroll` + (bad.length ? ` — ${bad.length}: ` + bad.slice(0, 20).join(' ‖ ') : ''));
     await ctx.close();
   }
 });
@@ -3602,7 +3703,7 @@ const validatedEnough = (n, fail) => {
 // ones first and to balance --shard).
 const EST = { 'ui': 192, 'docx-read': 160, 'markdown': 105, 'docx-1': 80, 'pdf-extract': 75, 'share': 69, 'docx-3': 66, 'import-misc': 62, 'storage': 60,
   'layouts': 50, 'docx-4': 48, 'samples': 47, 'docx-2': 39, 'pdf-text': 39, 'tel': 37, 'a11y': 29, 'samples-ui': 30,
-  'phones': 13, 'layout-link': 15, 'i18n': 60, 'i18n-ja': 62, 'i18n-de': 58, 'i18n-ko': 56, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
+  'phones': 13, 'layout-link': 15, 'i18n': 60, 'i18n-ja-de-ko': 100, 'i18n-latin': 130, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
 const TASK_EST = { parity: 240, site: 90, unit: 16, catalogs: 4 }; // (round 3, local pool: parity 179 s, site 69 s; ×1.33 for the runner)
 // A --jobs task running longer than this is stopped and fails: 3× the longest seen on the CI runner (ui, 339 s).
 const TASK_TIMEOUT = +process.env.E2E_TASK_TIMEOUT || 3 * 340;
