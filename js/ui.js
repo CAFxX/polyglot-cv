@@ -92,9 +92,13 @@
     const real = [...new Set(Object.keys(messages).concat(LISTED))].sort((a, b) => (a === SOURCE ? -1 : b === SOURCE ? 1 : a.localeCompare(b)));
     return withPseudo ? real.concat(Object.keys(PSEUDO)) : real;
   }
+  /** The interface for a script the app has no catalog for (owner's ruling): Traditional Chinese browsers (zh-TW, zh-HK,
+   *  zh-MO, zh-Hant…) get the Simplified Chinese interface until a Traditional catalog exists; then delete the entry.
+   *  Only the interface's language (match): stored text in a CV's language never takes it (catalogIn: same script only). */
+  const SCRIPT_FALLBACK = { 'zh-Hant': 'zh' };
   /** The supported tag for `tag` (a catalog's language, or a pseudo-locale), or null: exact, then the same language and
-   *  script (de-AT → de, zh-CN → zh, which is Simplified; zh-TW, Traditional, matches no catalog). */
-  function match(tag, withPseudo) {
+   *  script (de-AT → de, zh-CN → zh, which is Simplified), then SCRIPT_FALLBACK (zh-TW → zh-Hant → zh) unless sameScript. */
+  function match(tag, withPseudo, sameScript) {
     if (!tag) return null;
     let canon;
     try { canon = Intl.getCanonicalLocales(String(tag).trim())[0]; } catch (e) { return null; }
@@ -105,8 +109,10 @@
     if (exact) return exact;
     const max = (t) => { try { const m = new Intl.Locale(t).maximize(); return m.language + '-' + m.script; } catch (e) { return baseOf(t); } };
     const ls = max(canon);
-    // (never across scripts: a Traditional Chinese browser, zh-TW → zh-Hant, is not given the Simplified catalog zh)
-    return list.find((l) => max(l) === ls) || null;
+    const same = list.find((l) => max(l) === ls);
+    if (same || sameScript) return same || null;
+    const fb = SCRIPT_FALLBACK[ls];
+    return fb && list.includes(fb) ? fb : null;
   }
   function resolve() {
     const q = params().get('ui-lang');
@@ -322,7 +328,7 @@
   /** The catalog for stored text in a CV's language `c` (canonical), as tIn picks it. */
   function catalogIn(c) {
     if (messages[c]) return c;
-    const m = match(c, false); // (same language and script: de-AT → de, zh-CN → zh)
+    const m = match(c, false, true); // (same language and script only: de-AT → de, zh-CN → zh; zh-TW → none)
     if (m) return m;
     if (OTHER_SCRIPT && available(false).includes(baseOf(c))) return OTHER_SCRIPT; // (zh-TW: the language's catalog is in another script)
     return isPseudo(current()) ? SOURCE : current();

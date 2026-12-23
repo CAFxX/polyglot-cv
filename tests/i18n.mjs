@@ -428,7 +428,10 @@ function lintSource(src, file) {
     }
     const n = y.number(1234.5);
     check(y.lang === 'ar' && !eastern.length && n.replace(/[\u2068\u2069]/g, '') === '1,234.5' && /^ar-u-nu-latn$/.test(y.intl), `ar: Western digits in every message and in ui.number (${n}; Intl ${y.intl})` + (eastern.length ? ': ' + eastern.slice(0, 8).join(', ') : ''));
-    check(y.match('zh-CN') === 'zh' && y.match('zh-Hans-SG') === 'zh' && y.match('zh-TW') === null && y.match('zh-HK') === null && y.match('ar-EG') === 'ar' && y.match('pt-PT') === 'pt', 'a browser language matches a catalog of the same language and script: zh-CN → zh (Simplified); zh-TW and zh-HK (Traditional) → none');
+    check(y.match('zh-CN') === 'zh' && y.match('zh-Hans-SG') === 'zh' && ['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant', 'zh-Hant-TW'].every((l) => y.match(l) === 'zh' && y.match(l, false, true) === null) && y.match('ar-EG') === 'ar' && y.match('pt-PT') === 'pt',
+      'a browser language matches a catalog of the same language and script (zh-CN → zh, Simplified); Traditional Chinese (zh-TW, zh-HK, zh-MO, zh-Hant) gets the Simplified interface by the script fallback, which stored text never takes');
+    { const b = load([], { languages: ['zh-TW', 'en'] }).PCV.ui, h = load([], { languages: ['zh-HK'] }).PCV.ui;
+      check(b.lang === 'zh' && b.source === 'browser' && h.lang === 'zh', `a zh-TW or zh-HK browser gets the Simplified Chinese interface (${b.lang}, ${h.lang})`); }
     check(y.tagOf('zh') === 'zh-Hans' && y.tagOf('ar') === 'ar' && y.tagOf('de') === 'de', 'the page’s language tag: zh-Hans for the Simplified Chinese catalog (zh), the catalog’s name otherwise');
   }
   // the code, the zoomed preview and the Export panel's extensions (css/app.css): code reads left to right line by

@@ -1090,8 +1090,8 @@
     const tags = Object.keys(entries);
     let want = null;
     for (const l of navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]) {
-      // (the same language in the same script, as the interface's own choice: a Traditional Chinese browser is not
-      // offered the Simplified pages)
+      // (as the interface's own choice, ui.match: the same language and script, or its SCRIPT_FALLBACK — a Traditional
+      // Chinese browser is offered the Simplified pages)
       const m = ui.match(l, false);
       want = tags.find((e) => e.toLowerCase() === String(l).toLowerCase()) || (m && tags.find((e) => !ui.isPseudo(e) && e.toLowerCase() === m.toLowerCase())) || null;
       if (want) break;
