@@ -451,7 +451,10 @@ p,small,li,dd,.hint{text-wrap:pretty}
 html:lang(ar) body{line-height:1.6}
 html:lang(ar) :is(.field small,.field-note,.pkg-detail,.embed-text span,.parts>small.used-by,.cefr>label){line-height:1.55}
 html:lang(ar) #welcome .steps{line-height:1.7}
-/* a layout's name and a value put into a message: a CJK word in it is never split at a line's end (“履 / 歴書”) */
+/* a CJK word is never split at a line's end (“履 / 歴書”, “職務経 / 歴書”): in an interface not written in Japanese or
+   Chinese everywhere (keep-all leaves Latin and Arabic as they were; a word longer than its box still breaks), and in a
+   Japanese or Chinese one in a layout's name and a value put into a message */
+:where(:root:not(:lang(ja)):not(:lang(zh))){word-break:keep-all;overflow-wrap:break-word}
 .layout-name,bdi[data-param]{word-break:keep-all;overflow-wrap:break-word}
 :lang(ko){--ui:"PCV Sans","Source Sans 3","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",-apple-system,"Segoe UI",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 :is(:lang(de),:lang(fr),:lang(es),:lang(it),:lang(pt),:lang(nl)){overflow-wrap:anywhere;hyphenate-limit-chars:10 5 5}

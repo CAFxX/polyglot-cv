@@ -663,7 +663,8 @@
         h('ul', { class: 'pkgs' }, row(pkg('zip')))),
       h('section', { class: 'export-data' },
         h('h3', { class: 'export-group' }, h('button', { type: 'button', class: 'export-more', id: 'export-data-btn', 'data-key': 'data', 'aria-expanded': String(dataOpen), 'aria-controls': 'export-data',
-          onclick: () => { dataOpen = !dataOpen; renderExport(); } }, h('span', { class: 'caret', 'aria-hidden': 'true' }), t('export.dataFiles'), h('span', { class: 'export-count' }, ((c) => (/^[\u3000-\u303f\uff00-\uffef]/.test(c) ? c : ' ' + c))(t('export.count', { count: data.length }))))),
+          onclick: () => { dataOpen = !dataOpen; renderExport(); } }, h('span', { class: 'caret', 'aria-hidden': 'true' }), ...((c) => (/^[\u3000-\u303f\uff00-\uffef]/.test(c) // (a full-width count joins the words: no flex gap before its own bracket)
+            ? [h('span', null, t('export.dataFiles'), h('span', { class: 'export-count' }, c))] : [t('export.dataFiles'), h('span', { class: 'export-count' }, ' ' + c)]))(t('export.count', { count: data.length })))),
         h('ul', { class: 'pkgs', id: 'export-data', hidden: !dataOpen }, data.map(row))));
     const back = keep && panel.querySelector(`[data-key="${keep}"]`);
     if (back) back.focus();

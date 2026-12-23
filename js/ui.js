@@ -315,9 +315,10 @@
    *  it), not English; never a pseudo-locale (unless pseudoOk: text shown, not stored; English then), and without
    *  bidirectional control characters (stored text). */
   /** The language of stored text for a CV in a script the app has no catalog for, whose language has one in another
-   *  script (zh-TW, zh-HK, zh-Hant: Traditional Chinese; the catalog zh is Simplified): never the other script. English,
-   *  as the interface of such a browser falls back to; null would give the interface's language instead. */
-  const OTHER_SCRIPT = SOURCE;
+   *  script (zh-TW, zh-HK, zh-Hant: Traditional Chinese; the catalog zh is Simplified): null = the interface's language,
+   *  as for any language without a catalog (AGENTS.md: never English the person may not read); a tag (e.g. SOURCE) would
+   *  give that language instead. Never the other script's catalog by way of the base language. */
+  const OTHER_SCRIPT = null;
   /** The catalog for stored text in a CV's language `c` (canonical), as tIn picks it. */
   function catalogIn(c) {
     if (messages[c]) return c;

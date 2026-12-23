@@ -360,14 +360,19 @@ function lintSource(src, file) {
     x.setLang('en');
     check(x.t('r.b', q) === 'Layout: Lebenslauf (ألمانيا); format: Europass CV (XML)' && x.plain('\u2067a\u2069\u2068b\u2069') === 'ab', 'en: a label is its text, without isolates; plain() drops both kinds of isolate');
   }
-  // stored text in a CV's language (tIn): the catalog of the same language and script, never another script's: a
-  // Traditional Chinese CV (zh-TW, zh-HK, zh-Hant) gets English (OTHER_SCRIPT in js/ui.js), whatever the interface's
+  // stored text in a CV's language (tIn): the catalog of the same language and script, never another script's by way of
+  // the base language; a Traditional Chinese CV (zh-TW, zh-HK, zh-Hant), which has no catalog, gets the interface's
+  // language, as any language without one (AGENTS.md; OTHER_SCRIPT in js/ui.js): Simplified with a zh interface,
+  // Japanese with ja, Arabic with ar, English with en
   {
-    const y = load([]).PCV.ui, master = (l) => y.tIn(l, 'cv.master');
-    y.setLang('zh');
-    const got = ['zh-TW', 'zh-HK', 'zh-Hant', 'zh-CN', 'zh', 'de-AT', 'he'].map(master);
-    check(got.slice(0, 3).every((v) => v === y.en('cv.master')) && got[3] === y.messages.zh['cv.master'].msg && got[4] === got[3] && got[5] === y.messages.de['cv.master'].msg && got[6] === got[3],
-      `tIn: a Traditional Chinese CV gets English stored text, not Simplified; zh-CN → zh, de-AT → de, a language without a catalog → the interface's: ${got.join(' | ')}`);
+    const y = load([]).PCV.ui, master = (l) => y.tIn(l, 'cv.master'), msg = (l) => y.messages[l]['cv.master'].msg, bad = [];
+    for (const ui of ['zh', 'ja', 'ar', 'en']) {
+      y.setLang(ui);
+      for (const cv of ['zh-TW', 'zh-HK', 'zh-Hant']) if (master(cv) !== msg(ui)) bad.push(`${cv} with ${ui}: ${master(cv)}`);
+    }
+    y.setLang('ja');
+    if (master('zh-CN') !== msg('zh') || master('de-AT') !== msg('de') || master('he') !== msg('ja')) bad.push(`zh-CN ${master('zh-CN')}, de-AT ${master('de-AT')}, he ${master('he')}`);
+    check(!bad.length, 'tIn: a Traditional Chinese CV gets the interface\'s language (zh, ja, ar, en), not the base language\'s catalog by script; zh-CN → zh, de-AT → de, a language without a catalog → the interface\'s' + (bad.length ? ': ' + bad.join(' | ') : ''));
   }
   // left to right: byte for byte as before, no isolates (English, the pseudo-locale en-XA, every left-to-right catalog)
   const leaks = [];
@@ -392,20 +397,22 @@ function lintSource(src, file) {
   // (an isolate) is neutral here. Two shapes: a Latin term that starts with digits (“10-point (CPS)” → “10-(CPS) point”);
   // Latin letters, a separator, then digits that belong to the right-to-left words after them (“{kb} KB · 5 ملفات”: the 5
   // joins the Latin run). Such data goes into the message as a value (PCV.ui.label, a parameter), so it is isolated.
-  const scrambled = [];
+  const scrambled = [], truncated = []; // (truncated: more than 256 plural/select combinations, the rest not read)
   const variants = (ns) => ns.reduce((acc, n) => {
-    const opts = typeof n === 'string' ? [n] : n.pound ? ['2'] : n.options ? Object.values(n.options).flatMap(variants) : ['\u2068v\u2069'];
+    const opts = typeof n === 'string' ? [n] : n.pound ? ['\u2068v\u2069'] : n.options ? Object.values(n.options).flatMap(variants) : ['\u2068v\u2069'];
     return acc.flatMap((a) => opts.map((o) => a + o)).slice(0, 256);
   }, ['']);
   for (const [lang, cat] of Object.entries(load([]).PCV.ui.messages)) {
     if (x.dirOf(lang) !== 'rtl') continue;
     for (const [kk, e] of Object.entries(cat)) {
-      let vs; try { vs = variants(x.parse(typeof e === 'string' ? e : e.msg)); } catch (err) { continue; }
+      let vs; try { vs = variants(x.parse(typeof e === 'string' ? e : e.msg)); } catch (err) { scrambled.push(`${lang} ${kk}: does not parse`); continue; }
+      if (vs.length >= 256) truncated.push(`${lang} ${kk}`);
       const lit = vs.map((v) => v.replace(/\u2068[^\u2069]*\u2069/g, '\u2068\u2069'));
       const hit = lit.find((v) => /(?:^|[^\p{L}\p{N}])\d[\d.,]*[-\u2010\u2011\u2013]\p{Script=Latin}/u.test(v) || /\p{Script=Latin}[^\p{L}\p{N}\u2068\u2069]*[·•|،,;؛][^\p{L}\p{N}\u2068\u2069]*\d/u.test(v));
       if (hit) scrambled.push(`${lang} ${kk}: ${hit.slice(0, 50)}`);
     }
   }
+  check(!truncated.length, 'every combination of an rtl message\'s plural and select options is read (at most 256)' + (truncated.length ? ': ' + truncated.join(', ') : ''));
   check(!scrambled.length, 'right-to-left catalogs write no Latin text the bidi algorithm reorders (a term led by digits; Latin, a separator, then digits): data goes in as a value' + (scrambled.length ? ': ' + scrambled.slice(0, 10).join(' ‖ ') : ''));
   check(!ctl.length, 'no catalog message carries bidi control characters (LRM, RLM, embeddings, isolates)' + (ctl.length ? ': ' + ctl.slice(0, 10).join(', ') : ''));
   check(!arrows.length, 'right-to-left catalogs write a step arrow as ← (→ points backwards in right-to-left text)' + (arrows.length ? ': ' + arrows.slice(0, 10).join(', ') : ''));

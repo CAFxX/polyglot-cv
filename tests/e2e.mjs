@@ -3669,7 +3669,9 @@ for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
         await p.evaluate((k) => [...document.querySelectorAll('[role=menuitem]')].filter((x) => x.offsetParent)[k].click(), pick);
         await p.waitForSelector('dialog[open]'); await over(what + ' dialog');
         if (what === 'Source') {
-          await p.fill('#json-edit', '[1, 2]'); await p.waitForTimeout(400); await over('Source dialog: not applied');
+          // not applied: Apply pressed on JSON that is not an object (source.notObject, the same words the live check shows)
+          await p.fill('#json-edit', '[1, 2]'); await p.click('#json-dialog button[value="apply"]');
+          await p.waitForFunction(() => document.querySelector('#json-status').classList.contains('bad'), null, { timeout: 5000 }); await over('Source dialog: not applied');
           // refused: a resume that would remove the open CV, and its confirm() answered No (Playwright dismisses it)
           await p.fill('#json-edit', JSON.stringify({ basics: { name: 'Other' } })); await p.click('#json-dialog button[value="apply"]');
           await p.waitForFunction(() => document.querySelector('#json-status').textContent === window.PCV.ui.plain(window.PCV.ui.t('source.kept')), null, { timeout: 5000 });

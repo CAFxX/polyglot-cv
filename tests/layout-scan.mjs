@@ -46,6 +46,9 @@ export function layoutScan(opts = {}) {
     // innermost first) and its brackets taken out: a value put into a message without an isolate
     const leftover = (t) => { let r = t, was; do { was = r; r = r.replace(/\u2068[^\u2068\u2069]*\u2069/g, ''); } while (r !== was); r = r.replace(/\u202e[^\u202c]*\u202c/g, '').replace(/[⟦⟧\s]/g, ''); return /[\p{L}\p{N}]/u.test(r) ? r : ''; }; // (a sign alone, “+ Add”, is not a value)
     const dirOf = (el) => (el ? getComputedStyle(el).direction : 'rtl');
+    // the person's own text put into a message as a value (a CV's title, a name): it may start with Latin and hold Arabic
+    let mineSet = null;
+    const personal = () => mineSet || (mineSet = (() => { const d = window.PCV && window.PCV.app && window.PCV.app.doc, o = new Set(); try { if (d) { if (d.basics && d.basics.name) o.add(String(d.basics.name).trim()); ((d.meta && d.meta.polyglotcv && d.meta.polyglotcv.cvs) || []).forEach((c) => c && c.title && o.add(String(c.title).trim())); } } catch (e) { /* none */ } return o; })());
     const ui = /^(ar|fa|he|ur|ckb|ps|sd|ug|yi|dv)\b/.test(document.documentElement.lang) || /-XB$/.test(document.documentElement.lang);
     const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n; (n = tw.nextNode());) {
@@ -95,7 +98,7 @@ export function layoutScan(opts = {}) {
       // (translate="no") may go either way.
       if (ui && own === 'ltr' && up === 'rtl' && (el.localName === 'bdi' || el.getAttribute('dir') === 'auto' || s.unicodeBidi === 'plaintext') && !el.closest('[translate="no"], input, textarea, select, option, pre, code, [dir="ltr"]')) {
         const mine = [...el.childNodes].filter((c) => c.nodeType === 3).map((c) => c.nodeValue).join('');
-        if (RTLCHAR.test(mine) && !mine.includes(RLO)) out.add(`rtl: the interface's words laid out left to right in a value or block that takes its first letter's direction (PCV.ui.label for a translated value; no dir="auto" on a message): ${name(el)}`);
+        if (RTLCHAR.test(mine) && !mine.includes(RLO) && !(el.localName === 'bdi' && personal().has(el.textContent.trim()))) out.add(`rtl: the interface's words laid out left to right in a value or block that takes its first letter's direction (PCV.ui.label for a translated value; no dir="auto" on a message): ${name(el)}`);
       }
       // an inline element in another direction than its line: its logical margin lands on the other side (".pdfPDF")
       if (/^inline/.test(s.display) && own !== up && Math.abs(parseFloat(s.marginLeft) - parseFloat(s.marginRight)) > 0.5) out.add(`rtl: an inline element in another direction than its line has its margin on the wrong side (glued to its neighbour): ${name(el)}`);
