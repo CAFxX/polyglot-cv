@@ -48,7 +48,7 @@ const disc = [];
   d(!!sm, 'robots.txt names the sitemap: ' + (sm && sm[1]));
   const xml = await get('/sitemap.xml');
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  d(/^<\?xml version="1\.0" encoding="UTF-8"\?>\s*<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/.test(xml) && xml.trim().endsWith('</urlset>') && locs.length >= 6 && new Set(locs).size === locs.length, `sitemap.xml is a sitemaps.org urlset with ${locs.length} distinct URLs`);
+  d(/^<\?xml version="1\.0" encoding="UTF-8"\?>\s*<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9"(?: xmlns:xhtml="http:\/\/www\.w3\.org\/1999\/xhtml")?>/.test(xml) && xml.trim().endsWith('</urlset>') && locs.length >= 6 && new Set(locs).size === locs.length, `sitemap.xml is a sitemaps.org urlset with ${locs.length} distinct URLs`);
   const bad = locs.filter((l) => { try { const u = new URL(l); return u.protocol !== 'https:' || (sm && u.origin !== new URL(sm[1]).origin) || (u.pathname !== '/' && !existsSync(join(dir, u.pathname))); } catch (e) { return true; } });
   d(bad.length === 0 && locs.some((l) => l.endsWith('/llms.txt')) && locs.some((l) => l.endsWith('/AGENTS.md')), 'every sitemap URL is https, on the site origin, and a file that exists' + (bad.length ? ': ' + bad.join(' ') : ''));
   // Markdown for agents: every HTML page of the sitemap has its .md (served at the page's URL for Accept: text/markdown
