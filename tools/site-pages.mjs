@@ -63,8 +63,12 @@ export function strings(lang = DEFAULT_LANG) {
     return Object.assign({}, en, { lang, locale: lang.replace('-', '_'), dir: ui.dirOf(lang), pages: {}, nav: en.nav,
       title: ps(en.title), description: ps(en.description), headline: ps(en.headline), ogImageAlt: ps(en.ogImageAlt) });
   }
-  return JSON.parse(readFileSync(join(root, 'site-strings', lang + '.json'), 'utf8'));
+  if (!stringsCache.has(lang)) stringsCache.set(lang, deepFreeze(JSON.parse(readFileSync(join(root, 'site-strings', lang + '.json'), 'utf8'))));
+  return stringsCache.get(lang);
 }
+/** (read once per process: the site's build asks for a language's catalog thousands of times; frozen, as it is shared) */
+const stringsCache = new Map();
+const deepFreeze = (o) => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); Object.values(o).forEach(deepFreeze); } return o; };
 /** The path of a page in a language: `/` and `/privacy/` for English, `/de/privacy/` for German; the app's entry page in
  *  another language is `/<lang>/app/` (`/de/` stays free for a German home page). */
 export const pagePath = (lang, page) => (page === 'app' && lang !== DEFAULT_LANG ? `/${lang}/app/` : (lang === DEFAULT_LANG ? '' : '/' + lang) + PAGES[page]);

@@ -331,7 +331,7 @@
     'field.hint.list': { msg: "Sepáralos con comas." },
     'field.hint.bullets': { msg: "Un logro por línea; Enter añade el siguiente." },
     'field.hint.include': { msg: "Se imprime en este CV solo mientras esté activado; desactivado de forma predeterminada. Los datos se quedan en tu CV principal de todos modos." },
-    'field.placeholder.phone': { msg: "+44 20 7946 0000" },
+    'field.placeholder.phone': { msg: "+34 91 000 00 00" },
     'field.placeholder.email': { msg: "nombre@example.com" },
     'field.placeholder.web': { msg: "https://example.com" },
     'field.basics.name.label': { msg: "Nombre, tal como lo escribes" },
