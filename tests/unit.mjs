@@ -68,7 +68,7 @@ test('migration keeps everything', async () => {
     else assert(cvOut.includes(j), 'CV keeps ' + s);
     assert(JSON.stringify(doc).includes(j), 'doc keeps ' + s);
   }
-  eq(cvs[0].title, '履歴書 (Japan) (ja-JP)', 'default title');
+  eq(cvs[0].title, '履歴書（日本）（ja-JP）', 'default title (in the CV’s language: js/i18n/ui-ja.js)');
   // every export validates
   const r = await PCV.validate('jsonresume', PCV.formats.jsonresume.export(C.materialize(doc, cvs[0].id)));
   assert(r.ok, 'CV export validates: ' + (r.errors || []).join('; '));
@@ -128,7 +128,7 @@ test('materialize strips private data', () => {
   doc.meta.polyglotcv.i18n = { en: { 'basics.summary': 'Backend developer' } };
   const id = C.createCV(doc, { layout: 'kr-standard', locale: 'ko-KR', applyingTo: 'Acme' });
   const cv = doc.meta.polyglotcv.cvs.find((c) => c.id === id);
-  eq(cv.title, 'Acme · 이력서 (Korea, standard)');
+  eq(cv.title, 'Acme · 이력서 (한국, 표준)', 'the default title is in the CV’s language (js/i18n/ui-ko.js)');
   eq(Object.keys(cv), ['id', 'title', 'applyingTo', 'createdFrom', 'settings', 'primaryName', 'nameSplit', 'include', 'show', 'order', 'overrides', 'application', 'reviewed']);
   eq(cv.include.disability, false, 'sensitive data off by default');
   const hiddenWork = doc.work[1];
@@ -148,7 +148,7 @@ test('materialize strips private data', () => {
   eq(doc.work.length, 2, 'master untouched');
   // ◇ fields the CV's layout doesn't print are left out: a default-layout CV has no Korean-form data
   const d2 = C.createCV(doc, { layout: 'default', locale: 'ko-KR', applyingTo: '' });
-  eq(doc.meta.polyglotcv.cvs.find((c) => c.id === d2).title, 'Default (ko-KR)'.replace('Default', PCV.layouts.default.label));
+  eq(doc.meta.polyglotcv.cvs.find((c) => c.id === d2).title, '기본 (ko-KR)', 'in the CV’s language');
   doc.meta.polyglotcv.cvs.find((c) => c.id === d2).include.disability = true;
   const o2 = C.materialize(doc, d2);
   assert(!JSON.stringify(o2).includes('DISTYPE') && !(o2.education || []).some((e) => 'level' in e), 'unused ◇ data left out');

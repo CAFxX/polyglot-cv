@@ -2159,7 +2159,9 @@ G('ui', async () => {
     const n0 = (await cvsNow()).list.length, title = await editing();
     await menuItem('#switcher-menu', 'Duplicate');
     const a = await cvsNow();
-    check(a.list.length === n0 + 1 && await editing() === title + ' (copy)', 'Duplicate makes a copy and switches to it: ' + await editing());
+    // (the copy's title is written in the CV's language: “(copy)”, “（コピー）” …)
+    const copied = 'Editing: ' + await page.evaluate((t) => { const d = window.PCV.app.doc, c = d.meta.polyglotcv.cvs.find((x) => x.title === t); return c ? window.PCV.ui.tIn(c.settings.locale, 'cv.copyTitle', { title: t }) : ''; }, title.replace(/^Editing: /, ''));
+    check(a.list.length === n0 + 1 && await editing() === copied && copied.startsWith(title) && copied !== title, 'Duplicate makes a copy, titled in the CV’s language, and switches to it: ' + await editing());
     await page.click('#switcher-btn'); await menuItem('#switcher-menu', 'Rename…');
     await page.fill('#rename-cv-title', 'Gamma KK · 履歴書');
     await page.click('#rename-cv button[value=ok]');
@@ -2807,7 +2809,7 @@ G('storage', async () => {
         if (kept) { // (file:// sessionStorage is itself now and then lost on reload: then there is nothing to check)
           await p2.fill('#f-basics-name', 'Second Empty'); await hide(p2);
           const second = await p2.evaluate(() => [!!document.querySelector('#storage-blank'), document.querySelector('#saved').textContent, localStorage.getItem('polyglotcv:v2')]);
-          check(first === 1 && second[0] && /not kept/.test(second[1]) && second[2] === null, 'a second empty load in a row still shows the notice and saves nothing: ' + JSON.stringify(second));
+          check(first === 1 && second[0] && /will be lost/.test(second[1]) && second[2] === null, 'a second empty load in a row still shows the notice and saves nothing: ' + JSON.stringify(second));
         } else console.log('  (sessionStorage lost on this reload: second-load check skipped)');
         await c2.close();
       }
