@@ -145,7 +145,7 @@ jobs:
           PCV_PAGE: ${{ github.workspace }}/dist/polyglot-cv.html
           E2E_JOBS: 3
         run: |
-          echo "$(nproc) CPUs, $(free -g | awk '/Mem:/{print $2}') GB"
+          echo "$(nproc) CPUs ($(lscpu | sed -n 's/^Model name: *//p')), $(free -g | awk '/Mem:/{print $2}') GB"
           echo "fonts: sans-serif → $(fc-match sans-serif), system-ui → $(fc-match system-ui), :lang=ja → $(fc-match :lang=ja), :lang=zh-cn → $(fc-match :lang=zh-cn), :lang=ar → $(fc-match :lang=ar), $(fc-list | wc -l) files; $(fc-match -v sans-serif | grep -E 'hintstyle|rgba' | tr -s '\t ' ' ' | tr '\n' ' ')"
           # the layout scans of Chinese and Arabic measure real glyphs, not boxes: the faces their metrics were tuned for
           # cover these languages (tests/validators/runner-fonts.conf); a runner image without them fails here
