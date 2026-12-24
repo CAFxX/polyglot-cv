@@ -2,7 +2,7 @@
  * layouts' words). Classic script, no dependencies; loaded before every other module of the app, then its catalogs
  * (js/i18n/ui-<lang>.js, each `PCV.ui.messages[lang] = { key: { msg, note? } }`; English is the source of truth).
  *
- *   PCV.ui.t(key, params)      the message in the UI language (fallback: the language's base, then English); never
+ *   PCV.ui.t(key, params)      the message in the UI language (fallback: the language's base in the same script, zh-Hant → zh, then English); never
  *                              throws; a key no catalog has comes back as the key itself (marked ⚠ in pseudo/dev).
  *   PCV.ui.lang / dir          the UI language (BCP 47) and its direction; PCV.ui.setLang(tag, { store }) applies one
  *                              without reloading (html lang/dir, the static page text, then every onChange listener).
