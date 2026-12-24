@@ -524,7 +524,7 @@
     'field.education.level.opt.bachelor': { msg: "學士（대학교）" },
     'field.education.level.opt.master': { msg: "碩士（대학원 석사）" },
     'field.education.level.opt.doctorate': { msg: "博士（대학원 박사）" },
-    'field.education.level.opt.nonFormal': { msg: "職業訓練（직업훈련 및 기타 교육）" },
+    'field.education.level.opt.nonFormal': { msg: "訓練（직업훈련 및 기타 교육）" },
     'field.education.studyType.label': { msg: "學位／資格——選填" },
     'field.education.studyType.placeholder': { msg: "例：理學士、學徒制" },
     'field.education.area.label': { msg: "主修領域" },

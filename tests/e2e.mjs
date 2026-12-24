@@ -3802,8 +3802,8 @@ const validatedEnough = (n, fail) => {
 // ones first and to balance --shard).
 const EST = { 'ui': 192, 'docx-read': 160, 'markdown': 105, 'docx-1': 80, 'pdf-extract': 75, 'share': 69, 'docx-3': 66, 'import-misc': 62, 'storage': 60,
   'layouts': 50, 'docx-4': 48, 'samples': 47, 'docx-2': 39, 'pdf-text': 39, 'tel': 37, 'a11y': 29, 'samples-ui': 30,
-  'phones': 13, 'layout-link': 15, 'i18n': 60, 'i18n-ja-de-ko': 80, 'i18n-latin': 120, 'i18n-zh-ar': 57, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
-const TASK_EST = { parity: 275, site: 148, unit: 16, catalogs: 4 }; // (wave 3, local pool: parity 207 s, site 111 s, i18n-zh-ar 43 s; ×1.33 for the runner)
+  'phones': 13, 'layout-link': 15, 'i18n': 60, 'i18n-ja-de-ko': 80, 'i18n-latin': 120, 'i18n-zh-ar': 70, 'optical': 12, 'form-layout': 11, 'data-switch': 11, 'pwa': 7, 'lone': 5 }; // (docx-read and the groups that read with every extractor: estimated from a local run, ×1.5)
+const TASK_EST = { parity: 275, site: 152, unit: 16, catalogs: 4 }; // (wave 4, local: parity 183–207 s, site 114 s, i18n-zh-ar 52 s alone (zh, zh-Hant, ar); ×1.33 for the runner)
 // A --jobs task running longer than this is stopped and fails: 3× the longest seen on the CI runner (ui, 339 s).
 const TASK_TIMEOUT = +process.env.E2E_TASK_TIMEOUT || 3 * 340;
 // The groups whose behaviour depends on how the app is built (index.html + js/ + css/ files, or the single file with
