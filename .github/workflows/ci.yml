@@ -31,6 +31,9 @@ jobs:
       DOCX_CHECK: ${{ github.workspace }}/tests/validators/docx-check.sh
       DOCX_CHECK_HOME: ${{ github.workspace }}/.docx-check
       DESKTOP_FONTS_CACHE: ${{ github.workspace }}/.desktop-fonts
+      # the .deb files apt fetches (tests/validators/apt-install.sh), cached per runner image: the deploy job takes
+      # Chromium's from there too
+      APT_DEBS: /home/runner/apt-debs
     steps:
       # actions/checkout cannot fetch SHA-256 repositories (this one is), so check out with plain git.
       - name: Checkout (SHA-256 repository)
@@ -69,6 +72,16 @@ jobs:
             .docx-check
           key: validators-${{ runner.os }}-${{ hashFiles('tests/validators/verapdf-pom.xml', 'tests/validators/docx-check/*') }}
 
+      # the packages apt installs (about 150 MB), per runner image (whose package lists name the same versions until the
+      # next image); a package not in it, or since updated, is fetched from the mirror as before
+      - name: Runner image
+        id: image
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/apt-debs/*.deb
+          key: apt-debs-${{ steps.image.outputs.id }}
+
       # the desktop fonts' packages (about 90 MB; each checked against the archive's index when used: one the archive has since updated is fetched again)
       - uses: actions/cache@v4
         with:
@@ -83,17 +96,11 @@ jobs:
           npm ci
           L=$RUNNER_TEMP/install; mkdir -p "$L"; pids=()
           lane() { local n=$1; shift; ( set -e; t=$SECONDS; "$@"; echo "($n: $((SECONDS - t)) s)" ) >"$L/$n.log" 2>&1 & pids+=("$!:$n"); }
-          apt_install() { sudo apt-get install -y --no-install-recommends "$@" || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends "$@"; }; }
-          apt_tools() { # (from the image's package lists when they suffice, else updated first)
+          apt_tools() { # (from the image's package lists when they suffice, else updated first; the .debs from the cache)
             npx playwright install-deps --dry-run chromium >"$L/chromium-deps.txt" 2>&1 & dry=$!
-            apt_install libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui; echo "[$SECONDS s] tools installed"
-            # (it exits 1 when libraries are missing and lists them; 0 only when none is)
-            wait $dry && rc=0 || rc=$?; out="$L/chromium-deps.txt"
-            n=$(sed -n 's/^Missing system dependencies (\([0-9][0-9]*\)):$/\1/p' "$out")
-            pw=$(sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' "$out" | tr '\n' ' ')
-            if [ $rc = 0 ] && [ -z "$n" ]; then echo "Chromium's libraries are all installed:"; cat "$out"; return 0; fi
-            [ -n "$n" ] && [ "$(wc -w <<<"$pw")" = "$n" ] || { echo "playwright install-deps --dry-run (exit $rc) gave no list of $n packages:"; cat "$out"; return 1; }
-            echo "Chromium needs: $pw"; apt_install $pw; echo "[$SECONDS s] Chromium's libraries installed"
+            tests/validators/apt-install.sh libxml2-utils poppler-utils unzip pandoc libreoffice-writer-nogui; echo "[$SECONDS s] tools installed"
+            wait $dry && rc=0 || rc=$?
+            tests/validators/chromium-deps.sh "$L/chromium-deps.txt" $rc; echo "[$SECONDS s] Chromium's libraries installed"
           }
           # then a typical desktop's fonts, unpacked beside the runner's (not installed), for LibreOffice's renderings of the
           # Word documents without their fonts (NOFONTS_DESKTOP; after apt, as the configuration takes the system's rules)
@@ -136,7 +143,7 @@ jobs:
       - name: Tests (single-file build with every reference validator; source build parity and build-dependent groups; unit)
         env:
           PCV_PAGE: ${{ github.workspace }}/dist/polyglot-cv.html
-          E2E_JOBS: 3
+          E2E_JOBS: 4
         run: |
           echo "$(nproc) CPUs, $(free -g | awk '/Mem:/{print $2}') GB"
           echo "fonts: sans-serif → $(fc-match sans-serif), system-ui → $(fc-match system-ui), :lang=ja → $(fc-match :lang=ja), :lang=zh-cn → $(fc-match :lang=zh-cn), :lang=ar → $(fc-match :lang=ar), $(fc-list | wc -l) files; $(fc-match -v sans-serif | grep -E 'hintstyle|rgba' | tr -s '\t ' ' ' | tr '\n' ' ')"
@@ -198,10 +205,23 @@ jobs:
           node tools/build-agent-files.mjs
           node tools/build-single.mjs
           node tools/build-site.mjs polyglotcv.atarimae.dev
+      # Chromium's system packages from the test job's apt cache (same runner image): no apt-get update, and the Ubuntu
+      # mirror only for a package the cache lacks (a slow mirror once made this step take 16 minutes)
+      - name: Runner image
+        id: image
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/apt-debs/*.deb
+          key: apt-debs-${{ steps.image.outputs.id }}
       - name: Check the built site (same-origin fonts only, every layout and script)
+        env:
+          APT_DEBS: /home/runner/apt-debs
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install chromium & dl=$!
+          tests/validators/chromium-deps.sh
+          wait $dl
           node tests/site-check.mjs site
           node tests/negotiation.mjs site index.html
       - name: Deploy to Cloudflare
@@ -215,38 +235,45 @@ jobs:
         run: |
           set -e
           base=https://polyglotcv.atarimae.dev
-          check() { # path, expected content-type fragment
+          D=$(mktemp -d)
+          check() { # path, expected content-type fragment[, file for the body]
+            local f=${3:-$D/body$(tr / _ <<<"$1")} out
             for i in 1 2 3 4 5 6; do
-              out=$(curl -sS -o /tmp/body -w '%{http_code} %{content_type}' "$base$1") && case "$out" in "200 "*"$2"*) echo "ok   $1 ($out)"; return 0;; esac
+              out=$(curl -sS -o "$f" -w '%{http_code} %{content_type}' "$base$1") && case "$out" in "200 "*"$2"*) echo "ok   $1 ($out)"; return 0;; esac
               sleep 10
             done
             echo "FAIL $1 ($out)"; return 1
           }
-          check / text/html
-          grep -q 'Polyglot CV' /tmp/body
-          grep -q 'property="og:image"' /tmp/body
+          # (the checks run side by side, each one's output kept and printed in order; any failure fails the step)
+          pids=()
+          bg() { ( "$@" ) >"$D/log.${#pids[@]}" 2>&1 & pids+=("$!"); }
+          waitall() { local bad=0 n=0 p; for p in "${pids[@]}"; do wait "$p" || bad=1; cat "$D/log.$n"; n=$((n+1)); done; pids=(); return $bad; }
+          check / text/html "$D/home"
+          grep -q 'Polyglot CV' "$D/home"
+          grep -q 'property="og:image"' "$D/home"
           # Web Analytics exactly once per page (our snippet; a second, auto-injected one would count every visit twice),
           # never in the single-file download
           beacons() { grep -o 'cloudflareinsights' "$1" | wc -l; }
-          [ "$(beacons /tmp/body)" = 1 ] || { echo "FAIL / has $(beacons /tmp/body) Web Analytics references, want 1"; exit 1; }
+          [ "$(beacons "$D/home")" = 1 ] || { echo "FAIL / has $(beacons "$D/home") Web Analytics references, want 1"; exit 1; }
+          page() { local f="$D/page$(tr / _ <<<"$1")"; check "$1" text/html "$f" || return 1; [ "$(beacons "$f")" = 1 ] || { echo "FAIL $1 has $(beacons "$f") Web Analytics references, want 1"; return 1; }; }
           for p in /privacy/ /ats-friendly-resume/ /proof/ /ja/rirekisho/ /ja/shokumu-keirekisho/ /de/lebenslauf/ /ko/iryeokseo/ /us-federal-resume/ /europass-cv/ /ja/app/ /de/app/ /ko/app/ /ja/privacy/ /de/privacy/ /ko/privacy/ /ja/ats-friendly-resume/ /de/ats-friendly-resume/ /ko/ats-friendly-resume/ /ja/proof/ /de/proof/ /ko/proof/ /es/app/ /es/privacy/ /es/ats-friendly-resume/ /es/proof/ /fr/app/ /fr/privacy/ /fr/ats-friendly-resume/ /fr/proof/ /it/app/ /it/privacy/ /it/ats-friendly-resume/ /it/proof/ /nl/app/ /nl/privacy/ /nl/ats-friendly-resume/ /nl/proof/ /pt/app/ /pt/privacy/ /pt/ats-friendly-resume/ /pt/proof/ /zh/app/ /zh/privacy/ /zh/ats-friendly-resume/ /zh/proof/ /ar/app/ /ar/privacy/ /ar/ats-friendly-resume/ /ar/proof/; do
-            check $p text/html
-            [ "$(beacons /tmp/body)" = 1 ] || { echo "FAIL $p has $(beacons /tmp/body) Web Analytics references, want 1"; exit 1; }
+            bg page $p
           done
-          check /proof/default.webp image/webp
-          curl -sSfL -o /tmp/single "$base/polyglot-cv.html"
-          [ "$(beacons /tmp/single)" = 0 ] || { echo "FAIL the single-file download carries Web Analytics"; exit 1; }
+          bg check /proof/default.webp image/webp
+          single() { curl -sSfL -o "$D/single" "$base/polyglot-cv.html"; [ "$(beacons "$D/single")" = 0 ] || { echo "FAIL the single-file download carries Web Analytics"; return 1; }; }
+          bg single
+          waitall
           echo "ok   Web Analytics once on / and each static page, not in the download"
-          check /llms.txt text/markdown
-          check /index.md text/markdown
-          check /manifest.webmanifest application/manifest+json
-          for l in ja de ko es fr it nl pt zh ar; do check /$l/app/manifest.webmanifest application/manifest+json; check /$l/app/index.md text/markdown; done
-          check /sw.js javascript
-          check /.well-known/ard.json json
-          check /fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf font
-          curl -sSI "$base/fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf" | grep -i 'cache-control: public, max-age=31536000, immutable'
-          check /fonts/mirror/e/noto-sans-sc_0.4.4/400Regular/NotoSansSC_400Regular.ttf font
-          curl -sSI "$base/fonts/mirror/e/noto-sans-sc_0.4.4/400Regular/NotoSansSC_400Regular.ttf" | grep -i 'cache-control: public, max-age=31536000, immutable'
+          bg check /llms.txt text/markdown
+          bg check /index.md text/markdown
+          bg check /manifest.webmanifest application/manifest+json
+          for l in ja de ko es fr it nl pt zh ar; do bg check /$l/app/manifest.webmanifest application/manifest+json; bg check /$l/app/index.md text/markdown; done
+          bg check /sw.js javascript
+          bg check /.well-known/ard.json json
+          immutable() { check "$1" font && curl -sSI "$base$1" | grep -i 'cache-control: public, max-age=31536000, immutable'; }
+          bg immutable /fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf
+          bg immutable /fonts/mirror/e/noto-sans-sc_0.4.4/400Regular/NotoSansSC_400Regular.ttf
+          waitall
       # Markdown for agents: zone Transform Rules (tools/cf-rules.json; wrangler cannot deploy zone rules). Never blocks
       # the site deploy above: a failure here (e.g. a permission the token lacks) leaves the job green but shows an
       # error annotation and a line in the job summary. Rollback: run the workflow on main with zone_rules = remove,
