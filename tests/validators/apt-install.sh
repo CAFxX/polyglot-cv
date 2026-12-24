@@ -7,7 +7,8 @@
 set -euo pipefail
 opts=(-y --no-install-recommends)
 if [ -n "${APT_DEBS:-}" ]; then
-  mkdir -p "$APT_DEBS/partial"; sudo chown _apt "$APT_DEBS/partial" 2>/dev/null || true # (apt downloads as _apt)
-  opts+=(-o "Dir::Cache::Archives=$APT_DEBS" -o APT::Keep-Downloaded-Packages=true)
+  # (downloads as root: apt's _apt user may not enter the directory, e.g. under the runner's home)
+  mkdir -p "$APT_DEBS/partial"
+  opts+=(-o "Dir::Cache::Archives=$APT_DEBS" -o APT::Keep-Downloaded-Packages=true -o APT::Sandbox::User=root)
 fi
 sudo apt-get install "${opts[@]}" "$@" || { sudo apt-get update -q && sudo apt-get install "${opts[@]}" "$@"; }
