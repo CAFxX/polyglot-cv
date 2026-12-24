@@ -228,8 +228,16 @@ export async function verify(origin, c, { fetchImpl = fetch, tries = 12, wait = 
   let last;
   for (let i = 1; i <= tries; i++) {
     const fails = [];
-    try { for (const p of c.pages) fails.push(...await verifyPage(origin, p, mdOf(p), fetchImpl, log)); }
-    catch (e) { fails.push(e.message); }
+    // (a few pages at once; each page's lines and problems reported in the pages' order)
+    const results = new Array(c.pages.length), queue = c.pages.map((p, k) => k);
+    await Promise.all(Array.from({ length: Math.min(8, c.pages.length) }, async () => {
+      while (queue.length) {
+        const k = queue.shift(), lines = [];
+        let f; try { f = await verifyPage(origin, c.pages[k], mdOf(c.pages[k]), fetchImpl, (l) => lines.push(l)); } catch (e) { f = [e.message]; }
+        results[k] = { lines, fails: f };
+      }
+    }));
+    for (const r of results) { r.lines.forEach((l) => log(l)); fails.push(...r.fails); }
     if (!fails.length) return;
     last = fails;
     if (i < tries) { log(`not yet (${fails.length} problem(s), try ${i}/${tries}): ${fails[0]}`); await new Promise((r) => setTimeout(r, wait)); }

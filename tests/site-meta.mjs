@@ -38,7 +38,9 @@ const fileOf = (dir, p) => join(dir, p.endsWith('/') ? p + 'index.html' : p);
 /** Static checks of a built site → [[ok, message]] */
 export function checkPages(dir, { token = expectedToken() } = {}) {
   const out = [], d = (ok, msg) => out.push([!!ok, msg]);
-  const xml = readFileSync(join(dir, 'sitemap.xml'), 'utf8');
+  // (each file read once: the entry pages are each about as large as the single file, and many checks read them)
+  const texts = new Map(), readText = (f) => { if (!texts.has(f)) texts.set(f, readFileSync(f, 'utf8')); return texts.get(f); };
+  const xml = readText(join(dir, 'sitemap.xml'));
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   const origin = new URL(locs[0]).origin;
   const pages = locs.filter((l) => /(?:\/|\.html?)$/.test(new URL(l).pathname));
@@ -56,7 +58,7 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
   for (const loc of pages) {
     const path = new URL(loc).pathname, f = fileOf(dir, path), at = pageAt(path);
     if (!existsSync(f) || !at) { d(false, `${path}: no file, or not a page of site-strings/`); continue; }
-    const ls = strings(at.lang), html = readFileSync(f, 'utf8'), head = html.slice(0, html.indexOf('</head>'));
+    const ls = strings(at.lang), html = readText(f), head = html.slice(0, html.indexOf('</head>'));
     const miss = [];
     const want = (name, v, test = (x) => !!x && x.trim().length > 0) => { if (!test(v)) miss.push(`${name}=${JSON.stringify(v)}`); return v; };
     const title = want('title', attr(head, /<title>([^<]*)<\/title>/));
@@ -97,7 +99,7 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
   for (const lang of appLangs().filter((l) => l !== DEFAULT_LANG)) {
     const u = pagePath(lang, 'app'), ls = strings(lang), f = fileOf(dir, u), ui = uiFor(lang);
     if (!existsSync(f)) { d(false, `${u}: no entry page`); continue; }
-    const html = readFileSync(f, 'utf8'), head = html.slice(0, html.indexOf('</head>'));
+    const html = readText(f), head = html.slice(0, html.indexOf('</head>'));
     const tag = /^<!DOCTYPE html>\s*(<html [^>]*>)/.exec(html), at = (n) => tag && attr(tag[1], new RegExp(` ${n}="([^"]*)"`));
     d(at('lang') === tagOf(lang) && at('dir') === ls.dir && at('data-ui-lang') === lang && at('data-manifest') === u + 'manifest.webmanifest' && head.includes('<base href="/">'),
       `${u}: <html lang="${tagOf(lang)}" dir="${ls.dir}" data-ui-lang>, its own manifest, <base href="/"> (${tag && tag[1]})`);
@@ -105,18 +107,18 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
     d(texts.every(([k, v]) => html.includes(`data-i18n="${k}">${v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}<`)), `${u}: the static text is written in ${lang} (${texts.map(([, v]) => v).join(' | ').slice(0, 120)})`);
     let ld = null; try { ld = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/.exec(head)[1]); } catch (e) { /* below */ }
     d(ld && ld.inLanguage === tagOf(lang) && ld.url === origin + u && ld.description === ls.description && ld.name === ls.name, `${u}: JSON-LD in ${lang} with its own URL`);
-    let man = null; try { man = JSON.parse(readFileSync(join(dir, u, 'manifest.webmanifest'), 'utf8')); } catch (e) { /* below */ }
+    let man = null; try { man = JSON.parse(readText(join(dir, u, 'manifest.webmanifest'))); } catch (e) { /* below */ }
     d(man && man.lang === tagOf(lang) && man.dir === ls.dir && man.start_url === u && man.id === u && man.scope === u && man.description === ls.description && man.name === ls.name && man.icons.every((i) => existsSync(join(dir, i.src))) && man.share_target.action === u + 'share-target',
       `${u}manifest.webmanifest: its own app (id, start_url and scope ${u}), lang, dir, description in ${lang}; icons resolve`);
-    d(readFileSync(join(dir, u, 'index.md'), 'utf8').includes(`This page (${origin}${u}) is the same app`), `${u}index.md: the agents' description (English) names this entry page`);
+    d(readText(join(dir, u, 'index.md')).includes(`This page (${origin}${u}) is the same app`), `${u}index.md: the agents' description (English) names this entry page`);
   }
   // page weight: each entry page carries the English catalog and its own language's in full, of the others only the
   // messages written in their language (a CV's title, a suggestion); the rest are files loaded on demand, precached by sw.js
   {
-    const real = uiLangs(), sw = readFileSync(join(dir, 'sw.js'), 'utf8'), files = real.filter((l) => l !== DEFAULT_LANG).map((l) => `js/i18n/ui-${l}.js`);
-    const dist = readFileSync(join(root, 'dist', 'polyglot-cv.html'), 'utf8');
+    const real = uiLangs(), sw = readText(join(dir, 'sw.js')), files = real.filter((l) => l !== DEFAULT_LANG).map((l) => `js/i18n/ui-${l}.js`);
+    const dist = readText(join(root, 'dist', 'polyglot-cv.html'));
     for (const l of appLangs()) {
-      const u = pagePath(l, 'app'), html = readFileSync(fileOf(dir, u), 'utf8'), own = real.includes(l) ? l : DEFAULT_LANG;
+      const u = pagePath(l, 'app'), html = readText(fileOf(dir, u)), own = real.includes(l) ? l : DEFAULT_LANG;
       const full = real.filter((x) => html.includes(`<script>/* js/i18n/ui-${x}.js */\n`)), part = real.filter((x) => html.includes(`PCV.ui.partial(${JSON.stringify(x)}, `));
       const tag = /^<!DOCTYPE html>\s*(<html [^>]*>)/.exec(html)[1];
       d(JSON.stringify(full.sort()) === JSON.stringify([...new Set([DEFAULT_LANG, own])].sort()) && part.length === real.length - full.length && tag.includes(`data-ui-langs="${real.join(' ')}"`) && dist.length - html.length > 100000,
@@ -124,9 +126,9 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
     }
     d(files.every((f) => existsSync(join(dir, f))) && files.every((f) => sw.includes(JSON.stringify(f))), `the catalogs loaded on demand are on the site and precached by sw.js: ${files.join(', ')}`);
   }
-  const rootMan = JSON.parse(readFileSync(join(dir, 'manifest.webmanifest'), 'utf8'));
+  const rootMan = JSON.parse(readText(join(dir, 'manifest.webmanifest')));
   d(rootMan.lang === 'en' && rootMan.dir === 'ltr' && rootMan.scope === './' && rootMan.start_url === './' && rootMan.id === './', 'manifest.webmanifest names its language and direction (en, ltr)');
-  const sw = readFileSync(join(dir, 'sw.js'), 'utf8'), swEntries = /const ENTRIES = (\[[^\]]*\]);/.exec(sw);
+  const sw = readText(join(dir, 'sw.js')), swEntries = /const ENTRIES = (\[[^\]]*\]);/.exec(sw);
   d(!/const BUILD = 'BUILD_ID'/.test(sw) && /const BUILD = '[0-9a-f]{16}'/.test(sw), 'sw.js: each build has its own cache name (the build id written in)');
   d(swEntries && JSON.stringify(JSON.parse(swEntries[1]).sort()) === JSON.stringify(appLangs().map((l) => '.' + pagePath(l, 'app').replace(/^\/$/, '/')).map((x) => (x === './' ? './' : x)).sort()), `sw.js knows every entry page: ${swEntries && swEntries[1]}`);
   // the images: on the site, 1200×630 PNGs, small; one shared by the app and the site's own pages, one per form page
@@ -140,7 +142,7 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
   d(images.size === FORM_PAGES.length + 1 && shared && STATIC_PAGES.every((x) => shared.includes(x)) && FORM_PAGES.every((x) => [...images.values()].some((v) => v.length === 1 && v[0] === x)),
     `the app and the site's own pages share one link-preview image; each of the ${FORM_PAGES.length} form pages has its own`);
   // JSON-LD of the app page
-  const app = readFileSync(join(dir, 'index.html'), 'utf8'), appHead = app.slice(0, app.indexOf('</head>'));
+  const app = readText(join(dir, 'index.html')), appHead = app.slice(0, app.indexOf('</head>'));
   let ld = null; try { ld = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/.exec(appHead)[1]); } catch (e) { /* reported below */ }
   const ldOk = ld && ld['@context'] === 'https://schema.org' && ld['@type'] === 'WebApplication' && ld.name === s.name && ld.description === s.description &&
     ld.url === origin + '/' && ld.inLanguage === 'en' && ld.isAccessibleForFree === true && ld.offers && ld.offers['@type'] === 'Offer' && ld.offers.price === '0' && ld.offers.priceCurrency &&
@@ -148,22 +150,22 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
     !['aggregateRating', 'review', 'mainEntity'].some((k) => k in ld);
   d(ldOk, 'JSON-LD WebApplication parses: name, description, url, inLanguage, isAccessibleForFree, offers (price 0), featureList, screenshot; no ratings or reviews');
   // never in the single-file app; headers for the image and the download
-  for (const f of ['polyglot-cv.html']) d(!readFileSync(join(dir, f), 'utf8').includes('cloudflareinsights'), `${f} (the single-file download) has no analytics`);
-  const hdr = readFileSync(join(dir, '_headers'), 'utf8');
+  for (const f of ['polyglot-cv.html']) d(!readText(join(dir, f)).includes('cloudflareinsights'), `${f} (the single-file download) has no analytics`);
+  const hdr = readText(join(dir, '_headers'));
   d(/\n\/og\/\*\n {2}Cache-Control: public, max-age=31536000, immutable\n/.test(hdr), '_headers: the content-hashed link-preview image is cached for good');
   d(hdr.includes(`\n/polyglot-cv.html\n  Link: <${origin}/>; rel="canonical"\n`), '_headers: the single-file download names / as its canonical URL');
   d(!/Content-Security-Policy/i.test(hdr), '_headers sets no Content-Security-Policy (none to widen for the beacon)');
   // links to the static pages: from the footers of the app's entry pages and of every static page (a form page from every
   // footer; a page about the site from the footers in its language, and the English one from footers in languages it
   // does not exist in), and the English pages and form pages from llms.txt (agent-facing, English)
-  const llms = readFileSync(join(dir, 'llms.txt'), 'utf8'), all = staticPaths().map(([, , u]) => u);
+  const llms = readText(join(dir, 'llms.txt')), all = staticPaths().map(([, , u]) => u);
   const foot = (html) => { const m = /<footer[^>]*>([\s\S]*?)<\/footer>/.exec(html); return m ? m[1] : ''; };
   const footers = [...appLangs().filter((l) => !PSEUDO_LANGS.includes(l)).map((l) => [l, pagePath(l, 'app')]), ...staticPaths().map(([l, , u]) => [l, u])];
   for (const [l, pg, u] of staticPaths()) {
     const a = new RegExp(`<a href="${u}"[ >]`);
     const shows = ([fl]) => FORM_PAGES.includes(pg) || (pageLangs(pg).includes(fl) ? fl : DEFAULT_LANG) === l;
     const should = footers.filter((f) => f[1] !== u && shows(f)), shouldNot = footers.filter((f) => f[1] !== u && !shows(f));
-    const has = (f) => a.test(foot(readFileSync(fileOf(dir, f[1]), 'utf8')));
+    const has = (f) => a.test(foot(readText(fileOf(dir, f[1]))));
     const miss = should.filter((f) => !has(f)).map((f) => f[1]), extra = shouldNot.filter(has).map((f) => f[1]);
     d(!miss.length && !extra.length, `${u} is linked from the footers of the ${should.length} pages that should name it (${FORM_PAGES.includes(pg) ? 'every page' : 'pages in ' + l + (l === DEFAULT_LANG ? ' and in languages without this page' : '')})` + (miss.length ? ' — missing on ' + miss.join(' ') : '') + (extra.length ? ' — unexpected on ' + extra.join(' ') : ''));
     if (l === DEFAULT_LANG || FORM_PAGES.includes(pg)) d(llms.includes(`](${u.slice(1)})`), `${u} is linked from llms.txt`);
@@ -172,28 +174,28 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
   // every link on the static pages that stays on the site reaches a file of the site (and its #anchor)
   const broken = [];
   for (const u of all) {
-    const html = readFileSync(fileOf(dir, u), 'utf8');
+    const html = readText(fileOf(dir, u));
     for (const [, href] of html.matchAll(/<a [^>]*href="(\/[^"]*)"/g)) {
       const x = new URL(href.replace(/&amp;/g, '&'), origin), f = fileOf(dir, x.pathname);
       if (!existsSync(f)) { broken.push(`${u} → ${href}`); continue; }
-      if (x.hash && !readFileSync(f, 'utf8').includes(` id="${x.hash.slice(1)}"`)) broken.push(`${u} → ${href} (no such anchor)`);
+      if (x.hash && !readText(f).includes(` id="${x.hash.slice(1)}"`)) broken.push(`${u} → ${href} (no such anchor)`);
     }
   }
   d(!broken.length, 'every link of the static pages to the site reaches a page (and its anchor)' + (broken.length ? ': ' + broken.join(', ') : ''));
   // the form pages: their buttons open the app ready for their layout; cross-links; CJK fonts from the site's own mirror
   const layoutIds = new Set(['default', ...readdirSync(join(root, 'js', 'layouts')).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3))]);
   for (const id of FORM_PAGES) {
-    const f = formPage(id), html = readFileSync(fileOf(dir, f.path), 'utf8'), md = readFileSync(join(dir, f.path, 'index.md'), 'utf8');
+    const f = formPage(id), html = readText(fileOf(dir, f.path)), md = readText(join(dir, f.path, 'index.md'));
     const href = layoutHref(f.lang, f.layout), n = html.split(`href="${esc(href)}"`).length - 1;
     d(layoutIds.has(f.layout) && n >= 2 && md.includes(`](${origin}${href})`), `${f.path}: its button (${n}×, and in its Markdown) opens the app ready for the ${f.layout} layout (${href})`);
     d(!f.p.faq || (f.p.faq.every((x) => html.includes(`<h3>${esc(x.q)}</h3>`) && md.includes(`### ${x.q}`)) && !/FAQPage/.test(html)), `${f.path}: ${f.p.faq ? f.p.faq.length + ' questions as headings' : 'no FAQ'} (no FAQ rich-result markup)`);
   }
-  const link = (from, to) => readFileSync(fileOf(dir, from), 'utf8').match(new RegExp(`<main[\\s\\S]*<a href="${to}[#"]`));
+  const link = (from, to) => readText(fileOf(dir, from)).match(new RegExp(`<main[\\s\\S]*<a href="${to}[#"]`));
   d(link('/ja/rirekisho/', '/ja/shokumu-keirekisho/') && link('/ja/shokumu-keirekisho/', '/ja/rirekisho/'), '/ja/rirekisho/ and /ja/shokumu-keirekisho/ link to each other in their text');
   d(FORM_PAGES.every((id) => link(formPage(id).path, localHref(formPage(id).lang, '/proof/'))) && ['/us-federal-resume/', '/europass-cv/'].every((u) => link(u, '/ats-friendly-resume/')), 'every form page links to /proof/ (in its language where it exists) in its text; the English ones also to /ats-friendly-resume/');
   const mirror = existsSync(join(dir, 'fonts', 'mirror')), CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
   for (const [lang, , u] of staticPaths()) {
-    const html = readFileSync(fileOf(dir, u), 'utf8'), urls = [...html.matchAll(/@font-face\{[^}]*\}/g)].map((m) => (/url\("([^"]+)"\)/.exec(m[0]) || [])[1]);
+    const html = readText(fileOf(dir, u)), urls = [...html.matchAll(/@font-face\{[^}]*\}/g)].map((m) => (/url\("([^"]+)"\)/.exec(m[0]) || [])[1]);
     const third = /fonts\.(googleapis|gstatic)\.com|cdn\.jsdelivr|unpkg\.com/.test(html);
     if (CJK_LANGS[lang]) {
       const ok = cjkFaces(lang).every((k) => urls.includes(cjkFontPath(k))) && urls.length === cjkFaces(lang).length && urls.every((x) => x && x.startsWith('/fonts/mirror/') && (!mirror || existsSync(join(dir, x))));
@@ -201,9 +203,9 @@ export function checkPages(dir, { token = expectedToken() } = {}) {
     } else d(!urls.length && !third && !CJK.test(foot(html)), `${u}: no web font (and its footer names the forms without CJK characters)`);
   }
   d(!CJK.test(foot(app)), "the app page's footer names the forms without CJK characters (no CJK font needed)");
-  d(readFileSync(join(dir, 'ats-friendly-resume', 'index.html'), 'utf8').includes('<a href="/proof/">'), '/ats-friendly-resume/ links to /proof/ in its text');
+  d(readText(join(dir, 'ats-friendly-resume', 'index.html')).includes('<a href="/proof/">'), '/ats-friendly-resume/ links to /proof/ in its text');
   // the proof page shows the committed evidence: every image (with its size, alt text, lazy below the fold) and text
-  const proof = proofData(), ph = readFileSync(join(dir, 'proof', 'index.html'), 'utf8'), pm = readFileSync(join(dir, 'proof', 'index.md'), 'utf8');
+  const proof = proofData(), ph = readText(join(dir, 'proof', 'index.html')), pm = readText(join(dir, 'proof', 'index.md'));
   const imgs = [...ph.matchAll(/<img src="([^"]+)" width="(\d+)" height="(\d+)" alt="([^"]+)"( loading="lazy")? decoding="async">/g)];
   d(imgs.length === Object.keys(proof.images).length && imgs.every(([, src, w, h], i) => existsSync(join(dir, src)) && proof.images[src.slice(7, -5)].width === +w && proof.images[src.slice(7, -5)].height === +h && statSync(join(dir, src)).size < 160 * 1024),
     `/proof/: ${imgs.length} page images on the site, each with width, height and alt text, each under 160 KB`);
@@ -233,13 +235,15 @@ export async function serve(dir) {
 }
 
 /** Browser checks of a built site → [[ok, message]]: privacy page without JS; the beacon and the service worker; offline. */
-export async function checkBrowser(dir, { token = expectedToken(), browser: given, layout = true } = {}) {
+export async function checkBrowser(dir, { token = expectedToken(), browser: given, layout = true, lanes = 2 } = {}) {
   const out = [], d = (ok, msg) => out.push([!!ok, msg]);
   const { server, origin } = await serve(dir);
   const browser = given || await chromium.launch();
   try {
     // 1. The privacy page reads without JavaScript
-    {
+    const others = appLangs().filter((l) => l !== DEFAULT_LANG);
+    // (independent sections, each in contexts of its own: a few run at once, their results reported in this order)
+    const sections = [async (d) => {
       const ctx = await browser.newContext({ javaScriptEnabled: false });
       await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
       const p = await ctx.newPage();
@@ -273,9 +277,9 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       const latin = staticPaths().filter(([l]) => !CJK_LANGS[l]).map(([, , u]) => u), bad = fontReqs.filter((x) => latin.includes(x.page));
       d(bad.length === 0, `the pages in other languages than Japanese and Korean (${latin.length}) request no font, CJK or other` + (bad.length ? ': ' + bad.map((x) => x.page + ' → ' + x.url).join(', ') : ''));
       await ctx.close();
-    }
+    },
     // 2. The beacon: loaded by the page itself (never through or into the service worker); offline still works
-    {
+    async (d) => {
       const ctx = await browser.newContext();
       await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
       const beacon = [], other = [];
@@ -315,10 +319,10 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       await p.goto(origin + '/privacy/').catch(() => {});
       d(await p.evaluate(() => document.querySelector('h1') && document.querySelector('h1').innerText).catch(() => null) === strings(DEFAULT_LANG).pages.privacy.heading, 'offline, the privacy page (visited before) still opens');
       await ctx.close();
-    }
+    },
     // 3. Fonts, with JavaScript on as visitors have it: the Japanese and Korean pages may fetch the site's own Noto Sans
     //    JP / KR (when the reader has no CJK font: a headless Chromium on Linux does); every other page fetches no font
-    {
+    async (d) => {
       const ctx = await browser.newContext();
       await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
       const p = await ctx.newPage(), reqs = [];
@@ -329,12 +333,12 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       d(bad.length === 0 && cjk.every((x) => cjkFaces(staticPaths().find(([, , u]) => u === x.page)[0]).some((k) => x.url === cjkFontPath(k))),
         `fonts requested: none by the ${latin.length} pages in other languages; by the Japanese, Korean and Chinese pages only the site's own Noto Sans JP / KR / SC of their stack (${cjk.length} requests here)` + (bad.length ? ' — unexpected: ' + bad.map((x) => x.page + ' → ' + x.url).join(', ') : ''));
       await ctx.close();
-    }
+    },
     // 4. The app's entry pages in other languages (a test build adds the pseudo-locales): each opens
     //    in its language and direction, installable with its own manifest; offline, a visited one opens in its language,
     //    and a page of a language whose entry page was never visited does not fall back to another language's app
-    const others = appLangs().filter((l) => l !== DEFAULT_LANG);
-    if (others.length) {
+    async (d) => {
+      if (!others.length) return;
       const ctx = await browser.newContext();
       await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
       await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
@@ -377,11 +381,12 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       }
       d(!errs.length, 'the entry pages run without page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
       await ctx.close();
-    }
+    },
     // 4a. A language whose catalog is not in the page: chosen, it is fetched and applied; after a reload (also offline:
     //     the service worker keeps every catalog) the first paint is in it. And the layout of every entry page in its own
     //     language, at 1280 and 360 px (tests/layout-scan.mjs: no text cut, clipped or overlapping).
-    if (layout) { // (once per run: site-meta's first build)
+    async (d) => {
+      if (!layout) return; // (once per run: site-meta's first build)
       const real = uiLangs().filter((l) => l !== DEFAULT_LANG);
       if (real.length) {
         const want = real[real.length - 1], ui = uiFor(want);
@@ -403,27 +408,28 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
         }
         await ctx.close();
       }
-      // (one page per width, going from entry page to entry page)
-      for (const [dev, size] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 360, height: 740 }]]) {
-        const ctx = await browser.newContext({ viewport: size, serviceWorkers: 'block' });
-        await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
-        await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
-        const p = await ctx.newPage();
-        for (const lang of appLangs().filter((l) => !PSEUDO_LANGS.includes(l))) {
-          const u = pagePath(lang, 'app');
-          await p.goto(origin + u); await p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 });
-          await p.evaluate(() => document.fonts.ready);
-          const bad = await p.evaluate(layoutScan, { english: true });
-          await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); // (the site footer)
-          bad.push(...await p.evaluate(layoutScan, { english: true }));
-          d(!bad.length, `${u} (${dev}): every text fits its box, nothing overlaps, no English left` + (bad.length ? ': ' + [...new Set(bad)].slice(0, 10).join(' ‖ ') : ''));
-        }
-        await ctx.close();
+    },
+    // (one page per width, going from entry page to entry page; once per run, as above)
+    ...[['desktop', { width: 1280, height: 900 }], ['mobile', { width: 360, height: 740 }]].map(([dev, size]) => async (d) => {
+      if (!layout) return;
+      const ctx = await browser.newContext({ viewport: size, serviceWorkers: 'block' });
+      await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+      await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
+      const p = await ctx.newPage();
+      for (const lang of appLangs().filter((l) => !PSEUDO_LANGS.includes(l))) {
+        const u = pagePath(lang, 'app');
+        await p.goto(origin + u); await p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 });
+        await p.evaluate(() => document.fonts.ready);
+        const bad = await p.evaluate(layoutScan, { english: true });
+        await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); // (the site footer)
+        bad.push(...await p.evaluate(layoutScan, { english: true }));
+        d(!bad.length, `${u} (${dev}): every text fits its box, nothing overlaps, no English left` + (bad.length ? ': ' + [...new Set(bad)].slice(0, 10).join(' ‖ ') : ''));
       }
-    }
+      await ctx.close();
+    }),
     // 4b. / is English whatever the browser prefers (a URL with hreflang is never adapted); a browser language with an
     //     entry page is suggested once, dismissible; a language the person chose is never second-guessed
-    {
+    async (d) => {
       // (a language with no entry page: Swedish)
       const ctx = await browser.newContext({ locale: 'sv-SE' });
       await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
@@ -433,8 +439,9 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       const r = await p.evaluate(() => [window.PCV.ui.lang, window.PCV.ui.source, !!document.querySelector('#lang-suggest')]);
       d(r[0] === 'en' && r[1] === 'page' && !r[2], `/ opens in English for a Swedish browser (no Swedish entry page: nothing to suggest): ${r}`);
       await ctx.close();
-    }
-    if (others.length) {
+    },
+    async (d) => {
+      if (!others.length) return;
       const want = others[others.length - 1], wu = pagePath(want, 'app');
       const ctx = await browser.newContext();
       await ctx.addInitScript((w) => { Object.defineProperty(navigator, 'languages', { get: () => [w, 'en'] }); try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } }, want);
@@ -451,10 +458,11 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       r = await look();
       d(!r.n && r.source === 'stored', 'a language the person chose wins: no suggestion');
       await ctx.close();
-    }
+    },
     // (a Traditional Chinese browser, zh-TW, is offered /zh-hant/app/ by the same language and script: ui.match, no fallback
     // to Simplified; a zh-HK browser on the Simplified page likewise)
-    if (pageLangs('app').includes('zh-Hant')) {
+    async (d) => {
+      if (!pageLangs('app').includes('zh-Hant')) return;
       const ctx = await browser.newContext();
       await ctx.addInitScript(() => { Object.defineProperty(navigator, 'languages', { get: () => (location.pathname.startsWith('/zh/') ? ['zh-HK'] : ['zh-TW', 'en']) }); try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
       await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
@@ -465,10 +473,11 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       }
       d(res.every((x) => x === 'zh-Hant /zh-hant/app/'), `a zh-TW browser on / and a zh-HK one on /zh/app/ are offered /zh-hant/app/, in Traditional Chinese (${res.join(' | ')})`);
       await ctx.close();
-    }
+    },
     // 5. From an entry page (<base href="/">), the app's own files and the fonts come from the site's root: a Japanese CV
     //    typesets with its fonts from /fonts/mirror/ (served here from the fonts' CDN, as the deployed mirror holds them)
-    if (others.length) {
+    async (d) => {
+      if (!others.length) return;
       const byPath = new Map([...fontSources().keys()].map((src) => [mirrorPathOf(src), src]));
       const ctx = await browser.newContext();
       await ctx.addInitScript(() => { try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
@@ -493,7 +502,12 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       d(r && !r.error && r.pages > 0 && !r.warnings.some((w) => /font/i.test(w)) && fontReqs.length > 0 && !wrong.length,
         `${u}: a Japanese CV typesets with its fonts from /fonts/mirror/ (${fontReqs.length} font requests${wrong.length ? ', wrong: ' + wrong.join(' ') : ''}; ${r && (r.error || r.warnings.join(' | ') || r.pages + ' pages')})`);
       await ctx.close();
-    }
+    }];
+    const results = sections.map(() => []), queue = sections.map((f, i) => i);
+    await Promise.all(Array.from({ length: Math.min(lanes, sections.length) }, async () => {
+      while (queue.length) { const i = queue.shift(); await sections[i]((ok, msg) => results[i].push([!!ok, msg])); }
+    }));
+    for (const r of results) out.push(...r);
   } finally {
     if (!given) await browser.close();
     server.close();

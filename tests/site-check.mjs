@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { join, resolve, extname } from 'node:path';
+import { availableParallelism } from 'node:os';
 import { checkPages, checkBrowser } from './site-meta.mjs';
 import { BEACON_SRC } from '../tools/site-pages.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -80,22 +81,40 @@ const previewDrawn = await page.waitForFunction(() => [...document.querySelector
 }), null, { timeout: 60000, polling: 250 }).then(() => true, () => false);
 const previewWorker = await page.evaluate(() => !!(window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions.workerSrc && !window.pdfjsWorker));
 
-const result = await page.evaluate(async () => {
-  const { PCV } = window, out = [];
-  const many = PCV.model.sample('en');
-  many.basics.summary = 'हिन्दी · ไทย · עברית · العربية · 한국어 · 中文 · 日本語 · ⴰⵎⴰⵣⵉⵖ · ქართული · ᎣᏏᏲ · 🙂 ∑ ♫';
-  const cases = [['en', 'default'], ['ar', 'default'], ['ja', 'jp-rirekisho'], ['ja', 'jp-shokumu'], ['ko', 'kr-standard'], ['us', 'us-federal'], ['de', 'de-lebenslauf']];
-  for (const [k, layout] of cases) { const r = await PCV.pdf.build(PCV.model.sample(k), { layout }); out.push([k + '/' + layout, r.pages, r.warnings.map((w) => w.message)]); }
-  const r = await PCV.pdf.build(many, { layout: 'default' }); out.push(['many scripts', r.pages, r.warnings.map((w) => w.message)]);
+// The builds, each a case of its own, spread over a few pages at once (a renderer process each, as the Zopfli-compressed
+// Word documents take a CPU each for seconds); the results in the cases' order.
+const cases = [['en', 'default'], ['ar', 'default'], ['ja', 'jp-rirekisho'], ['ja', 'jp-shokumu'], ['ko', 'kr-standard'], ['us', 'us-federal'], ['de', 'de-lebenslauf']];
+const builds = [...cases.map(([k, layout]) => ({ kind: 'pdf', k, layout })), { kind: 'many' }, ...cases.map(([k, layout]) => ({ kind: 'docx', k, layout }))];
+const build = (p, b) => p.evaluate(async ({ kind, k, layout }) => {
+  const { PCV } = window;
+  if (kind === 'many') {
+    const many = PCV.model.sample('en');
+    many.basics.summary = 'हिन्दी · ไทย · עברית · العربية · 한국어 · 中文 · 日本語 · ⴰⵎⴰⵣⵉⵖ · ქართული · ᎣᏏᏲ · 🙂 ∑ ♫';
+    const r = await PCV.pdf.build(many, { layout: 'default' }); return ['many scripts', r.pages, r.warnings.map((w) => w.message)];
+  }
+  if (kind === 'pdf') { const r = await PCV.pdf.build(PCV.model.sample(k), { layout }); return [k + '/' + layout, r.pages, r.warnings.map((w) => w.message)]; }
   // the Word document in every layout, with the same fonts (embedded from the same origin)
-  for (const [k, layout] of cases) { const w = await PCV.docx.build(PCV.model.sample(k), { layout, compress: 'max' }); out.push([`${k}/${layout}: Word document, ${Math.round(w.bytes.length / 1024)} KB, built`, w.bytes.length > 1000 ? 1 : 0, w.warnings.map((x) => x.message)]); }
-  return { out, sameOriginOnly: PCV.pdf.sameOriginOnly };
-});
+  const w = await PCV.docx.build(PCV.model.sample(k), { layout, compress: 'max' });
+  return [`${k}/${layout}: Word document, ${Math.round(w.bytes.length / 1024)} KB, built`, w.bytes.length > 1000 ? 1 : 0, w.warnings.map((x) => x.message)];
+}, b);
+const result = { out: new Array(builds.length) };
+{
+  const pages = [page];
+  for (let n = Math.min(4, availableParallelism()); pages.length < n;) {
+    const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(origin + '/'); await p.waitForFunction(() => window.PCV && window.PCV.app);
+    pages.push(p);
+  }
+  const queue = builds.map((b, i) => i).sort((a, b) => (builds[b].kind === 'docx') - (builds[a].kind === 'docx')); // (the Word documents, the longest, first)
+  await Promise.all(pages.map(async (p) => { while (queue.length) { const i = queue.shift(); result.out[i] = await build(p, builds[i]); } }));
+  for (const p of pages.slice(1)) await p.close();
+  result.sameOriginOnly = await page.evaluate(() => window.PCV.pdf.sameOriginOnly);
+}
 const linked = await page.evaluate(() => { const l = document.querySelector('head link[rel="ai-catalog"]'); return l && l.getAttribute('href'); });
 disc.push([linked === '/.well-known/ai-catalog.json', 'index.html links <link rel="ai-catalog"> to /.well-known/ai-catalog.json']);
 const alt = await page.evaluate(() => { const l = document.querySelector('head link[rel="alternate"][type="text/markdown"]'); return l && l.getAttribute('href'); });
 disc.push([alt === '/index.md', 'index.html links its Markdown version: <link rel="alternate" type="text/markdown" href="/index.md">']);
-disc.push(...checkPages(dir), ...await checkBrowser(dir, { browser }));
+disc.push(...checkPages(dir), ...await checkBrowser(dir, { browser, lanes: 3 }));
 await browser.close(); server.close();
 
 let failed = !result.sameOriginOnly;
