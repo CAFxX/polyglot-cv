@@ -15,7 +15,9 @@ PDFS=()
 for f in "$@"; do [ -f "$f" ] || { echo "no such file: $f" >&2; exit 2; }; PDFS+=("$(readlink -f "$f")"); done
 case "$FLAVOURS" in *,*) F=0 ;; *) F=$FLAVOURS ;; esac
 TMP=$(mktemp); trap 'rm -f "$TMP"' EXIT
-java -Dapp.home="$VP_HOME" -cp "$VP_HOME/lib/*" org.verapdf.apps.GreenfieldCliWrapper \
+# (C1 only, serial GC: a short run does not repay C2 compilation; half the CPU time, the same report. A deeper stack,
+# as C1 frames are larger.)
+java -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Xss16m -Dapp.home="$VP_HOME" -cp "$VP_HOME/lib/*" org.verapdf.apps.GreenfieldCliWrapper \
   -f "$F" --format json --maxfailuresdisplayed 1 "${PDFS[@]}" >"$TMP" 2>/dev/null || true
 python3 -I - "$TMP" "$FLAVOURS" "${PDFS[@]}" <<'PY'
 import json, re, sys

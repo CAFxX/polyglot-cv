@@ -143,7 +143,7 @@ jobs:
       - name: Tests (single-file build with every reference validator; source build parity and build-dependent groups; unit)
         env:
           PCV_PAGE: ${{ github.workspace }}/dist/polyglot-cv.html
-          E2E_JOBS: 4
+          E2E_JOBS: 3
         run: |
           echo "$(nproc) CPUs, $(free -g | awk '/Mem:/{print $2}') GB"
           echo "fonts: sans-serif → $(fc-match sans-serif), system-ui → $(fc-match system-ui), :lang=ja → $(fc-match :lang=ja), :lang=zh-cn → $(fc-match :lang=zh-cn), :lang=zh-tw → $(fc-match :lang=zh-tw), :lang=ar → $(fc-match :lang=ar), $(fc-list | wc -l) files; $(fc-match -v sans-serif | grep -E 'hintstyle|rgba' | tr -s '\t ' ' ' | tr '\n' ' ')"
