@@ -207,13 +207,16 @@ jobs:
           node tools/build-site.mjs polyglotcv.atarimae.dev
       # Chromium's system packages from the test job's apt cache (same runner image): no apt-get update, and the Ubuntu
       # mirror only for a package the cache lacks (a slow mirror once made this step take 16 minutes)
+      # (or, should this job get another image version than the test job had, the latest cache of the same Ubuntu: apt
+      # takes the files that still match)
       - name: Runner image
         id: image
-        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"; echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
         with:
           path: /home/runner/apt-debs/*.deb
           key: apt-debs-${{ steps.image.outputs.id }}
+          restore-keys: apt-debs-${{ steps.image.outputs.os }}-
       - name: Check the built site (same-origin fonts only, every layout and script)
         env:
           APT_DEBS: /home/runner/apt-debs
