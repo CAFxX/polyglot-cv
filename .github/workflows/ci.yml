@@ -257,17 +257,17 @@ jobs:
           check() { # path, expected content-type fragment[, file for the body]
             local f=${3:-$D/body$(tr / _ <<<"$1")} out
             for i in 1 2 3 4 5 6; do
-              out=$(curl -sS -o "$f" -w '%{http_code} %{content_type}' "$base$1") && case "$out" in "200 "*"$2"*) echo "ok   $1 ($out)"; return 0;; esac
+              out=$(curl -sS --connect-timeout 10 --max-time 30 -o "$f" -w '%{http_code} %{content_type}' "$base$1") && case "$out" in "200 "*"$2"*) echo "ok   $1 ($out)"; return 0;; esac
               sleep 10
             done
             echo "FAIL $1 ($out)"; return 1
           }
-          # first, the live site must be this build (the service worker's build id, as in site/sw.js), so nothing below
-          # can pass against the previous deployment
+          # first, the live site must be this build (the service worker's build id, as in site/sw.js: it covers the app's
+          # files, not static pages, Markdown, _headers, fonts or llms.txt; wrangler has already waited for the deploy)
           want=$(sed -n "s/^const BUILD = '\([0-9a-f]\{16\}\)';$/\1/p" site/sw.js); got=
           [ -n "$want" ] || { echo "FAIL site/sw.js has no build id"; exit 1; }
           for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            got=$(curl -sS -H 'cache-control: no-cache' "$base/sw.js?build=$i" | sed -n "s/^const BUILD = '\([0-9a-f]\{16\}\)';$/\1/p") || true
+            got=$(curl -sS --connect-timeout 10 --max-time 30 -H 'cache-control: no-cache' "$base/sw.js?build=$i" | sed -n "s/^const BUILD = '\([0-9a-f]\{16\}\)';$/\1/p") || true
             [ "$got" = "$want" ] && break; sleep 10
           done
           [ "$got" = "$want" ] || { echo "FAIL the live /sw.js is build '$got', want $want (this job's)"; exit 1; }
@@ -299,7 +299,7 @@ jobs:
             bg page $p
           done
           bg check /proof/default.webp image/webp
-          single() { curl -sSfL -o "$D/single" "$base/polyglot-cv.html"; [ "$(beacons "$D/single")" = 0 ] || { echo "FAIL the single-file download carries Web Analytics"; return 1; }; }
+          single() { curl -sSfL --connect-timeout 10 --max-time 60 -o "$D/single" "$base/polyglot-cv.html"; [ "$(beacons "$D/single")" = 0 ] || { echo "FAIL the single-file download carries Web Analytics"; return 1; }; }
           bg single
           waitall
           echo "ok   Web Analytics once on / and each static page, not in the download"
@@ -309,7 +309,7 @@ jobs:
           for l in ja de ko es fr it nl pt zh zh-hant ar; do bg check /$l/app/manifest.webmanifest application/manifest+json; bg check /$l/app/index.md text/markdown; done
           bg check /sw.js javascript
           bg check /.well-known/ard.json json
-          immutable() { check "$1" font && curl -sSI "$base$1" | grep -i 'cache-control: public, max-age=31536000, immutable'; }
+          immutable() { check "$1" font && curl -sSI --connect-timeout 10 --max-time 30 "$base$1" | grep -i 'cache-control: public, max-age=31536000, immutable'; }
           bg immutable /fonts/mirror/e/noto-sans-jp_0.4.4/400Regular/NotoSansJP_400Regular.ttf
           bg immutable /fonts/mirror/e/noto-sans-sc_0.4.4/400Regular/NotoSansSC_400Regular.ttf
           bg immutable /fonts/mirror/e/noto-sans-tc_0.4.4/400Regular/NotoSansTC_400Regular.ttf
