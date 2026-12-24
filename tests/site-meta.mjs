@@ -452,6 +452,20 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       d(!r.n && r.source === 'stored', 'a language the person chose wins: no suggestion');
       await ctx.close();
     }
+    // (a Traditional Chinese browser, zh-TW, is offered /zh-hant/app/ by the same language and script: ui.match, no fallback
+    // to Simplified; a zh-HK browser on the Simplified page likewise)
+    if (pageLangs('app').includes('zh-Hant')) {
+      const ctx = await browser.newContext();
+      await ctx.addInitScript(() => { Object.defineProperty(navigator, 'languages', { get: () => (location.pathname.startsWith('/zh/') ? ['zh-HK'] : ['zh-TW', 'en']) }); try { localStorage.setItem('polyglotcv:welcomed', '1'); } catch (e) { /* */ } });
+      await ctx.route((u) => !u.href.startsWith(origin), (r) => r.abort());
+      const p = await ctx.newPage(), up = () => p.waitForFunction(() => window.PCV && window.PCV.app, null, { timeout: 30000 }), res = [];
+      for (const u of ['/', '/zh/app/']) {
+        await p.goto(origin + u); await up();
+        res.push(await p.evaluate(() => { const n = document.querySelector('#lang-suggest'), a = n && n.querySelector('a'); return [n && n.lang, a && a.getAttribute('href')].join(' '); }));
+      }
+      d(res.every((x) => x === 'zh-Hant /zh-hant/app/'), `a zh-TW browser on / and a zh-HK one on /zh/app/ are offered /zh-hant/app/, in Traditional Chinese (${res.join(' | ')})`);
+      await ctx.close();
+    }
     // 5. From an entry page (<base href="/">), the app's own files and the fonts come from the site's root: a Japanese CV
     //    typesets with its fonts from /fonts/mirror/ (served here from the fonts' CDN, as the deployed mirror holds them)
     if (others.length) {

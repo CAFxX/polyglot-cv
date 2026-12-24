@@ -1,6 +1,6 @@
 // Assembles the deployable site in site/ (run tools/build-single.mjs first):
 //   index.html, polyglot-cv.html      the single-file app (also offered as a download)
-//   <lang>/app/index.html, <lang>/app/manifest.webmanifest   the app's entry page in each other language of its
+//   <seg>/app/index.html, <seg>/app/manifest.webmanifest (seg: the language in lower case, zh-hant)   the app's entry page in each other language of its
 //                                     interface (site-pages.mjs appLangs()): the same app, its interface preset to that
 //                                     language (<html lang dir data-ui-lang>, the static text written in it), its own
 //                                     title, description, Open Graph and manifest; one hreflang cluster with / (x-default)
@@ -60,7 +60,7 @@ const ogPath = ogPaths.app;
 const analytics = CFWA_TOKEN ? analyticsSnippet(CFWA_TOKEN) : '';
 const seo = (s, page) => headTags(s, page, { origin, ogImageUrl: origin + ogPaths[page] });
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.webmanifest'), 'utf8'));
-/** The app's entry page in `lang` (the English one at /, every other at /<lang>/app/, which the build writes with its
+/** The app's entry page in `lang` (the English one at /, every other at /<seg>/app/ (lower case: segOf), which the build writes with its
  *  own manifest next to it; <base href="/"> keeps every other relative address the site's, as at /). */
 function appEntry(lang) {
   const s = strings(lang);
@@ -154,7 +154,7 @@ writeFileSync(join(site, 'sw.js'), swSrc.replace("const BUILD = 'BUILD_ID';", ()
   .replace("const ENTRIES = ['./'];", () => `const ENTRIES = ${JSON.stringify(['./', ...entryUrls.map((u) => '.' + u)])};`)
   .replace("const CATALOGS = [];", () => `const CATALOGS = ${JSON.stringify(catalogFiles)};`));
 
-/* Static pages (no JavaScript), from site-strings/<lang>.json, at /privacy/ (English) and /<lang>/privacy/ */
+/* Static pages (no JavaScript), from site-strings/<lang>.json, at /privacy/ (English) and /<seg>/privacy/ (segOf) */
 const staticUrls = [];
 mkdirSync(join(site, 'proof'), { recursive: true });
 for (const f of readdirSync(join(root, PROOF_DIR))) if (/\.(webp|pdf)$/.test(f)) cpSync(join(root, PROOF_DIR, f), join(site, 'proof', f));

@@ -92,6 +92,17 @@
     const real = [...new Set(Object.keys(messages).concat(LISTED))].sort((a, b) => (a === SOURCE ? -1 : b === SOURCE ? 1 : a.localeCompare(b)));
     return withPseudo ? real.concat(Object.keys(PSEUDO)) : real;
   }
+  /** A tag's language and script ('zh-TW' → 'zh-Hant', 'zh' → 'zh-Hans', 'de-AT' → 'de-Latn'), from CLDR's likely subtags. */
+  const langScript = (t) => { try { const m = new Intl.Locale(t).maximize(); return m.language + '-' + m.script; } catch (e) { return baseOf(t); } };
+  /** Owner's ruling: a Traditional Chinese reader is better served by Simplified Chinese than by English. The one place
+   *  the interface crosses scripts: while the zh-Hant catalog is not here in full (on an entry page of another language
+   *  it arrives on demand; its request may be slow or fail), the interface shows zh, and <html lang> says so (shown());
+   *  a message missing from it comes from zh before English (find()). Never for the match of a browser's language
+   *  (match()) or for stored text (tIn: a Traditional CV's titles come from zh-Hant's messages, which every page carries). */
+  const SCRIPT_SUBSTITUTE = { 'zh-Hant': 'zh' };
+  const complete = (l) => !!messages[l] && !partial.has(l);
+  /** The catalog the interface actually shows for the language `l`: l, or its SCRIPT_SUBSTITUTE while l's is incomplete. */
+  const shown = (l) => { const s = SCRIPT_SUBSTITUTE[l]; return s && !complete(l) && complete(s) ? s : l; };
   /** The supported tag for `tag` (a catalog's language, or a pseudo-locale), or null: exact, then the same language and
    *  script (de-AT → de; zh-CN, zh-SG → zh, which is Simplified; zh-TW, zh-HK, zh-MO → zh-Hant, Traditional). Never a
    *  catalog in another script (a Serbian Latin browser would not get Cyrillic). */
@@ -104,9 +115,8 @@
     const list = available(false);
     const exact = list.find((l) => l.toLowerCase() === canon.toLowerCase());
     if (exact) return exact;
-    const max = (t) => { try { const m = new Intl.Locale(t).maximize(); return m.language + '-' + m.script; } catch (e) { return baseOf(t); } };
-    const ls = max(canon);
-    return list.find((l) => max(l) === ls) || null;
+    const ls = langScript(canon);
+    return list.find((l) => langScript(l) === ls) || null;
   }
   function resolve() {
     const q = params().get('ui-lang');
@@ -285,10 +295,12 @@
     if (e == null) return null;
     return typeof e === 'string' ? e : e.msg;
   }
-  /** [message, language it is in] for `key` in `l`, following the fallback chain l → its base language → English. */
+  /** [message, language it is in] for `key` in `l`, following the fallback chain l → its base language when that is in
+   *  the same script (de-AT → de; never zh-Hant → zh by way of the base) → SCRIPT_SUBSTITUTE (zh-Hant → zh) → English. */
   function find(l, key) {
     if (isPseudo(l)) { const m = entry(SOURCE, key); return m == null ? null : [m, l]; }
-    for (const x of [l, baseOf(l), SOURCE]) { const m = entry(x, key); if (m != null) return [m, x]; }
+    const b = baseOf(l), chain = [l, b !== l && langScript(b) === langScript(l) ? b : null, SCRIPT_SUBSTITUTE[l], SOURCE];
+    for (const x of chain) { if (!x) continue; const m = entry(x, key); if (m != null) return [m, x]; }
     return null;
   }
   function astOf(l, key, msg) {
@@ -312,7 +324,7 @@
   }
   /** The message `key` in the UI language with `params`. */
   function t(key, p) {
-    try { return format(current(), key, p); } catch (e) { return String(key); }
+    try { return format(shown(current()), key, p); } catch (e) { return String(key); }
   }
   /** The message in the language `tag` (a CV's language: the person's data written in it): that language's message
    *  (or its base language's in the same script; another script: OTHER_SCRIPT); for a language the app has no catalog for, the interface's language (the person reads
@@ -398,7 +410,7 @@
   }
   function applyRoot() {
     if (typeof document === 'undefined') return;
-    const h = document.documentElement, l = current();
+    const h = document.documentElement, l = shown(current()); // (the catalog shown: zh while zh-Hant's is on its way)
     h.lang = tagOf(l); h.dir = dirOf(l);
     if (document.body) apply(document);
   }
@@ -429,6 +441,8 @@
     /** The direction for a warning's or notice's text: the interface's for a catalog message, else its own ('auto'). */
     dirOfNote: (w) => (w && typeof w === 'object' && w.key && has(w.key) ? dirOf(current()) : 'auto'),
     get lang() { return current(); },
+    /** The catalog the interface shows: the language, or zh while zh-Hant's catalog is not here (SCRIPT_SUBSTITUTE). */
+    get shown() { return shown(current()); },
     get dir() { return dirOf(current()); },
     /** Where the language came from: 'url', 'stored', 'page', 'browser' or 'default'. */
     get source() { current(); return source; },

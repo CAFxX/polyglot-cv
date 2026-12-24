@@ -248,6 +248,7 @@ jobs:
           check /fonts/mirror/e/noto-sans-sc_0.4.4/400Regular/NotoSansSC_400Regular.ttf font
           curl -sSI "$base/fonts/mirror/e/noto-sans-sc_0.4.4/400Regular/NotoSansSC_400Regular.ttf" | grep -i 'cache-control: public, max-age=31536000, immutable'
           check /fonts/mirror/e/noto-sans-tc_0.4.4/400Regular/NotoSansTC_400Regular.ttf font
+          curl -sSI "$base/fonts/mirror/e/noto-sans-tc_0.4.4/400Regular/NotoSansTC_400Regular.ttf" | grep -i 'cache-control: public, max-age=31536000, immutable'
       # Markdown for agents: zone Transform Rules (tools/cf-rules.json; wrangler cannot deploy zone rules). Never blocks
       # the site deploy above: a failure here (e.g. a permission the token lacks) leaves the job green but shows an
       # error annotation and a line in the job summary. Rollback: run the workflow on main with zone_rules = remove,

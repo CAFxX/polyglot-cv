@@ -6,9 +6,9 @@ const APP = 'polyglot-cv-app-' + BUILD, FONTS = 'polyglot-cv-fonts-v1', INBOX = 
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 /** The interface's catalogs the entry pages load on demand (js/ui.js), written in by the build: kept for offline use. */
 const CATALOGS = [];
-/** The app's entry pages, one per language of its interface ('./' English; './<lang>/app/'), written in by the build. */
+/** The app's entry pages, one per language of its interface ('./' English; './<seg>/app/', the catalog's name in lower case: ./zh-hant/app/), written in by the build. */
 const ENTRIES = ['./'];
-/** The entry page in the language of a page's address (/<lang>/…), else the English one: offline, a page that was never
+/** The entry page in the language of a page's address (/<seg>/…, lower case), else the English one: offline, a page that was never
  *  visited falls back to the app in its own language when that entry page is cached, never to another language's. */
 function entryFor(url) {
   const m = /^\/([a-z]{2,3}(?:-[A-Za-z0-9]+)*)\//.exec(new URL(url).pathname);

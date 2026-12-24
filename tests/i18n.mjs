@@ -434,6 +434,15 @@ function lintSource(src, file) {
       'a browser language matches a catalog of the same language and script: zh, zh-CN, zh-SG, zh-Hans → zh (Simplified); zh-TW, zh-HK, zh-MO, zh-Hant → zh-Hant (Traditional)');
     { const b = load([], { languages: ['zh-TW', 'en'] }).PCV.ui, h = load([], { languages: ['zh-HK'] }).PCV.ui, c = load([], { languages: ['zh-CN'] }).PCV.ui;
       check(b.lang === 'zh-Hant' && b.source === 'browser' && h.lang === 'zh-Hant' && c.lang === 'zh', `a zh-TW or zh-HK browser gets the Traditional Chinese interface, zh-CN the Simplified (${b.lang}, ${h.lang}, ${c.lang})`); }
+    { // (owner's ruling, SCRIPT_SUBSTITUTE in js/ui.js: while zh-Hant's catalog is only partly here, the interface shows zh
+      // and says so; stored text still comes from zh-Hant's own messages; a de-AT interface never shows another script)
+      const z = load([]).PCV.ui, M = z.messages, master = M['zh-Hant']['cv.master'];
+      delete M['zh-Hant']; z.partial('zh-Hant', { 'cv.master': master });
+      z.setLang('zh-Hant');
+      const ok1 = z.lang === 'zh-Hant' && z.shown === 'zh' && z.t('more.backup') === M.zh['more.backup'].msg && z.t('cv.master') === M.zh['cv.master'].msg && z.tIn('zh-TW', 'cv.master') === master.msg;
+      const w = load([]).PCV.ui; delete w.messages['zh-Hant']['more.backup']; w.setLang('zh-Hant');
+      const ok2 = w.shown === 'zh-Hant' && w.t('more.backup') === w.messages.zh['more.backup'].msg && w.t('cv.master') === w.messages['zh-Hant']['cv.master'].msg;
+      check(ok1 && ok2, `zh-Hant without its full catalog shows Simplified Chinese, as one deliberate rule (shown ${z.shown}; stored text Traditional); a message missing from it comes from zh, the rest stays Traditional`); }
     { const names = Object.fromEntries(y.languages().map((l) => [l.tag, l.name]));
       check(names.zh === '简体中文' && names['zh-Hant'] === '繁體中文', `the Language menu tells the two Chinese apart: ${names.zh}, ${names['zh-Hant']}`); }
     check(y.tagOf('zh') === 'zh-Hans' && y.tagOf('zh-Hant') === 'zh-Hant' && y.tagOf('ar') === 'ar' && y.tagOf('de') === 'de', 'the page’s language tag: zh-Hans for the Simplified Chinese catalog (zh), the catalog’s name otherwise (zh-Hant)');

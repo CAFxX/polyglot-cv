@@ -1,12 +1,13 @@
 // The site's own words and pages, from one catalog per language (site-strings/<lang>.json).
 //
 // URL scheme (decided now, for proper i18n later): English, the default language, at the root (`/`, `/privacy/`); every
-// other language under its BCP 47 tag (`/de/`, `/de/privacy/`, `/ja/…`). Each page names its canonical URL and, with
+// other language under its catalog's name in lower case (segOf: `/de/`, `/de/privacy/`, `/ja/…`, `/zh-hant/…`; hreflang and
+// lang keep the tag's case, zh-Hant). Each page names its canonical URL and, with
 // <link rel="alternate" hreflang>, every language it exists in plus x-default (the English page, or the page itself when
 // it exists in one language only). A page exists in the languages whose catalog has it: the form pages (FORM_PAGES) are
 // written natively for one audience each (/ja/rirekisho/, /de/lebenslauf/, /us-federal-resume/ …), so each has one
 // language. The app has one entry page per language of its interface (appLangs(): a UI catalog js/i18n/ui-<lang>.js and
-// a site-strings/<lang>.json with the app's pitch): `/` in English (also x-default), `/<lang>/app/` in every other
+// a site-strings/<lang>.json with the app's pitch): `/` in English (also x-default), `/<seg>/app/` in every other
 // language, each the whole app with its interface preset to that language (tools/build-site.mjs), all in one hreflang
 // cluster; pages in a language without an entry page link to the English app.
 //
@@ -74,7 +75,7 @@ const deepFreeze = (o) => { if (o && typeof o === 'object' && !Object.isFrozen(o
 /** A language's path segment: its name in lower case (zh-Hant → /zh-hant/, as URLs are usually written; tags keep their case). */
 export const segOf = (lang) => String(lang).toLowerCase();
 /** The path of a page in a language: `/` and `/privacy/` for English, `/de/privacy/` for German; the app's entry page in
- *  another language is `/<lang>/app/` (`/de/` stays free for a German home page). */
+ *  another language is `/<seg>/app/` (segOf; `/de/` stays free for a German home page). */
 export const pagePath = (lang, page) => (page === 'app' && lang !== DEFAULT_LANG ? `/${segOf(lang)}/app/` : (lang === DEFAULT_LANG ? '' : '/' + segOf(lang)) + PAGES[page]);
 /** The languages a page exists in. */
 export const pageLangs = (page) => (page === 'app' ? appLangs() : realLangs().filter((l) => strings(l).pages && strings(l).pages[page]));
@@ -104,8 +105,8 @@ export function uiFor(lang = DEFAULT_LANG) {
   uiCache.set(lang, ui);
   return ui;
 }
-/** A label's colon: French puts a no-break space before it. */
-const colon = (lang) => (String(lang).split('-')[0] === 'fr' ? '\u00a0:' : ':');
+/** A label's colon: French puts a no-break space before it; Chinese and Japanese write it full width. */
+const colon = (lang) => { const b = String(lang).split('-')[0]; return b === 'fr' ? '\u00a0:' : b === 'zh' || b === 'ja' ? '：' : ':'; };
 const attrEsc = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const textEsc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** The app's static HTML (index.html) with its [data-i18n] text and [data-i18n-attr] attributes in `lang`, as js/ui.js's
