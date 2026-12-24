@@ -303,7 +303,12 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
       await p.goto(origin + '/ja/rirekisho/');
       await p.goto(origin + '/proof/'); await p.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
       await p.goto(origin + '/'); await up();
-      await p.waitForTimeout(500);
+      // (with a token: until the beacon has run and reported, up to 10 s, as a busy runner may take longer than a fixed
+      // wait; without: a moment, in which a beacon that should not load would)
+      if (token) {
+        await p.waitForFunction(() => (window.__beacon || 0) >= 1, null, { timeout: 10000 }).catch(() => {});
+        for (let i = 0; i < 100 && !beacon.some((b) => /cloudflareinsights\.com\/cdn-cgi\/rum/.test(b.url)); i++) await p.waitForTimeout(100);
+      } else await p.waitForTimeout(500);
       const controlled = await p.evaluate(() => !!navigator.serviceWorker.controller);
       const ran = await p.evaluate(() => window.__beacon || 0);
       const cached = await p.evaluate(async () => { const o = []; for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) o.push(r.url); return o; });

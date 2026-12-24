@@ -31,8 +31,8 @@ jobs:
       DOCX_CHECK: ${{ github.workspace }}/tests/validators/docx-check.sh
       DOCX_CHECK_HOME: ${{ github.workspace }}/.docx-check
       DESKTOP_FONTS_CACHE: ${{ github.workspace }}/.desktop-fonts
-      # the .deb files apt fetches (tests/validators/apt-install.sh), cached per runner image: the deploy job takes
-      # Chromium's from there too
+      # the .deb files apt fetches (tests/validators/apt-install.sh: each checked against the package lists' SHA256
+      # before use), cached (see below): the deploy job takes Chromium's from there too
       APT_DEBS: /home/runner/apt-debs
     steps:
       # actions/checkout cannot fetch SHA-256 repositories (this one is), so check out with plain git.
@@ -72,15 +72,22 @@ jobs:
             .docx-check
           key: validators-${{ runner.os }}-${{ hashFiles('tests/validators/verapdf-pom.xml', 'tests/validators/docx-check/*') }}
 
-      # the packages apt installs (about 150 MB), per runner image (whose package lists name the same versions until the
-      # next image); a package not in it, or since updated, is fetched from the mirror as before
+      # the packages apt installs (about 150 MB), per runner image and package set (the apt lists in this file, Playwright's
+      # version), else the latest of the same image or Ubuntu release; apt-install.sh checks each file's SHA256 against
+      # the package lists and deletes any other, so a package not in it, or since updated, is fetched from the mirror.
+      # Saved by main only (after Install tools, pruned to what is installed); other branches read main's.
       - name: Runner image
         id: image
-        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+        run: |
+          echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"; echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: apt
         with:
           path: /home/runner/apt-debs/*.deb
-          key: apt-debs-${{ steps.image.outputs.id }}
+          key: apt-debs-${{ steps.image.outputs.id }}-${{ hashFiles('package-lock.json', '.github/workflows/ci.yml') }}
+          restore-keys: |
+            apt-debs-${{ steps.image.outputs.id }}-
+            apt-debs-${{ steps.image.outputs.os }}-
 
       # the desktop fonts' packages (about 90 MB; each checked against the archive's index when used: one the archive has since updated is fetched again)
       - uses: actions/cache@v4
@@ -128,6 +135,12 @@ jobs:
           echo "PDFTOTEXT_ALT=$(cat "$RUNNER_TEMP/poppler-alt.path")" >> "$GITHUB_ENV"
           echo "NOFONTS_DESKTOP=$(cat "$RUNNER_TEMP/desktop-fonts.path")" >> "$GITHUB_ENV"
           pdftotext -v; "$(cat "$RUNNER_TEMP/poppler-alt.path")" -v
+          tests/validators/apt-install.sh --prune # (the cache keeps only the .debs of what is installed now)
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'
+        with:
+          path: /home/runner/apt-debs/*.deb
+          key: apt-debs-${{ steps.image.outputs.id }}-${{ hashFiles('package-lock.json', '.github/workflows/ci.yml') }}
 
       - name: Generated files are up to date
         run: |
@@ -205,18 +218,20 @@ jobs:
           node tools/build-agent-files.mjs
           node tools/build-single.mjs
           node tools/build-site.mjs polyglotcv.atarimae.dev
-      # Chromium's system packages from the test job's apt cache (same runner image): no apt-get update, and the Ubuntu
-      # mirror only for a package the cache lacks (a slow mirror once made this step take 16 minutes)
-      # (or, should this job get another image version than the test job had, the latest cache of the same Ubuntu: apt
-      # takes the files that still match)
+      # Chromium's system packages from the test job's apt cache (same key; else the latest of the same image or Ubuntu
+      # release; each file checked against the package lists' SHA256): no apt-get update, and the Ubuntu mirror only for
+      # a package the cache lacks (a slow mirror once made this step take 16 minutes)
       - name: Runner image
         id: image
-        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"; echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"; echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
         with:
           path: /home/runner/apt-debs/*.deb
-          key: apt-debs-${{ steps.image.outputs.id }}
-          restore-keys: apt-debs-${{ steps.image.outputs.os }}-
+          key: apt-debs-${{ steps.image.outputs.id }}-${{ hashFiles('package-lock.json', '.github/workflows/ci.yml') }}
+          restore-keys: |
+            apt-debs-${{ steps.image.outputs.id }}-
+            apt-debs-${{ steps.image.outputs.os }}-
       - name: Check the built site (same-origin fonts only, every layout and script)
         env:
           APT_DEBS: /home/runner/apt-debs
@@ -247,10 +262,31 @@ jobs:
             done
             echo "FAIL $1 ($out)"; return 1
           }
-          # (the checks run side by side, each one's output kept and printed in order; any failure fails the step)
-          pids=()
-          bg() { ( "$@" ) >"$D/log.${#pids[@]}" 2>&1 & pids+=("$!"); }
-          waitall() { local bad=0 n=0 p; for p in "${pids[@]}"; do wait "$p" || bad=1; cat "$D/log.$n"; n=$((n+1)); done; pids=(); return $bad; }
+          # first, the live site must be this build (the service worker's build id, as in site/sw.js), so nothing below
+          # can pass against the previous deployment
+          want=$(sed -n "s/^const BUILD = '\([0-9a-f]\{16\}\)';$/\1/p" site/sw.js); got=
+          [ -n "$want" ] || { echo "FAIL site/sw.js has no build id"; exit 1; }
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            got=$(curl -sS -H 'cache-control: no-cache' "$base/sw.js?build=$i" | sed -n "s/^const BUILD = '\([0-9a-f]\{16\}\)';$/\1/p") || true
+            [ "$got" = "$want" ] && break; sleep 10
+          done
+          [ "$got" = "$want" ] || { echo "FAIL the live /sw.js is build '$got', want $want (this job's)"; exit 1; }
+          echo "ok   the live site is this build ($want)"
+          # (then the checks run side by side, at most 8 at once, each one's output kept and printed in order; any failure
+          # fails the step)
+          pids=() rcs=() first=0
+          bg() {
+            if [ $((${#pids[@]} - first)) -ge 8 ]; then wait "${pids[$first]}" && rcs[$first]=0 || rcs[$first]=1; first=$((first + 1)); fi
+            ( "$@" ) >"$D/log.${#pids[@]}" 2>&1 & pids+=("$!")
+          }
+          waitall() {
+            local bad=0 n
+            for ((n = 0; n < ${#pids[@]}; n++)); do
+              if [ $n -ge $first ]; then wait "${pids[$n]}" && rcs[$n]=0 || rcs[$n]=1; fi
+              [ "${rcs[$n]}" = 0 ] || bad=1; cat "$D/log.$n"
+            done
+            pids=() rcs=() first=0; return $bad
+          }
           check / text/html "$D/home"
           grep -q 'Polyglot CV' "$D/home"
           grep -q 'property="og:image"' "$D/home"
