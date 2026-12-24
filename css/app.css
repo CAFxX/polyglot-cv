@@ -446,6 +446,9 @@ p,small,li,dd,.hint{text-wrap:pretty}
 :is(:lang(ja),:lang(ko),:lang(zh),:lang(ar),:lang(fa),:lang(he),:lang(ur)) :is(.field small.used-by,.parts>small.used-by,.field small.unused,.field.untranslated input,.field.untranslated textarea,li.bullet.untranslated input){font-style:normal}
 :lang(ja){--ui:"PCV Sans","Source Sans 3","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic",Meiryo,"Noto Sans CJK JP","Noto Sans JP",-apple-system,"Segoe UI",system-ui,sans-serif;line-break:strict;word-break:auto-phrase}
 :lang(zh){--ui:"PCV Sans","Source Sans 3","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC","Source Han Sans SC",-apple-system,"Segoe UI",system-ui,sans-serif;line-break:strict}
+/* (Traditional Chinese, zh-Hant: :lang(zh) above and below covers it — strict line breaks, no hyphens, the keep-all scope — with
+   Traditional faces first: Taiwan’s, then Hong Kong’s) */
+:lang(zh-Hant){--ui:"PCV Sans","Source Sans 3","PingFang TC","Microsoft JhengHei UI","Microsoft JhengHei","Noto Sans CJK TC","Noto Sans TC","Source Han Sans TC","PingFang HK","Noto Sans CJK HK",-apple-system,"Segoe UI",system-ui,sans-serif}
 :lang(ar){--ui:"PCV Sans","Source Sans 3","Segoe UI","Geeza Pro","Noto Sans Arabic","Noto Naskh Arabic",-apple-system,system-ui,"Noto Sans",sans-serif}
 /* (Arabic: a taller line for its marks above and below the letters (ḍamma, kasra, shadda) in the interface's small text) */
 html:lang(ar) body{line-height:1.6}

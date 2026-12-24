@@ -50,7 +50,7 @@ into `dist/polyglot-cv.html`.
   interface): put messages into the page with `h()` / `add()` or `PCV.ui.dom` (they become `<bdi>`), not `textContent`; a value that is itself the interface's text (a layout's name, another message) goes in as `PCV.ui.label(text)` (isolated right to left when it holds right-to-left letters), data written in no language (a code a form expects) as a parameter, never as Latin text in an Arabic message;
   catalog warnings take `PCV.ui.dirOfNote(w)`, never `dir="auto"`; code, JSON, addresses, phones, dates and file names
   stay `direction:ltr` (never `unicode-bidi:plaintext` for code); no bidi control characters in catalogs. `tests/i18n.mjs`
-  and the e2e groups `i18n` (pseudo-locales), `i18n-ja-de-ko`, `i18n-latin` and `i18n-zh-ar` (each real language: no text cut, clipped or overlapping at 1280 and 360 px) enforce it. A translation never breaks the layout: shorten the wording first, otherwise fix the layout, never hide text; change a translated message only with its English source.
+  and the e2e groups `i18n` (pseudo-locales), `i18n-ja-de-ko`, `i18n-latin` and `i18n-zh-ar` (zh, zh-Hant and ar; each real language: no text cut, clipped or overlapping at 1280 and 360 px) enforce it. A translation never breaks the layout: shorten the wording first, otherwise fix the layout, never hide text; change a translated message only with its English source.
 - Never encode falsehoods about people: never split or reorder a name in code (only explicit `givenName` /
   `familyName` given by the person); every field optional; addresses free-form; dates may be partial; no gender
   binary; no required birth date, photo, nationality or phone country.

@@ -1,0 +1,247 @@
+{
+  "$comment": "The site's words in Traditional Chinese (zh-Hant), read by tools/site-pages.mjs: the app's pitch (its entry page /zh-hant/app/: title, description, headline, featureList, ogImageAlt …), the footer's names of the pages (nav) and the translated pages privacy, ats-friendly-resume and proof (translated from site-strings/en.json by a native-persona translator and checked by independent reviewers; keep them in step with the English). Traditional Chinese in Taiwan usage, readable in Hong Kong (你, 「」, full-width punctuation): the catalog's name and language tag are zh-Hant, its paths lowercase (/zh-hant/…); og:locale zh_TW.",
+  "lang": "zh-Hant",
+  "locale": "zh_TW",
+  "dir": "ltr",
+  "name": "Polyglot CV",
+  "headline": "一份履歷，每個版本都清楚好讀——招募人員看得懂，軟體也讀得完整。",
+  "title": "Polyglot CV——一份履歷，每個版本都清楚好讀",
+  "description": "履歷只寫一次，就能產生應徵者追蹤系統（ATS）能完整依序擷取文字的PDF、正規的各國履歷格式，以及每個客製版本。免費、免註冊，在瀏覽器中執行。",
+  "proofPoints": [
+    {
+      "title": "軟體也讀得清楚",
+      "text": "嚴格的PDF/A，文字依單一線性閱讀順序儲存，讓應徵者追蹤系統（ATS）能完整依序擷取，而不是讀成一團亂。"
+    },
+    {
+      "title": "正規的各國格式",
+      "text": "日本的履歴書和職務経歴書、德國的Lebenslauf、USAJOBS用的美國聯邦政府履歷，以及韓國標準履歷，都照各國期待的方式排版；Europass則輸出為Europass CV XML。"
+    },
+    {
+      "title": "更新一次，所有版本一起重新產生",
+      "text": "只要維護一份主履歷；為每次應徵客製的版本，都會從它重新產生。"
+    }
+  ],
+  "supporting": "免費、免註冊，在你的瀏覽器中執行。",
+  "forward": "同時以開放標準（JSON Resume、Europass、HR Open、schema.org、hResume）保存你的資料，讓Polyglot CV——以及任何支援這些標準的工具——都能原封不動地讀回來。",
+  "audience": "適合大量投遞、跨國求職或需要填寫各國格式的人，也適合每逢好職缺就會再次應徵的人。",
+  "featureList": [
+    "PDF/A-3a + PDF/UA-1，文字依閱讀順序儲存，可完整擷取",
+    "日本履歴書和職務経歴書",
+    "德國Lebenslauf",
+    "美國聯邦政府履歷（USAJOBS）",
+    "韓國標準履歷",
+    "Europass CV XML",
+    "相同版型的Word（.docx）和Markdown",
+    "一份主履歷，每次應徵各有客製版本",
+    "在PDF中內嵌JSON Resume、HR Open Standards 4.3、schema.org JSON-LD和hResume（選用）",
+    "可匯入LinkedIn資料匯出檔",
+    "可離線使用；免註冊"
+  ],
+  "ogImageAlt": "一頁排版好的履歷，旁邊是履歷解析器從中擷取出的純文字，依閱讀順序逐行列出，上方的標題寫著：One CV. Every copy reads right — to recruiters and to their software.",
+  "nav": {
+    "app": "開啟App",
+    "privacy": "隱私",
+    "ats-friendly-resume": "適合ATS的履歷",
+    "proof": "看看履歷軟體讀到什麼",
+    "forms": "各國格式",
+    "faq": "常見問題",
+    "us-federal-resume": "美國聯邦政府履歷",
+    "europass-cv": "Europass CV",
+    "rirekisho": "履歴書（日本）",
+    "shokumu-keirekisho": "職務経歴書（日本）",
+    "lebenslauf": "Lebenslauf（德國）",
+    "iryeokseo": "韓國標準履歷"
+  },
+  "pages": {
+    "privacy": {
+      "title": "隱私——Polyglot CV",
+      "heading": "隱私",
+      "description": "Polyglot CV在你的瀏覽器中執行：除非你自己分享或匯出，你的履歷不會離開你的裝置。網站造訪次數以不使用Cookie的Cloudflare Web Analytics統計。",
+      "sections": [
+        {
+          "heading": "你的履歷留在你的裝置上",
+          "paragraphs": [
+            "Polyglot CV完全在你的瀏覽器中執行。你輸入或匯入的所有內容都在你的裝置上處理；沒有帳號，也沒有接收這些內容的伺服器。",
+            "你的履歷儲存在這台裝置上瀏覽器的本機儲存空間（local storage），直到你刪除它或清除網站資料為止。只有在你自己匯出、下載或分享檔案時，它才會離開你的裝置。",
+            "已安裝的App也會使用瀏覽器的Cache Storage：用來存放App本身的檔案和字型（讓它能離線使用），以及你從其他App分享進來的檔案——這種檔案只暫存到匯入完成，之後就會刪除。",
+            "如果你提供的照片是網址而不是檔案，建立履歷時你的瀏覽器會從該網址取得照片。"
+          ]
+        },
+        {
+          "heading": "本網站的流量分析",
+          "paragraphs": [
+            "本網站（不包括可下載的單一檔案版App）使用Cloudflare Web Analytics統計造訪次數。它不設定Cookie、不使用識別碼，也不儲存IP位址；它回報的是彙總統計，例如瀏覽量、來源網站、國家、瀏覽器、作業系統、裝置類型和頁面載入效能，而且絕不會收到你履歷中的任何內容。（和所有網頁伺服器一樣，Cloudflare會處理你的IP位址和瀏覽器的user agent字串，以回應每個請求。）",
+            "App的字型由本網站自己提供，不是來自第三方字型服務。"
+          ]
+        },
+        {
+          "heading": "如何自行確認",
+          "paragraphs": [
+            "第一次造訪之後，App就能離線使用：中斷網路連線，它仍然能產生每一種檔案。",
+            "在編輯和匯出時打開瀏覽器的開發人員工具，切到「網路」（Network）分頁：你不會看到任何上傳你履歷的請求。"
+          ]
+        }
+      ]
+    },
+    "ats-friendly-resume": {
+      "title": "適合ATS的履歷PDF：解析器讀到什麼——Polyglot CV",
+      "heading": "適合ATS的履歷：軟體實際上讀到什麼",
+      "description": "履歷解析器會從你的PDF或Word檔取出純文字，再猜測哪一段是什麼。哪些設計會打亂這些文字，以及如何避免。",
+      "sections": [
+        {
+          "heading": "履歷軟體怎麼處理你的檔案",
+          "paragraphs": [
+            "透過應徵者追蹤系統（ATS）或求職網站應徵時，通常是軟體先讀你的履歷，然後才輪到人。履歷解析器會先從PDF或Word檔中擷取純文字，接著猜測哪些部分是你的姓名、聯絡方式、工作經歷、日期、學歷和技能，再填進對應的欄位。",
+            "兩個步驟都可能出錯，但第一步決定了一切：解析器只能整理它完整收到、而且順序合理的文字。擷取出的文字一旦錯亂，工作經歷、日期和技能就會被放進錯誤的欄位，甚至哪裡都沒放；招募人員搜尋時可能找不到它們，你也可能被要求把所有內容重新輸入一次。",
+            "PDF不會儲存段落或欄位。它儲存的是一段段文字和繪製的位置，擷取工具必須據此重建閱讀順序；不同工具的做法各不相同。以下是最常導致出錯的設計選擇。"
+          ]
+        },
+        {
+          "heading": "哪些設計會打亂文字",
+          "list": [
+            "**雙欄和側邊欄。**橫向讀取整頁的擷取工具，會把側邊欄的文字行混進主欄；依文字繪製順序讀取的工具，則可能把整個側邊欄放在最前面或最後面。技能跑到某段工作經歷中間，聯絡方式離姓名老遠。",
+            "**用來排版的文字方塊和表格。**每個方塊都是一段獨立的文字，儲存順序常常是加進設計的順序，而不是閱讀順序。放在頁首方塊裡的姓名，或每段工作旁邊方塊裡的日期，可能會出現在離它們所屬內容很遠的地方。",
+            "**圖片、圖示和圖形中的文字。**畫成圖片的姓名、代表「電話」的圖示、表示技能程度的長條或一排圓點：這些都不含文字。解析器什麼也拿不到，或只拿到一個莫名的符號。",
+            "**字距拉開的標題。**大寫字母之間的寬間距，常會被讀成一個個單獨的字母（「E X P E R I E N C E」），解析器可能就認不出這是某個區塊的開頭。",
+            "**沒有字元對應表的字型。**PDF繪製的是字形（glyph）；字型中的一張表（ToUnicode）說明它們是哪些字元。這張表缺漏或錯誤時——像「fi」之類的連字、裝飾字型和某些PDF工具都可能發生——那些字母所在的位置就會出現空缺或亂碼。",
+            "**頁首和頁尾。**頁碼或頁首重複出現的姓名會被當成內容讀取，夾在跨頁文字的中間。",
+            "**花俏的項目符號和符號。**來自符號字型或字型私用區的項目符號，會被讀成未知字元，可能讓它開頭的那一行斷開或損壞。"
+          ]
+        },
+        {
+          "heading": "Polyglot CV如何逐一避免",
+          "list": [
+            "**單一閱讀順序。**每種版型都依照人閱讀的順序寫入文字：姓名、聯絡方式，然後是各個區塊，而每個項目的職稱、機構和日期都放在一起。我們的測試會用多種擷取工具讀取每種版型中的每個範例：pdftotext（儲存順序模式，以及依文字在頁面上的位置猜測順序的預設模式；兩個版本）、pdfminer.six（同樣依頁面重建順序）和PDF.js；每份Word文件則用python-docx、docx2txt、mammoth、pandoc和LibreOffice讀取。只要有值缺漏、被截斷或混進其他項目，或某個項目的日期或文字離開了它的標題，測試就會失敗。例外情況都列在測試套件中：由右至左的文字（pdftotext的儲存順序模式和pdfminer.six會依視覺順序保存它）；pdfminer.six讀取Lebenslauf和履歴書時，會把日期欄和所屬的橫列分開讀，以及部分職務経歴書項目的順序；pdftotext預設模式讀取職務経歴書版型的阿拉伯文履歷；依位置讀取的工具讀取韓國標準履歷時，會照表格的印法先讀第一橫列（應徵類別和應徵職務），再讀姓名；pandoc會把履歴書、職務経歴書和韓國表格的Word表格畫成格線；以及python-docx的段落清單，它不包含表格中的文字。",
+            "**沒有文字方塊，圖片裡沒有文字。**所有承載資訊的內容都是真正的文字。分隔線、底色和其他裝飾都標記為裝飾物件（artifact），讀取標籤的工具會略過它們。",
+            "**加上標籤的PDF/A-3a和PDF/UA-1。**字型都已內嵌，每個字形都對應到它的字元（ToUnicode），文字中沒有連字或私用區碼位。結構樹（標題、段落、清單、表格）供使用它的工具和螢幕閱讀器使用。我們的測試產生的每個PDF都經過veraPDF檢查。",
+            "**頁首和頁碼不是文字。**它們以外框繪製並標記為裝飾物件，所以絕不會打斷內容。",
+            "**簡單的清單符號。**項目符號是一般字元（–或•），並標記為清單標籤。",
+            "**簡單穩固的Word文件。**.docx使用段落、定位點、簡單表格和真正的清單：沒有文字方塊、框架或浮動物件，所以它的文件順序就是閱讀順序。",
+            "**各國格式也一樣。**日本的履歴書、德國的Lebenslauf、美國聯邦政府履歷和其他版型都遵守同樣的規則。韓國標準履歷保留政府表格的格線；在它的經歷和證照表格中，看得到的文字是以圖形繪製，每一橫列則以一行隱形文字承載該橫列的內容（每個儲存格完整且依序，並供螢幕閱讀器讀取儲存格內容），所以每種擷取工具——包括依文字在頁面上的位置猜測順序的工具——都會依序讀到完整的橫列。取捨是：用滑鼠選取這些儲存格時選不到任何東西，搜尋時只會在該橫列頂端標示一條細長區域，而某些篩選工具可能會把隱形文字標記為可疑，即使它和看得到的文字完全一致。"
+          ]
+        },
+        {
+          "heading": "簡易檢查清單",
+          "checklist": [
+            "全選PDF中的文字，貼到純文字編輯器裡讀一遍：內容都在嗎？順序對嗎？",
+            "內容只用一欄；重要資訊不要只放在側邊欄。",
+            "資訊不要只靠圖片、圖示、長條或顏色表達：寫「精通」或「C1」，而不是五個圓點。",
+            "區塊標題用平實的字詞：經歷、學歷、技能。",
+            "每份工作的職稱、雇主和日期放在一起。",
+            "全部使用真正的文字：不要掃描頁面，不要把姓名做成圖片。",
+            "依照職缺公告要求的檔案類型投遞。"
+          ]
+        },
+        {
+          "heading": "親眼看看",
+          "paragraphs": [
+            "[看看履歷軟體讀到什麼](/proof/)：同一份虛構履歷，分別用Polyglot CV和一般的雙欄設計排版，旁邊並列擷取工具從各自取得的文字，並註明確切的工具和版本。",
+            "[開啟Polyglot CV](/)：履歷寫一次，就能匯出乾淨的PDF、簡單的Word文件和正規的各國格式。免費、免註冊，在瀏覽器中執行。"
+          ]
+        }
+      ]
+    },
+    "proof": {
+      "title": "看看履歷軟體讀到什麼——Polyglot CV",
+      "heading": "看看履歷軟體讀到什麼",
+      "description": "同一份虛構履歷，分別用Polyglot CV和一般的雙欄設計排版，旁邊並列標準擷取工具從各個PDF取得的純文字。",
+      "labels": {
+        "seen": "人看到的（第1頁）",
+        "read": "pdftotext讀到的（第1頁）",
+        "raw": "同一頁，依儲存順序（pdftotext -raw）",
+        "text": "擷取出的文字",
+        "docx": "docx2txt讀到的",
+        "pdf": "PDF",
+        "pdfOf": "{caption}的PDF"
+      },
+      "figures": {
+        "default": {
+          "caption": "Polyglot CV，預設版型",
+          "alt": "用Polyglot CV排版的範例履歷第1頁：單欄，最上方是姓名，接著是職稱和聯絡方式那一行，然後是Profile、Experience、Education、Skills、Languages和Certifications，每個標題都在左側的窄邊距中。"
+        },
+        "template": {
+          "caption": "一般的雙欄設計，為這次比較而製作",
+          "alt": "同一份履歷以雙欄設計排版的第1頁：深色側邊欄，內有圓形照片框、附圖示的聯絡方式、以長條表示的技能和語言，以及證照；姓名放在頁首方塊中；工作經歷和學歷的日期放在左側的窄欄。"
+        },
+        "jp-rirekisho": {
+          "caption": "日本履歴書（rirekisho）",
+          "alt": "虛構人物佐藤 花子（Hanako Sato）的日本履歴書第1頁：附讀音的姓名、地址、聯絡方式，接著是學歷和工作經歷表。"
+        },
+        "de-lebenslauf": {
+          "caption": "德國Lebenslauf",
+          "alt": "虛構人物Jonas Weber的德國Lebenslauf第1頁：個人資料，接著是工作經歷和學歷，日期放在左側一欄。"
+        },
+        "us-federal": {
+          "caption": "美國聯邦政府履歷（USAJOBS）",
+          "alt": "虛構人物María José Rodríguez的美國聯邦政府履歷第1頁：聯絡方式和資格那幾行、摘要，接著是含職等、薪資、主管和每週工時的工作經歷。"
+        },
+        "docx-default": {
+          "caption": "Word文件（.docx），預設版型"
+        }
+      },
+      "sections": [
+        {
+          "heading": "比較的方法",
+          "paragraphs": [
+            "兩個PDF裡是同一位虛構人物：App內附的英文範例。第一個是Polyglot CV以預設版型匯出的。第二個是我們為這一頁自己做的雙欄設計，帶有設計範本常見的特徵：側邊欄、用圖示代替文字標籤、技能長條、字距拉開的標題，以及放在獨立文字方塊中的姓名和日期。它沒有仿照任何真實的產品或範本，而且和許多單頁設計一樣，省略了部分區塊。",
+            "文字是{pdftotext}對第1頁輸出的內容（`{pdftotextCommand}`）。這是它的預設模式：依文字在頁面上的位置猜測閱讀順序，並忽略標籤。許多履歷解析器都是從這樣的擷取開始；也有些解析器依文字在檔案中的儲存順序讀取，這個結果可以在每一頁下方展開查看（同一個工具加上`-raw`）。",
+            "設計版的PDF是用{chromium}輸出的；圖片是用pdftoppm繪製的各PDF第1頁。這一頁的所有內容都由腳本從App目前的程式碼重新產生，只要這裡顯示的文字和App匯出的內容有任何不同，測試就會失敗。"
+          ]
+        },
+        {
+          "heading": "Polyglot CV",
+          "figure": "default",
+          "paragraphs": [
+            "姓名、職稱和聯絡方式排在最前面；接著各個區塊依序排列，每段工作的職稱、日期、雇主和說明都在一起。頁尾（姓名和頁碼）完全不在文字中。"
+          ]
+        },
+        {
+          "heading": "一般的雙欄設計",
+          "figure": "template",
+          "listIntro": "預設模式下出錯的地方：",
+          "list": [
+            "側邊欄混進了主欄：技能（FEM、SCIA Engineer、Eurocodes、Grasshopper、Python）和語言跑到工作經歷中間。",
+            "職涯空窗期的說明出現在下一份工作的職稱底下。",
+            "學歷和證照混在一起，兩所大學都排在兩個學位之後：哪個學位來自哪所大學，已經無從得知。",
+            "技能和語言的程度不見了：它們原本只用長條表示。"
+          ],
+          "after": [
+            "依儲存順序（`-raw`）時，整個側邊欄排在最前面，姓名和職稱排在最後，標題讀成「E X P E R I E N C E」，而每份工作的日期都跑到說明之後。"
+          ]
+        },
+        {
+          "heading": "各國格式",
+          "paragraphs": [
+            "表格式的版型也是如此。在履歴書中，學歷和工作經歷的每一筆都依年、月、內容的順序讀出；在Lebenslauf和聯邦政府履歷中，每個項目的日期、職稱和雇主都在一起。可以在每一頁下方展開文字查看。"
+          ],
+          "figures": [
+            "jp-rirekisho",
+            "de-lebenslauf",
+            "us-federal"
+          ]
+        },
+        {
+          "heading": "Word文件",
+          "paragraphs": [
+            "匯出的.docx和PDF的版面與內容相同。以下是{docx2txt}從中讀到的：順序相同，每個值都完整。"
+          ],
+          "figure": "docx-default"
+        },
+        {
+          "heading": "自己確認看看",
+          "paragraphs": [
+            "下載[Polyglot CV的PDF](/proof/default.pdf)和[雙欄設計的PDF](/proof/template.pdf)，然後執行`pdftotext file.pdf -`或`pdftotext -raw file.pdf -`。也可以用PDF閱讀器分別開啟，全選、複製，再貼到純文字編輯器裡。",
+            "或者[開啟Polyglot CV](/)，載入範例（⋯選單），自己匯出一份。"
+          ]
+        },
+        {
+          "heading": "這個比較能說明什麼，不能說明什麼",
+          "paragraphs": [
+            "它顯示的是：用一套廣泛使用的擷取工具、以兩種模式，從這些檔案中能取得什麼純文字。應徵者追蹤系統使用的解析器五花八門，系統拿到文字後怎麼處理也由它自己決定：沒有任何檔案能保證在每個系統都完美匯入。履歷能做到的，是把乾淨、順序正確的文字交給每一個解析器，而這正是Polyglot CV的設計目標。",
+            "[為什麼履歷解析器會讀錯履歷，以及簡易檢查清單](/ats-friendly-resume/)。"
+          ]
+        }
+      ]
+    }
+  }
+}

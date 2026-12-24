@@ -361,18 +361,20 @@ function lintSource(src, file) {
     check(x.t('r.b', q) === 'Layout: Lebenslauf (ألمانيا); format: Europass CV (XML)' && x.plain('\u2067a\u2069\u2068b\u2069') === 'ab', 'en: a label is its text, without isolates; plain() drops both kinds of isolate');
   }
   // stored text in a CV's language (tIn): the catalog of the same language and script, never another script's by way of
-  // the base language; a Traditional Chinese CV (zh-TW, zh-HK, zh-Hant), which has no catalog, gets the interface's
-  // language, as any language without one (AGENTS.md; OTHER_SCRIPT in js/ui.js): Simplified with a zh interface,
-  // Japanese with ja, Arabic with ar, English with en
+  // the base language: a Traditional Chinese CV (zh-TW, zh-HK, zh-MO, zh-Hant) gets the Traditional catalog (zh-Hant),
+  // a Simplified one (zh-CN, zh-SG, zh-Hans) the Simplified (zh), whatever the interface's language; a language without a
+  // catalog gets the interface's (AGENTS.md)
   {
     const y = load([]).PCV.ui, master = (l) => y.tIn(l, 'cv.master'), msg = (l) => y.messages[l]['cv.master'].msg, bad = [];
-    for (const ui of ['zh', 'ja', 'ar', 'en']) {
+    if (msg('zh') === msg('zh-Hant')) bad.push('zh and zh-Hant give the same cv.master');
+    for (const ui of ['zh', 'zh-Hant', 'ja', 'ar', 'en']) {
       y.setLang(ui);
-      for (const cv of ['zh-TW', 'zh-HK', 'zh-Hant']) if (master(cv) !== msg(ui)) bad.push(`${cv} with ${ui}: ${master(cv)}`);
+      for (const cv of ['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant', 'zh-Hant-HK']) if (master(cv) !== msg('zh-Hant')) bad.push(`${cv} with ${ui}: ${master(cv)}`);
+      for (const cv of ['zh', 'zh-CN', 'zh-SG', 'zh-Hans']) if (master(cv) !== msg('zh')) bad.push(`${cv} with ${ui}: ${master(cv)}`);
     }
     y.setLang('ja');
-    if (master('zh-CN') !== msg('zh') || master('de-AT') !== msg('de') || master('he') !== msg('ja')) bad.push(`zh-CN ${master('zh-CN')}, de-AT ${master('de-AT')}, he ${master('he')}`);
-    check(!bad.length, 'tIn: a Traditional Chinese CV gets the interface\'s language (zh, ja, ar, en), not the base language\'s catalog by script; zh-CN → zh, de-AT → de, a language without a catalog → the interface\'s' + (bad.length ? ': ' + bad.join(' | ') : ''));
+    if (master('de-AT') !== msg('de') || master('he') !== msg('ja')) bad.push(`de-AT ${master('de-AT')}, he ${master('he')}`);
+    check(!bad.length, 'tIn: a Traditional Chinese CV gets the Traditional catalog (zh-Hant), a Simplified one the Simplified (zh), with any interface; de-AT → de, a language without a catalog → the interface\'s' + (bad.length ? ': ' + bad.join(' | ') : ''));
   }
   // left to right: byte for byte as before, no isolates (English, the pseudo-locale en-XA, every left-to-right catalog)
   const leaks = [];
@@ -428,11 +430,13 @@ function lintSource(src, file) {
     }
     const n = y.number(1234.5);
     check(y.lang === 'ar' && !eastern.length && n.replace(/[\u2068\u2069]/g, '') === '1,234.5' && /^ar-u-nu-latn$/.test(y.intl), `ar: Western digits in every message and in ui.number (${n}; Intl ${y.intl})` + (eastern.length ? ': ' + eastern.slice(0, 8).join(', ') : ''));
-    check(y.match('zh-CN') === 'zh' && y.match('zh-Hans-SG') === 'zh' && ['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant', 'zh-Hant-TW'].every((l) => y.match(l) === 'zh' && y.match(l, false, true) === null) && y.match('ar-EG') === 'ar' && y.match('pt-PT') === 'pt',
-      'a browser language matches a catalog of the same language and script (zh-CN → zh, Simplified); Traditional Chinese (zh-TW, zh-HK, zh-MO, zh-Hant) gets the Simplified interface by the script fallback, which stored text never takes');
-    { const b = load([], { languages: ['zh-TW', 'en'] }).PCV.ui, h = load([], { languages: ['zh-HK'] }).PCV.ui;
-      check(b.lang === 'zh' && b.source === 'browser' && h.lang === 'zh', `a zh-TW or zh-HK browser gets the Simplified Chinese interface (${b.lang}, ${h.lang})`); }
-    check(y.tagOf('zh') === 'zh-Hans' && y.tagOf('ar') === 'ar' && y.tagOf('de') === 'de', 'the page’s language tag: zh-Hans for the Simplified Chinese catalog (zh), the catalog’s name otherwise');
+    check(['zh', 'zh-CN', 'zh-SG', 'zh-Hans', 'zh-Hans-SG'].every((l) => y.match(l) === 'zh') && ['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant', 'zh-hant', 'zh-Hant-TW', 'zh-Hant-HK'].every((l) => y.match(l) === 'zh-Hant') && y.match('ar-EG') === 'ar' && y.match('pt-PT') === 'pt',
+      'a browser language matches a catalog of the same language and script: zh, zh-CN, zh-SG, zh-Hans → zh (Simplified); zh-TW, zh-HK, zh-MO, zh-Hant → zh-Hant (Traditional)');
+    { const b = load([], { languages: ['zh-TW', 'en'] }).PCV.ui, h = load([], { languages: ['zh-HK'] }).PCV.ui, c = load([], { languages: ['zh-CN'] }).PCV.ui;
+      check(b.lang === 'zh-Hant' && b.source === 'browser' && h.lang === 'zh-Hant' && c.lang === 'zh', `a zh-TW or zh-HK browser gets the Traditional Chinese interface, zh-CN the Simplified (${b.lang}, ${h.lang}, ${c.lang})`); }
+    { const names = Object.fromEntries(y.languages().map((l) => [l.tag, l.name]));
+      check(names.zh === '简体中文' && names['zh-Hant'] === '繁體中文', `the Language menu tells the two Chinese apart: ${names.zh}, ${names['zh-Hant']}`); }
+    check(y.tagOf('zh') === 'zh-Hans' && y.tagOf('zh-Hant') === 'zh-Hant' && y.tagOf('ar') === 'ar' && y.tagOf('de') === 'de', 'the page’s language tag: zh-Hans for the Simplified Chinese catalog (zh), the catalog’s name otherwise (zh-Hant)');
   }
   // the code, the zoomed preview and the Export panel's extensions (css/app.css): code reads left to right line by
   // line (never unicode-bidi:plaintext, which turns a line that starts with an Arabic value around); the PDF view

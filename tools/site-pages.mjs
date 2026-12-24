@@ -71,9 +71,11 @@ export function strings(lang = DEFAULT_LANG) {
 /** (read once per process: the site's build asks for a language's catalog thousands of times; frozen, as it is shared) */
 const stringsCache = new Map();
 const deepFreeze = (o) => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); Object.values(o).forEach(deepFreeze); } return o; };
+/** A language's path segment: its name in lower case (zh-Hant → /zh-hant/, as URLs are usually written; tags keep their case). */
+export const segOf = (lang) => String(lang).toLowerCase();
 /** The path of a page in a language: `/` and `/privacy/` for English, `/de/privacy/` for German; the app's entry page in
  *  another language is `/<lang>/app/` (`/de/` stays free for a German home page). */
-export const pagePath = (lang, page) => (page === 'app' && lang !== DEFAULT_LANG ? `/${lang}/app/` : (lang === DEFAULT_LANG ? '' : '/' + lang) + PAGES[page]);
+export const pagePath = (lang, page) => (page === 'app' && lang !== DEFAULT_LANG ? `/${segOf(lang)}/app/` : (lang === DEFAULT_LANG ? '' : '/' + segOf(lang)) + PAGES[page]);
 /** The languages a page exists in. */
 export const pageLangs = (page) => (page === 'app' ? appLangs() : realLangs().filter((l) => strings(l).pages && strings(l).pages[page]));
 /** The app's address from a page in `lang`: its own entry page once the interface exists in that language, else `/`. */
@@ -248,7 +250,9 @@ function sectionHtml(s, p, x, proof, state) {
  * fonts/mirror/) only where none of them is installed; never a third-party font host. Regular weight only (headings are
  * synthesised bold), so at most one file per script. Other pages declare no web font (their footers name the forms in
  * English, and CJK samples on /proof/ use the reader's fonts), so they never download one. */
-export const CJK_LANGS = { ja: 'jp', ko: 'kr', zh: 'sc' };
+export const CJK_LANGS = { ja: 'jp', ko: 'kr', zh: 'sc', 'zh-Hant': 'tc' };
+/** The faces a CJK page uses, first its own, then the one for the other script it quotes (a Japanese form's kana). */
+export const cjkFaces = (lang) => (CJK_LANGS[lang] === 'sc' || CJK_LANGS[lang] === 'tc' ? [CJK_LANGS[lang], 'jp'] : ['jp', 'kr']);
 const CJK_FONTS = {
   jp: { face: 'PCV JP', families: ['Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'YuGothic', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans JP'],
     local: ['Hiragino Sans W3', 'HiraginoSans-W3', 'Hiragino Kaku Gothic ProN W3', 'HiraKakuProN-W3', 'Yu Gothic UI Regular', 'YuGothicUI-Regular', 'Yu Gothic Regular', 'YuGothic-Regular', 'Meiryo', 'Noto Sans CJK JP Regular', 'NotoSansCJKjp-Regular', 'Noto Sans JP Regular', 'NotoSansJP-Regular', 'Source Han Sans JP Regular', 'SourceHanSansJP-Regular'],
@@ -258,6 +262,9 @@ const CJK_FONTS = {
     range: 'U+1100-11FF, U+3000-303F, U+3130-318F, U+3200-32FF, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF, U+4E00-9FFF, U+FF00-FFEF' },
   sc: { face: 'PCV SC', families: ['PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC'],
     local: ['PingFangSC-Regular', 'PingFang SC Regular', 'Microsoft YaHei UI', 'MicrosoftYaHeiUI', 'Microsoft YaHei', 'MicrosoftYaHei', 'Noto Sans CJK SC Regular', 'NotoSansCJKsc-Regular', 'Noto Sans SC Regular', 'NotoSansSC-Regular', 'Source Han Sans SC Regular', 'SourceHanSansSC-Regular'],
+    range: 'U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF' },
+  tc: { face: 'PCV TC', families: ['PingFang TC', 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'Noto Sans CJK TC', 'Noto Sans TC', 'Source Han Sans TC', 'PingFang HK', 'Noto Sans CJK HK'],
+    local: ['PingFangTC-Regular', 'PingFang TC Regular', 'Microsoft JhengHei UI', 'MicrosoftJhengHeiUI', 'Microsoft JhengHei', 'MicrosoftJhengHei', 'Noto Sans CJK TC Regular', 'NotoSansCJKtc-Regular', 'Noto Sans TC Regular', 'NotoSansTC-Regular', 'Source Han Sans TC Regular', 'SourceHanSansTC-Regular'],
     range: 'U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF' },
 };
 /** js/font-table.js's table. */
@@ -292,11 +299,11 @@ export function cjkFontPath(key) {
 const quoteFont = (f) => `"${f}"`;
 function cjkCss(lang) {
   if (!CJK_LANGS[lang]) return `:root{--cjk:${[...CJK_FONTS.jp.families, ...CJK_FONTS.kr.families].map(quoteFont).join(',')}}`;
-  // (Chinese pages: Simplified Chinese faces first, then the Japanese ones for the kana of a Japanese form's name)
-  const used = lang === 'zh' ? ['sc', 'jp'] : ['jp', 'kr'];
+  // (Chinese pages: their script's faces first, Simplified or Traditional, then the Japanese ones for the kana of a Japanese form's name)
+  const used = cjkFaces(lang);
   const faces = used.map((k) => [k, CJK_FONTS[k]]).map(([k, f]) => `@font-face{font-family:"${f.face}";font-style:normal;font-weight:400;font-display:swap;src:${f.local.map((n) => `local("${n}")`).join(',')},url("${cjkFontPath(k)}") format("truetype");unicode-range:${f.range}}`);
   const stack = (first, second) => [...first.families, first.face, ...second.families, second.face].map(quoteFont).join(',');
-  if (lang === 'zh') return [...faces, `:root{--cjk:${stack(CJK_FONTS.sc, CJK_FONTS.jp)}}`].join('\n');
+  if (used[1] === 'jp') return [...faces, `:root{--cjk:${stack(CJK_FONTS[used[0]], CJK_FONTS.jp)}}`].join('\n');
   return [...faces,
     `:root{--cjk:${stack(CJK_FONTS.jp, CJK_FONTS.kr)}}`,
     `:lang(ko){--cjk:${stack(CJK_FONTS.kr, CJK_FONTS.jp)}}`].join('\n');

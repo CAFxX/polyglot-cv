@@ -92,13 +92,10 @@
     const real = [...new Set(Object.keys(messages).concat(LISTED))].sort((a, b) => (a === SOURCE ? -1 : b === SOURCE ? 1 : a.localeCompare(b)));
     return withPseudo ? real.concat(Object.keys(PSEUDO)) : real;
   }
-  /** The interface for a script the app has no catalog for (owner's ruling): Traditional Chinese browsers (zh-TW, zh-HK,
-   *  zh-MO, zh-Hant…) get the Simplified Chinese interface until a Traditional catalog exists; then delete the entry.
-   *  Only the interface's language (match): stored text in a CV's language never takes it (catalogIn: same script only). */
-  const SCRIPT_FALLBACK = { 'zh-Hant': 'zh' };
   /** The supported tag for `tag` (a catalog's language, or a pseudo-locale), or null: exact, then the same language and
-   *  script (de-AT → de, zh-CN → zh, which is Simplified), then SCRIPT_FALLBACK (zh-TW → zh-Hant → zh) unless sameScript. */
-  function match(tag, withPseudo, sameScript) {
+   *  script (de-AT → de; zh-CN, zh-SG → zh, which is Simplified; zh-TW, zh-HK, zh-MO → zh-Hant, Traditional). Never a
+   *  catalog in another script (a Serbian Latin browser would not get Cyrillic). */
+  function match(tag, withPseudo) {
     if (!tag) return null;
     let canon;
     try { canon = Intl.getCanonicalLocales(String(tag).trim())[0]; } catch (e) { return null; }
@@ -109,10 +106,7 @@
     if (exact) return exact;
     const max = (t) => { try { const m = new Intl.Locale(t).maximize(); return m.language + '-' + m.script; } catch (e) { return baseOf(t); } };
     const ls = max(canon);
-    const same = list.find((l) => max(l) === ls);
-    if (same || sameScript) return same || null;
-    const fb = SCRIPT_FALLBACK[ls];
-    return fb && list.includes(fb) ? fb : null;
+    return list.find((l) => max(l) === ls) || null;
   }
   function resolve() {
     const q = params().get('ui-lang');
@@ -134,8 +128,12 @@
    *  name leaves it open (zh: Simplified Chinese, zh-Hans; the site's pages and hreflang use the same tags). */
   const TAGS = { zh: 'zh-Hans' };
   const tagOf = (l) => TAGS[l] || l;
+  /** Own names Intl does not give in the form a menu needs: the two Chinese catalogs named by their script, so they are
+   *  told apart (Intl says 中文 and 中文（繁體）). */
+  const OWN_NAMES = { zh: '简体中文', 'zh-Hant': '繁體中文' };
   /** A language's name in that language ("Deutsch", "日本語"), first letter capitalised as a menu shows it. */
   function ownName(tag) {
+    if (OWN_NAMES[tag]) return OWN_NAMES[tag];
     let n = tag;
     try { n = new Intl.DisplayNames([tag], { type: 'language' }).of(tag) || tag; } catch (e) { /* the tag */ }
     try { return n.charAt(0).toLocaleUpperCase(tag) + n.slice(1); } catch (e) { return n; }
@@ -321,16 +319,16 @@
    *  it), not English; never a pseudo-locale (unless pseudoOk: text shown, not stored; English then), and without
    *  bidirectional control characters (stored text). */
   /** The language of stored text for a CV in a script the app has no catalog for, whose language has one in another
-   *  script (zh-TW, zh-HK, zh-Hant: Traditional Chinese; the catalog zh is Simplified): null = the interface's language,
-   *  as for any language without a catalog (AGENTS.md: never English the person may not read); a tag (e.g. SOURCE) would
-   *  give that language instead. Never the other script's catalog by way of the base language. */
+   *  script (none today: Traditional Chinese, zh-TW / zh-HK / zh-Hant, has its catalog zh-Hant): null = the interface's
+   *  language, as for any language without a catalog (AGENTS.md: never English the person may not read); a tag (e.g.
+   *  SOURCE) would give that language instead. Never the other script's catalog by way of the base language. */
   const OTHER_SCRIPT = null;
   /** The catalog for stored text in a CV's language `c` (canonical), as tIn picks it. */
   function catalogIn(c) {
     if (messages[c]) return c;
-    const m = match(c, false, true); // (same language and script only: de-AT → de, zh-CN → zh; zh-TW → none)
+    const m = match(c, false); // (same language and script only: de-AT → de, zh-CN → zh, zh-TW → zh-Hant)
     if (m) return m;
-    if (OTHER_SCRIPT && available(false).includes(baseOf(c))) return OTHER_SCRIPT; // (zh-TW: the language's catalog is in another script)
+    if (OTHER_SCRIPT && available(false).includes(baseOf(c))) return OTHER_SCRIPT; // (a language whose catalog is in another script)
     return isPseudo(current()) ? SOURCE : current();
   }
   function tIn(tag, key, p, pseudoOk) {

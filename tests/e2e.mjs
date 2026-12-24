@@ -3567,10 +3567,10 @@ G('i18n', async () => {
 // in turn by switching the interface's language in the page (PCV.ui.setLang: the static text, then everything drawn by
 // script, as the Language menu does). Screenshots of every state, for native review, only with PCV_I18N_SHOTS set (not
 // in CI): <outDir>/i18n-shots/<lang>/. PCV_I18N_LANGS=fr,de runs just these, in the group i18n-langs.
-const I18N_GROUPS = process.env.PCV_I18N_LANGS ? { 'i18n-langs': process.env.PCV_I18N_LANGS.split(',') } : { 'i18n-ja-de-ko': ['ja', 'de', 'ko'], 'i18n-latin': ['fr', 'es', 'it', 'pt', 'nl'], 'i18n-zh-ar': ['zh', 'ar'] };
+const I18N_GROUPS = process.env.PCV_I18N_LANGS ? { 'i18n-langs': process.env.PCV_I18N_LANGS.split(',') } : { 'i18n-ja-de-ko': ['ja', 'de', 'ko'], 'i18n-latin': ['fr', 'es', 'it', 'pt', 'nl'], 'i18n-zh-ar': ['zh', 'zh-Hant', 'ar'] };
 for (const [GROUP, LANGS] of Object.entries(I18N_GROUPS)) G(GROUP, async () => {
   const K = i18nKit({ layout: true, shots: !!process.env.PCV_I18N_SHOTS });
-  // (the interface language, <html lang> (Simplified Chinese is tagged zh-Hans) and the page's direction)
+  // (the interface language, <html lang> (Simplified Chinese is tagged zh-Hans, Traditional zh-Hant) and the page's direction)
   const want = (l) => `${l} ${l === 'zh' ? 'zh-Hans' : l} ${l === 'ar' ? 'rtl' : 'ltr'}`;
   const vp = (dev) => (dev === 'mobile' ? { ...K.devices['Pixel 5'], viewport: { width: 360, height: 740 } } : { viewport: { width: 1280, height: 900 } });
   for (const dev of ['desktop', 'mobile']) {

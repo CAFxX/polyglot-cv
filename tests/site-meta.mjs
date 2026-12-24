@@ -13,10 +13,9 @@ import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { uiLangs, isTinKey, appPath, strings, syncSources, pageText, proofData, staticPaths, pageAt, pageLangs, localHref, formPage, layoutHref, cjkFontPath, ogImageFile, appLangs, alternates, pagePath, uiFor, fontSources, mirrorPathOf, cdnUrlOf, CJK_LANGS, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, FORM_PAGES, PAGES, PSEUDO_LANGS , tagOf, langs as siteLangs } from "../tools/site-pages.mjs";
+import { uiLangs, isTinKey, appPath, strings, syncSources, pageText, proofData, staticPaths, pageAt, pageLangs, localHref, formPage, layoutHref, cjkFontPath, cjkFaces, ogImageFile, appLangs, alternates, pagePath, uiFor, fontSources, mirrorPathOf, cdnUrlOf, CJK_LANGS, BEACON_SRC, DEFAULT_LANG, STATIC_PAGES, FORM_PAGES, PAGES, PSEUDO_LANGS , tagOf, langs as siteLangs } from "../tools/site-pages.mjs";
 const langOfTag = (t) => siteLangs().find((l) => tagOf(l) === t) || t;
 /** The CJK web fonts a page in `lang` may fall back to (tools/site-pages.mjs cjkCss): Chinese SC then JP, else JP and KR. */
-const cjkFaces = (lang) => (lang === 'zh' ? ['sc', 'jp'] : ['jp', 'kr']);
 import { loadConfig, checkSite } from '../tools/cf-rules.mjs';
 import { layoutScan } from './layout-scan.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -261,10 +260,11 @@ export async function checkBrowser(dir, { token = expectedToken(), browser: give
         d(q.imgs.every((i) => i.ok && i.alt.length > 20) && q.pres.every((t) => t === 0), `${u}: ${q.imgs.length} images load and have alt text; extracted text is keyboard-scrollable`);
         // Japanese and Korean pages: the reader's CJK fonts, then the site's own Noto Sans JP / KR (Korean first for
         // Korean); other pages request no font at all
-        const jp = q.font.indexOf('PCV JP'), kr = q.font.indexOf('PCV KR'), sc = q.font.indexOf('PCV SC');
-        if (lang === 'zh') d(sc > 0 && jp > sc && kr < 0, `${u}: CJK fonts in the font stack (Simplified Chinese first, then Japanese)`);
-        else if (CJK_LANGS[lang]) d(jp > 0 && kr > 0 && sc < 0 && (lang === 'ko' ? kr < jp : jp < kr), `${u}: CJK fonts in the font stack (${lang === 'ko' ? 'Korean' : 'Japanese'} first)`);
-        else d(jp < 0 && kr < 0 && sc < 0, `${u}: no web font in its font stack`);
+        const jp = q.font.indexOf('PCV JP'), kr = q.font.indexOf('PCV KR'), sc = q.font.indexOf('PCV SC'), tc = q.font.indexOf('PCV TC');
+        if (lang === 'zh') d(sc > 0 && jp > sc && kr < 0 && tc < 0, `${u}: CJK fonts in the font stack (Simplified Chinese first, then Japanese)`);
+        else if (lang === 'zh-Hant') d(tc > 0 && jp > tc && kr < 0 && sc < 0, `${u}: CJK fonts in the font stack (Traditional Chinese first, then Japanese)`);
+        else if (CJK_LANGS[lang]) d(jp > 0 && kr > 0 && sc < 0 && tc < 0 && (lang === 'ko' ? kr < jp : jp < kr), `${u}: CJK fonts in the font stack (${lang === 'ko' ? 'Korean' : 'Japanese'} first)`);
+        else d(jp < 0 && kr < 0 && sc < 0 && tc < 0, `${u}: no web font in its font stack`);
         await p.setViewportSize({ width: 360, height: 740 }); await p.reload();
         const w = await p.evaluate(() => document.documentElement.scrollWidth);
         d(w <= 360, `${u}: no sideways scrolling on a 360 px wide phone (${w} px)`);

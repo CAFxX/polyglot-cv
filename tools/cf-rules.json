@@ -15,6 +15,7 @@
     "/pt/app/",
     "/ar/app/",
     "/zh/app/",
+    "/zh-hant/app/",
     "/privacy/",
     "/ats-friendly-resume/",
     "/proof/",
@@ -53,6 +54,9 @@
     "/ar/proof/",
     "/zh/privacy/",
     "/zh/ats-friendly-resume/",
-    "/zh/proof/"
+    "/zh/proof/",
+    "/zh-hant/privacy/",
+    "/zh-hant/ats-friendly-resume/",
+    "/zh-hant/proof/"
   ]
 }
